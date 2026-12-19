@@ -40,6 +40,12 @@ def error(e):
 @app.get('/')
 def index(): return send_from_directory(Path(__file__).parent,'index.html')
 
+@app.get('/quiz/')
+def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
+
+@app.get('/health')
+def health(): return jsonify(status='ok',service='0.2.0',editor='0.2.0',quiz='0.1.0')
+
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
 
@@ -67,42 +73,78 @@ def ingest():
         if not math.isfinite(fps) or fps<=0 or count<=0: raise ValueError('Unable to read video')
         return jsonify(id=key,duration=count/fps)
 
+def edit_plan(d, fps, count):
+    segments=d.get('segments')
+    if segments is None: segments=[{'start':d['start'],'end':d['end']}]
+    if not isinstance(segments,list) or not 1<=len(segments)<=20: raise ValueError('Select 1–20 segments')
+    ranges=[]; joins=[]
+    for i,seg in enumerate(segments):
+        start,end=map(float,(seg['start'],seg['end']))
+        if not all(math.isfinite(v) for v in (start,end)) or not 0<=start<end<=count/fps+.001: raise ValueError('Invalid source range')
+        lo,hi=round(start*fps),min(count,round(end*fps))
+        if hi<=lo: raise ValueError('Segment is shorter than one frame')
+        if ranges and lo<ranges[-1][1]: raise ValueError('Segments must be chronological and non-overlapping')
+        ranges.append((lo,hi))
+        if i:
+            t=seg.get('transition',{}); kind=t.get('kind','cut')
+            sec=float(t.get('duration',0))
+            if kind not in ('cut','dissolve','dip-black','wipe-left') or not math.isfinite(sec) or not 0<=sec<=2: raise ValueError('Invalid transition')
+            n=0 if kind=='cut' else round(sec*fps)
+            if kind!='cut' and n<2: raise ValueError('Transition must span at least two frames')
+            joins.append((kind,n))
+    for i,(lo,hi) in enumerate(ranges):
+        if (joins[i-1][1] if i else 0)+(joins[i][1] if i<len(joins) else 0)>=hi-lo: raise ValueError('Transitions consume the entire segment')
+    if sum(hi-lo for lo,hi in ranges)>60*fps: raise ValueError('Select up to 60 seconds of retained footage')
+    return ranges,joins
+
+def blend(a,b,kind,t):
+    if kind=='dissolve': return cv2.addWeighted(a,1-t,b,t,0)
+    if kind=='dip-black': return cv2.convertScaleAbs(a if t<.5 else b,alpha=abs(1-2*t))
+    if kind=='wipe-left':
+        result=a.copy(); x=round(a.shape[1]*t); result[:,:x]=b[:,:x]; return result
+    raise ValueError('Unknown transition')
+
 @app.post('/export')
 def export():
     d=request.get_json(); p=source(d['id'])
-    start,end=map(float,[d['start'],d['end']])
     crop=list(map(float,d['crop']))
     if len(crop)!=4 or not all(math.isfinite(x) and 0<=x<=45 for x in crop): raise ValueError('Invalid crop')
-    if not all(math.isfinite(x) for x in (start,end)) or not 0<=start<end or end-start>60: raise ValueError('Select up to 60 seconds')
     if d['filter'] not in ('neutral','gray','none'): raise ValueError('Unknown filter')
     left,top,right,bottom=crop
-    key=str(uuid.uuid4()); raw=root/(key+'.avi'); out=root/(key+'.mp4')
-    with lock:
-        cap=cv2.VideoCapture(str(p)); fps=cap.get(cv2.CAP_PROP_FPS)
-        w=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); h=int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    key=str(uuid.uuid4()); out=root/(key+'.mp4')
+    with lock, tempfile.TemporaryDirectory(dir=root) as tmp:
+        raw=Path(tmp)/'edit.avi'
+        cap=cv2.VideoCapture(str(p)); other=cv2.VideoCapture(str(p))
         writer=None
         try:
-            if fps<=0 or end>cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps+.05: raise ValueError('Invalid source range')
+            fps=cap.get(cv2.CAP_PROP_FPS); count=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            if not math.isfinite(fps) or not 0<fps<=120: raise ValueError('Unsupported frame rate')
+            ranges,joins=edit_plan(d,fps,count)
+            w=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); h=int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             x=int(w*left/100); y=int(h*top/100)
             cw=(int(w*(100-left-right)/100)//2)*2; ch=(int(h*(100-top-bottom)/100)//2)*2
             if cw<16 or ch<16: raise ValueError('Crop too small')
-            cap.set(cv2.CAP_PROP_POS_FRAMES,round(start*fps))
             writer=cv2.VideoWriter(str(raw),cv2.VideoWriter_fourcc(*'MJPG'),fps,(cw,ch))
             if not writer.isOpened(): raise ValueError('Cannot initialize encoder')
-            frames=0
-            for _ in range(round((end-start)*fps)):
-                ok,frame=cap.read()
-                if not ok: break
+            def read(c):
+                ok,frame=c.read()
+                if not ok: raise ValueError('Unexpected end of source')
                 frame=frame[y:y+ch,x:x+cw]
-                if d['filter']=='neutral': frame=neutralize(frame)
-                elif d['filter']=='gray': frame=cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
-                writer.write(frame); frames+=1
-            if not frames: raise ValueError('No frames exported')
+                if d['filter']=='neutral': return neutralize(frame)
+                if d['filter']=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
+                return frame
+            for i,(lo,hi) in enumerate(ranges):
+                incoming=joins[i-1][1] if i else 0
+                kind,n=joins[i] if i<len(joins) else ('cut',0)
+                cap.set(cv2.CAP_PROP_POS_FRAMES,lo+incoming)
+                for _ in range(hi-lo-incoming-n): writer.write(read(cap))
+                if n:
+                    other.set(cv2.CAP_PROP_POS_FRAMES,ranges[i+1][0])
+                    for j in range(n): writer.write(blend(read(cap),read(other),kind,j/(n-1)))
         finally:
-            cap.release()
+            cap.release(); other.release()
             if writer is not None: writer.release()
-        try: run(['ffmpeg','-y','-i',str(raw),'-an','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
-        finally: raw.unlink(missing_ok=True)
+        run(['ffmpeg','-y','-i',str(raw),'-an','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
     return jsonify(id=key,url='/media/'+key)
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)
