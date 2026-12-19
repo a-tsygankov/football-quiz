@@ -13,3 +13,32 @@ URL and permission validation, inline errors, upload and yt-dlp download progres
 
 ## Clip Studio 0.4.0 · precise editing and exports
 Title-derived normalized prefix; named MP4 attachments `prefix -- 01.mp4`, ZIP `prefix -- 01.zip` with identical entry names. Numbering resets on new source or changed prefix; ZIP includes completed clips in current numbering batch, earlier downloads remain visible. CFR normalized source, frame-step and ±1-second controls, recenterable ±1-second scrub, Left/Right and Shift+Left/Right outside form controls. Desktop sticky preview and primary controls; import panel collapses on success. Rendering cache uses immutable session source identity/stat, rounded frame ranges, joins, pixel crop, filter/caption options and encoder/version. Caption scan cached per source. Raw BGR frames piped to FFmpeg, no MJPEG intermediate, GPU H.264 NVENC smoke probe with CPU fallback, bounded OpenCV and CPU encoder threads. One render at a time to avoid oversubscription; filtering and encoding overlap through the OS pipe. Cache and ZIPs are temporary, not persistent. GPU/CPU performance and frame accuracy on the owner's Windows system not measured; actual YouTube import not exercised. Browser and integration regression tests added. No changes to Quiz Arena.
+
+## 2026-12-19 · service 0.4.1 and editor 0.4.1
+
+Validated on Windows, i9-13900H (20 logical CPUs), RTX 2000 Ada Generation Laptop GPU, driver 597.16, Python 3.12.11, OpenCV 5.1.0, FFmpeg 8.0 essentials. Source baseline f192377 (PR #8). The archived comparison build 4054c80 identifies itself as editor 0.3.2 / service 0.3.1. No project-format change.
+
+- Imported Blender’s public [Sintel trailer](https://www.youtube.com/watch?v=HOfdboHvshg) through the real URL endpoint: 1,253 frames, 24 fps, title-derived prefix. The full 888-second movie exceeded the limit. Imported the local Messi clip through the browser: 459 frames, 30 fps.
+- Fixed a one-frame playhead/mark error after native seeking into the second half of a frame. The browser regression decodes a unique luminance per frame, checks keyboard and fine slider output against pixels, and verifies source resets. The existing mobile suite checks edited prefixes and errors.
+- Maximized Edge at 1920×1200 physical, 125% scaling, 1528×828 CSS viewport. Before the fix the last range action ended at y=911. Afterward the video was 313 CSS pixels high, the action ended at y=742 and the timeline summary at y=796, all at scroll position zero.
+- Two night-pitch exports of the real local clip with captions on took 1.802 s and 1.030 s, one caption scan total. Repeating the first took 0.007 s, returned the same ID and left scan/encode call counts at 1/2. Both MP4s in `messi-solo-goal -- 01.zip` matched the rendered bytes. Fixed cleanup of streamed ZIP files after download.
+- Fixed the 128×128 NVENC probe: the actual encoder rejected those dimensions despite supporting 320×240. FFmpeg 8.0 also passed H.264 QSV and Media Foundation smoke encodes, AMF failed. The service selects NVENC or libx264. Sampled `nvidia-smi` every 100 ms during the benchmark: up to 14% encoder utilization and two simultaneous encoder sessions during the parallel trial. FFmpeg 9.1 required NVENC API 13.1; this driver provides 13.0.
+- Added a local install manifest and network-only editor-version check. The worker handles only editor navigation when the service is unavailable. An update displays a notice and never reloads a live edit.
+
+### Performance
+
+Three wall-clock trials per cell, medians below. The same normalized 464×848, 30 fps Messi clip (SHA-256 c1e9c59968db481bddc2c909207c6341612ae8b079b272ebc0276764d1a1330f) supplied the first 120 frames. Night pitch, no crop, captions disabled to isolate rendering, no transitions. Encoder process startup and final MP4 write included. x264 veryfast CRF 23, NVENC p4 VBR CQ 23. Quality settings are native to each encoder; visual quality parity was not benchmarked.
+
+| Workload | Median seconds | Frames/s |
+| --- | ---: | ---: |
+| 0.3.2 editor-era export API, original MJPEG intermediate + x264 | 1.197 | 100 |
+| 0.4.1 export API, cold render cache, NVENC | 0.887 | 135 |
+| Night render, x264, 1 / 4 / 8 OpenCV and encoder threads | 0.933 / 0.840 / 0.874 | 129 / 143 / 137 |
+| Night render, NVENC, 1 / 4 / 8 OpenCV threads | 0.940 / 0.873 / 0.898 | 128 / 137 / 134 |
+| Encoder only, raw YUV420 input, x264 1 / 4 / 8 threads | 0.497 / 0.253 / 0.198 | 241 / 474 / 606 |
+| Encoder only, same raw input, NVENC | 0.251 | 478 |
+| Two disjoint 120-frame clips, serial / concurrent NVENC | 1.787 / 1.129 | 134 / 213 |
+
+The matched export took 26% less time. Two concurrent renders improved aggregate throughput 58% on this short fixture. The parallel trial directly invoked two independent renderers with caption scanning off. Production still serializes jobs to coalesce duplicates and protect shared caches. These timings do not establish performance on large landscape sources or multiple caption scans.
+
+Local checks: `python -m unittest discover -v` in clip-studio, `python -m pytest -q tests` in video-filters, plus scripts/test-ui.mjs and scripts/test-scrub.mjs against loopback. No physical iOS or standalone installation test. See the linked release PR for CI and the main build.

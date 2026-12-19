@@ -6,6 +6,9 @@ import cv2
 import numpy as np
 import night
 
+SERVICE_VERSION = '0.4.1'
+EDITOR_VERSION = '0.4.1'
+
 app=Flask(__name__, static_folder=None)
 app.config['MAX_CONTENT_LENGTH']=250*1024*1024
 workspace=tempfile.TemporaryDirectory()
@@ -91,11 +94,24 @@ def error(e):
 @app.get('/')
 def index(): return send_from_directory(Path(__file__).parent,'index.html')
 
+@app.get('/editor-version.json')
+def editor_version():
+    response = jsonify(ui=EDITOR_VERSION)
+    response.cache_control.no_store = True
+    return response
+
+@app.get('/editor.webmanifest')
+@app.get('/editor-worker.js')
+@app.get('/editor-192.png')
+@app.get('/editor-512.png')
+def editor_asset():
+    return send_from_directory(Path(__file__).parent, request.path[1:])
+
 @app.get('/quiz/')
 def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service='0.4.0',editor='0.4.0',quiz='0.1.1')
+def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz='0.1.1')
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
@@ -170,6 +186,7 @@ def archive():
         with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_STORED) as z:
             for p,name in entries: z.write(p,name)
         response=send_file(path,as_attachment=True,download_name=filename(d['prefix'],d.get('index',1),'zip'))
+        response.direct_passthrough = False
         response.call_on_close(lambda: path.unlink(missing_ok=True))
         return response
     except Exception:
@@ -180,7 +197,7 @@ def encoder():
     # A listed encoder is not proof that the driver/device is usable.
     for codec,opts in [('h264_nvenc',['-preset','p4','-rc','vbr','-cq','23','-b:v','0']),('libx264',CPU_OPTS)]:
         try:
-            run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=128x128:rate=25','-frames:v','2','-c:v',codec,*opts,'-f','null','-'])
+            run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=320x240:rate=25','-frames:v','2','-c:v',codec,*opts,'-f','null','-'])
             return codec,opts
         except ValueError: pass
     raise ValueError('No usable H.264 encoder')
@@ -308,7 +325,7 @@ def export():
         if cw<16 or ch<16: raise ValueError('Crop too small')
         geometry=(x,y,cw,ch)
         codec,opts=encoder()
-        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,filt,hide,codec,'0.4.0')
+        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,filt,hide,codec,SERVICE_VERSION)
         cached=render_cache.get(cache_key)
         if cached and (root/(cached+'.mp4')).is_file():
             report(job,'Reused completed render',100)
