@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 import tempfile, subprocess, uuid, math, threading
 import cv2
 import numpy as np
+import night
 
 app=Flask(__name__, static_folder=None)
 app.config['MAX_CONTENT_LENGTH']=250*1024*1024
@@ -44,7 +45,7 @@ def index(): return send_from_directory(Path(__file__).parent,'index.html')
 def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service='0.2.0',editor='0.2.0',quiz='0.1.0')
+def health(): return jsonify(status='ok',service='0.3.0',editor='0.3.0',quiz='0.1.0')
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
@@ -109,7 +110,9 @@ def export():
     d=request.get_json(); p=source(d['id'])
     crop=list(map(float,d['crop']))
     if len(crop)!=4 or not all(math.isfinite(x) and 0<=x<=45 for x in crop): raise ValueError('Invalid crop')
-    if d['filter'] not in ('neutral','gray','none'): raise ValueError('Unknown filter')
+    filt=d.get('filter','night')
+    if filt not in ('night','neutral','gray','none'): raise ValueError('Unknown filter')
+    hide=filt=='night' and d.get('hideCaptions',True) is not False
     left,top,right,bottom=crop
     key=str(uuid.uuid4()); out=root/(key+'.mp4')
     with lock, tempfile.TemporaryDirectory(dir=root) as tmp:
@@ -126,20 +129,29 @@ def export():
             if cw<16 or ch<16: raise ValueError('Crop too small')
             writer=cv2.VideoWriter(str(raw),cv2.VideoWriter_fourcc(*'MJPG'),fps,(cw,ch))
             if not writer.isOpened(): raise ValueError('Cannot initialize encoder')
+            if filt=='night':
+                hider=night.caption_hider(p) if hide else None
+                looks={cap:night.NightPitch(w,h,hider),other:night.NightPitch(w,h,hider)}
+            def seek(c,frame):
+                c.set(cv2.CAP_PROP_POS_FRAMES,frame)
+                if filt=='night': looks[c].seek()
             def read(c):
+                index=int(c.get(cv2.CAP_PROP_POS_FRAMES))
                 ok,frame=c.read()
                 if not ok: raise ValueError('Unexpected end of source')
+                if filt=='night': frame=looks[c].prepare(frame,index)
                 frame=frame[y:y+ch,x:x+cw]
-                if d['filter']=='neutral': return neutralize(frame)
-                if d['filter']=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
+                if filt=='night': return looks[c].render(frame)
+                if filt=='neutral': return neutralize(frame)
+                if filt=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
                 return frame
             for i,(lo,hi) in enumerate(ranges):
                 incoming=joins[i-1][1] if i else 0
                 kind,n=joins[i] if i<len(joins) else ('cut',0)
-                cap.set(cv2.CAP_PROP_POS_FRAMES,lo+incoming)
+                seek(cap,lo+incoming)
                 for _ in range(hi-lo-incoming-n): writer.write(read(cap))
                 if n:
-                    other.set(cv2.CAP_PROP_POS_FRAMES,ranges[i+1][0])
+                    seek(other,ranges[i+1][0])
                     for j in range(n): writer.write(blend(read(cap),read(other),kind,j/(n-1)))
         finally:
             cap.release(); other.release()
