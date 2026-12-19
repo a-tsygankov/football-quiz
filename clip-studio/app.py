@@ -1,7 +1,7 @@
 from flask import Flask, request, jsonify, send_from_directory
 from pathlib import Path
 from urllib.parse import urlparse
-import tempfile, subprocess, uuid, math, threading, sys, time, re
+import tempfile, subprocess, uuid, math, threading, time
 import cv2
 import numpy as np
 import night
@@ -21,6 +21,7 @@ def report(job, phase, percent=None):
         now=time.monotonic()
         for k in list(jobs):
             if now-jobs[k]['updated']>1800: jobs.pop(k,None)
+        if len(jobs)>=256 and job not in jobs: jobs.pop(min(jobs,key=lambda k: jobs[k]['updated']),None)
         jobs[job]={'phase':phase,'percent':percent,'updated':now}
 
 def job_id(value):
@@ -39,6 +40,22 @@ def run(args):
         raise ValueError((e.stderr or e.stdout or 'Video processing failed').strip()[-450:]) from e
     except subprocess.TimeoutExpired as e:
         raise ValueError('Video processing exceeded the five-minute subprocess limit. Try a shorter clip.') from e
+
+def download_video(url,dest,job):
+    from yt_dlp import YoutubeDL
+    def hook(d):
+        if d['status']=='downloading':
+            total=d.get('total_bytes') or d.get('total_bytes_estimate')
+            percent=round(100*d.get('downloaded_bytes',0)/total,1) if total else None
+            report(job,'Downloading YouTube video',percent)
+        elif d['status']=='finished': report(job,'Preparing downloaded video')
+    options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':200*1024*1024,'format':'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
+    try:
+        with YoutubeDL(options) as ydl: ydl.download([url])
+        if not dest.is_file(): raise ValueError('Video unavailable, exceeds limits, or could not be downloaded.')
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        raise ValueError(str(e)[-450:]) from e
 
 def source(key):
     key=str(uuid.UUID(key))
@@ -96,7 +113,7 @@ def ingest():
             if data.get('authorized') is not True: raise ValueError('Confirm permission to download and edit')
             # No playlists, cookies or arbitrary downloader arguments.
             report(job,'Checking and downloading YouTube video')
-            run([sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--match-filter','duration <= 300','--max-filesize','200M','-f','bv*[ext=mp4]/b[ext=mp4]','-o',str(dest),'--',data['url']])
+            download_video(data['url'],dest,job)
         report(job,'Checking video preview')
         cap=cv2.VideoCapture(str(dest))
         fps=cap.get(cv2.CAP_PROP_FPS); count=cap.get(cv2.CAP_PROP_FRAME_COUNT)
