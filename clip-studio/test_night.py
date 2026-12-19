@@ -1,6 +1,7 @@
 import json, shutil, subprocess, tempfile, unittest, io
 from pathlib import Path
 import cv2
+from unittest.mock import patch
 import numpy as np
 from app import app, source
 import night
@@ -39,6 +40,10 @@ class NightExportTest(unittest.TestCase):
                 response=client.post('/export',json={'id':key,'segments':[{'start':0,'end':1},{'start':1.5,'end':2.5,'transition':{'kind':'dissolve','duration':.4}}],'crop':[0,0,0,0]})
                 self.assertEqual(response.status_code,200,response.get_json())
                 out=source(response.get_json()['id'])
+                with patch('night.caption_hider', side_effect=AssertionError('source rescanned')):
+                    changed = client.post('/export', json={'id': key, 'start': 0, 'end': 1, 'crop': [0]*4})
+                    self.assertEqual(changed.status_code, 200, changed.get_json())
+                    self.assertFalse(changed.get_json()['cached'])
                 probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))
                 self.assertEqual([s['codec_type'] for s in probe['streams']],['video'])
                 cap=cv2.VideoCapture(str(out)); cap.set(cv2.CAP_PROP_POS_FRAMES,10); ok,frame=cap.read(); cap.release()

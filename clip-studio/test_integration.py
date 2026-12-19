@@ -1,17 +1,27 @@
 import io, shutil, subprocess, tempfile, unittest, json, uuid, zipfile
 from pathlib import Path
 import unittest.mock
-from app import app, source
+from app import app, source, encoder
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
 class IntegrationTest(unittest.TestCase):
+    def test_detect_live_nvenc(self):
+        # Use the same dimensions as a real editor fixture. Some drivers reject 128x128.
+        probe = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                                'color=size=320x240:rate=25', '-frames:v', '2',
+                                '-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr',
+                                '-cq', '23', '-b:v', '0', '-f', 'null', '-'], capture_output=True)
+        expected = 'h264_nvenc' if probe.returncode == 0 else 'libx264'
+        self.assertEqual(encoder()[0], expected)
+
     def test_local_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             video=Path(tmp)/'fixture.mp4'
             subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=320x240:rate=25','-t','4','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
             with app.test_client() as client:
                 self.assertEqual(client.get('/health').status_code,200)
-                self.assertIn(b'Quiz Arena',client.get('/quiz/').data)
+                with client.get('/quiz/') as quiz:
+                    self.assertIn(b'Quiz Arena',quiz.data)
                 job=str(uuid.uuid4())
                 result=client.post('/import?job='+job,data={'file':(io.BytesIO(video.read_bytes()),'Best Goals_2026.MP4')})
                 self.assertEqual(result.status_code,200,result.get_json())
@@ -65,6 +75,7 @@ class IntegrationTest(unittest.TestCase):
                     self.assertEqual(z.namelist(),['best-goals -- 01.mp4','best-goals -- 02.mp4','best-goals -- 03.mp4'])
                     for entry,name in zip(entries,z.namelist()): self.assertEqual(z.read(name),source(entry['id']).read_bytes())
                 archive.close()
+                self.assertFalse(list(source(key).parent.glob('*.zip')))
                 invalid=client.post('/export',json={'id':key,'segments':[{'start':0,'end':99}],'crop':[0,0,0,0],'filter':'none'})
                 self.assertEqual(invalid.status_code,400)
 
