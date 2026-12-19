@@ -1,7 +1,7 @@
 from flask import Flask, request, jsonify, send_from_directory
 from pathlib import Path
 from urllib.parse import urlparse
-import tempfile, subprocess, uuid, math, threading
+import tempfile, subprocess, uuid, math, threading, sys, time, re
 import cv2
 import numpy as np
 import night
@@ -12,8 +12,33 @@ workspace=tempfile.TemporaryDirectory()
 root=Path(workspace.name)
 lock=threading.Lock()
 
+progress_lock=threading.Lock()
+jobs={}
+
+def report(job, phase, percent=None):
+    if not job: return
+    with progress_lock:
+        now=time.monotonic()
+        for k in list(jobs):
+            if now-jobs[k]['updated']>1800: jobs.pop(k,None)
+        jobs[job]={'phase':phase,'percent':percent,'updated':now}
+
+def job_id(value):
+    return str(uuid.UUID(value)) if value else None
+
+@app.get('/progress/<key>')
+def progress(key):
+    with progress_lock:
+        data=jobs.get(job_id(key))
+        return jsonify(phase=data['phase'],percent=data['percent']) if data else jsonify(phase='Waiting for server',percent=None)
+
 def run(args):
-    return subprocess.run(args,check=True,capture_output=True,text=True,timeout=300)
+    try:
+        return subprocess.run(args,check=True,capture_output=True,text=True,errors='replace',timeout=300)
+    except subprocess.CalledProcessError as e:
+        raise ValueError((e.stderr or e.stdout or 'Video processing failed').strip()[-450:]) from e
+    except subprocess.TimeoutExpired as e:
+        raise ValueError('Video processing exceeded the five-minute subprocess limit. Try a shorter clip.') from e
 
 def source(key):
     key=str(uuid.UUID(key))
@@ -45,19 +70,22 @@ def index(): return send_from_directory(Path(__file__).parent,'index.html')
 def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service='0.3.0',editor='0.3.1',quiz='0.1.0')
+def health(): return jsonify(status='ok',service='0.3.1',editor='0.3.2',quiz='0.1.1')
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
 
 @app.post('/import')
 def ingest():
+    job=job_id(request.args.get('job'))
+    report(job,'Waiting for import')
     key=str(uuid.uuid4())
     dest=root/(key+'.mp4')
     with lock:
         if 'file' in request.files:
             tmp=root/(key+'.upload')
             request.files['file'].save(tmp)
+            report(job,'Preparing local video')
             try: run(['ffmpeg','-y','-i',str(tmp),'-t','300','-map','0:v:0','-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',str(dest)])
             finally: tmp.unlink(missing_ok=True)
         else:
@@ -67,11 +95,14 @@ def ingest():
                 raise ValueError('Use a valid HTTPS YouTube URL')
             if data.get('authorized') is not True: raise ValueError('Confirm permission to download and edit')
             # No playlists, cookies or arbitrary downloader arguments.
-            run(['yt-dlp','--ignore-config','--no-playlist','--match-filter','duration <= 300','--max-filesize','200M','-f','bv*[ext=mp4]/b[ext=mp4]','-o',str(dest),'--',data['url']])
+            report(job,'Checking and downloading YouTube video')
+            run([sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--match-filter','duration <= 300','--max-filesize','200M','-f','bv*[ext=mp4]/b[ext=mp4]','-o',str(dest),'--',data['url']])
+        report(job,'Checking video preview')
         cap=cv2.VideoCapture(str(dest))
         fps=cap.get(cv2.CAP_PROP_FPS); count=cap.get(cv2.CAP_PROP_FRAME_COUNT)
         cap.release()
         if not math.isfinite(fps) or fps<=0 or count<=0: raise ValueError('Unable to read video')
+        report(job,'Video ready',100)
         return jsonify(id=key,duration=count/fps)
 
 def edit_plan(d, fps, count):
@@ -108,6 +139,8 @@ def blend(a,b,kind,t):
 @app.post('/export')
 def export():
     d=request.get_json(); p=source(d['id'])
+    job=job_id(request.args.get('job'))
+    report(job,'Waiting for renderer')
     crop=list(map(float,d['crop']))
     if len(crop)!=4 or not all(math.isfinite(x) and 0<=x<=45 for x in crop): raise ValueError('Invalid crop')
     filt=d.get('filter','night')
@@ -130,6 +163,7 @@ def export():
             writer=cv2.VideoWriter(str(raw),cv2.VideoWriter_fourcc(*'MJPG'),fps,(cw,ch))
             if not writer.isOpened(): raise ValueError('Cannot initialize encoder')
             if filt=='night':
+                if hide: report(job,'Scanning source for captions')
                 hider=night.caption_hider(p) if hide else None
                 looks={cap:night.NightPitch(w,h,hider),other:night.NightPitch(w,h,hider)}
             def seek(c,frame):
@@ -145,18 +179,27 @@ def export():
                 if filt=='neutral': return neutralize(frame)
                 if filt=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
                 return frame
+            total=sum(hi-lo for lo,hi in ranges)-sum(n for _,n in joins)
+            written=0
+            report(job,'Rendering frames',0)
+            def write(frame):
+                nonlocal written
+                writer.write(frame); written+=1
+                if written%5==0 or written==total: report(job,'Rendering frames',round(100*written/total))
             for i,(lo,hi) in enumerate(ranges):
                 incoming=joins[i-1][1] if i else 0
                 kind,n=joins[i] if i<len(joins) else ('cut',0)
                 seek(cap,lo+incoming)
-                for _ in range(hi-lo-incoming-n): writer.write(read(cap))
+                for _ in range(hi-lo-incoming-n): write(read(cap))
                 if n:
                     seek(other,ranges[i+1][0])
-                    for j in range(n): writer.write(blend(read(cap),read(other),kind,j/(n-1)))
+                    for j in range(n): write(blend(read(cap),read(other),kind,j/(n-1)))
         finally:
             cap.release(); other.release()
             if writer is not None: writer.release()
+        report(job,'Encoding MP4')
         run(['ffmpeg','-y','-i',str(raw),'-an','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+    report(job,'Export ready',100)
     return jsonify(id=key,url='/media/'+key)
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)
