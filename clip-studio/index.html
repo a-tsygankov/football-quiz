@@ -12,17 +12,20 @@ function progress(phase,percent=null){$('phase').textContent=phase;const bar=$('
 async function call(path,body,json){
  const job=crypto.randomUUID(),url=path+'?job='+job;let stopped=false,polling=false;
  progress(path==='/import'?'Sending import request':'Sending render request');
- const poll=setInterval(async()=>{if(stopped||polling)return;polling=true;try{const r=await fetch('/progress/'+job,{cache:'no-store'});if(r.ok){const d=await r.json();if(!stopped)progress(d.phase,d.percent)}}catch{}finally{polling=false}},400);
- try{const r=await fetch(url,{method:'POST',body:json?JSON.stringify(body):body,headers:json?{'Content-Type':'application/json'}:{}});let d;try{d=await r.json()}catch{throw Error('Server returned an unexpected response (HTTP '+r.status+').')};if(!r.ok)throw Error(d.error||'Request failed');return d}
+ const poll=setInterval(async()=>{if(stopped||polling)return;polling=true;try{const r=await fetch('/progress/'+job,{cache:'no-store'});if(r.ok){const d=await r.json();if(!stopped&&d.phase!=='Waiting for server')progress(d.phase,d.percent)}}catch{}finally{polling=false}},400);
+ try{let r;
+ if(!json){r=await new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST',url);xhr.upload.onprogress=e=>{if(e.lengthComputable)progress('Uploading local file',100*e.loaded/e.total)};xhr.upload.onload=()=>progress('Preparing local video');xhr.onerror=()=>reject(Error('Cannot reach local server.'));xhr.onload=()=>resolve({ok:xhr.status>=200&&xhr.status<300,status:xhr.status,json:async()=>JSON.parse(xhr.responseText)});xhr.send(body)})}
+ else r=await fetch(url,{method:'POST',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
+ let d;try{d=await r.json()}catch{throw Error('Server returned an unexpected response (HTTP '+r.status+').')};if(!r.ok)throw Error(d.error||'Request failed');return d}
  catch(e){if(e instanceof TypeError)throw Error('Cannot reach local server. Check that Clip Studio is running.');throw e}
  finally{stopped=true;clearInterval(poll)}
 }
 async function load(body,json){if(busy)return;setBusy(true);notice('importStatus','Importing video…');$('status').textContent='Importing video…';try{const d=await call('/import',body,json);source=d.id;duration=d.duration;segments=[{start:0,end:Math.min(15,duration),transition:{kind:'cut',duration:0}}];selected=new Set(segments);renderSegments();$('video').src='/media/'+d.id;$('start').value=0;$('end').value=Math.min(15,d.duration).toFixed(2);$('end').max=d.duration;$('result').hidden=true;guide();$('status').textContent='Ready · '+d.duration.toFixed(1)+' seconds';notice('importStatus','Video imported · '+d.duration.toFixed(1)+' seconds')}catch(e){notice('importStatus',e.message,true);$('status').textContent=e.message}finally{setBusy(false)}}
 $('url').oninput=validateUrl;$('authorized').onchange=validateUrl;$('url').onkeydown=e=>{if(e.key==='Enter'&&!$('load').disabled)$('load').click()};$('load').onclick=()=>{if(validateUrl())load({url:$('url').value.trim(),authorized:true},true)};$('file').onchange=()=>{if(!$('file').files[0])return;const file=$('file').files[0];if(!file.size||file.size>250*1024*1024){notice('importStatus','Choose a nonempty video smaller than 250 MB.',true);$('file').value='';return}let f=new FormData();f.append('file',$('file').files[0]);$('file').value='';load(f,false)};$('markStart').onclick=()=>$('start').value=$('video').currentTime.toFixed(2);$('markEnd').onclick=()=>$('end').value=$('video').currentTime.toFixed(2);
-$('export').onclick=async()=>{if(busy||!source)return;setBusy(true);$('status').textContent='Rendering locally…';try{let d=await call('/export',{id:source,segments:segments,crop:crop(),filter:$('filter').value,hideCaptions:$('hideCaptions').checked},true);$('output').src=d.url;$('download').href=d.url;$('download').download='football-quiz.mp4';$('result').hidden=false;$('status').textContent='Export complete.'}catch(e){notice('status',e.message,true)}finally{setBusy(false)}};
+$('export').onclick=async()=>{if(busy||!source)return;setBusy(true);notice('status','Rendering locally…');try{let d=await call('/export',{id:source,segments:segments,crop:crop(),filter:$('filter').value,hideCaptions:$('hideCaptions').checked},true);$('output').src=d.url;$('download').href=d.url;$('download').download='football-quiz.mp4';$('result').hidden=false;notice('status','Export complete.');addDownload(d,'football-quiz-'+String(++exportNumber).padStart(3,'0')+'.mp4')}catch(e){notice('status',e.message,true)}finally{setBusy(false)}};
 
 function item(start,end,transition={kind:'cut',duration:0}){return {start,end,transition:{...transition}}}
-function range(){let a=Number($('start').value),b=Number($('end').value);if(!source||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>duration+.001){$('status').textContent='Choose a valid start and end within the source.';return null}return [a,Math.min(b,duration)]}
+function range(){let a=Number($('start').value),b=Number($('end').value);if(!source||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>duration+.001){notice('status','Choose a valid start and end within the source.',true);return null}return [a,Math.min(b,duration)]}
 function renderSegments(){
   $('segments').replaceChildren();$('track').replaceChildren();
   segments.forEach((seg,i)=>{
@@ -36,7 +39,7 @@ function renderSegments(){
 function updateLength(){let gross=segments.reduce((a,s)=>a+s.end-s.start,0),overlap=segments.slice(1).reduce((a,s)=>a+(s.transition.kind==='cut'?0:s.transition.duration),0);$('length').textContent=segments.length+' parts · '+gross.toFixed(2)+'s kept · '+(gross-overlap).toFixed(2)+'s estimated output (maximum 60s kept)';$('export').disabled=busy||!source||!segments.length;updateSelection()}
 $('whole').onclick=()=>{segments=[item(0,duration)];selected=new Set(segments);renderSegments()};
 $('replace').onclick=()=>{let r=range();if(r){segments=[item(...r)];selected=new Set(segments);renderSegments()}};
-$('add').onclick=()=>{let r=range();if(!r)return;if(segments.some(s=>r[0]<s.end&&r[1]>s.start)){$('status').textContent='Kept ranges cannot overlap.';return}const added=item(...r);segments.push(added);selected.add(added);segments.sort((a,b)=>a.start-b.start);renderSegments()};
+$('add').onclick=()=>{let r=range();if(!r)return;if(segments.some(s=>r[0]<s.end&&r[1]>s.start)){notice('status','Kept ranges cannot overlap.',true);return}const added=item(...r);if(segments.length>=20){notice('status','Maximum 20 retained parts.',true);return}segments.push(added);selected.add(added);segments.sort((a,b)=>a.start-b.start);renderSegments()};
 $('cut').onclick=()=>{let r=range();if(!r)return;segments=segments.flatMap(s=>{if(r[1]<=s.start||r[0]>=s.end)return [s];let out=[];if(s.start<r[0])out.push(item(s.start,r[0],s.transition));if(s.end>r[1])out.push(item(r[1],s.end,out.length?undefined:s.transition));if(selected.has(s))out.forEach(part=>selected.add(part));return out});renderSegments()};
 
 function updateSelection(){
@@ -67,8 +70,8 @@ async function exportSelected(separate){
     $('status').textContent='Rendering file '+(completed+1)+' of '+outputs.length+'…';
     const d=await call('/export',{...settings,segments:output},true);
     addDownload(d,prefix+'-'+String(++exportNumber).padStart(3,'0')+'.mp4');completed++;
-  }$('status').textContent=completed+' separate file(s) ready to download.';
-  }catch(e){$('status').textContent=completed+' file(s) completed. '+e.message}finally{setBusy(false)}
+  }notice('status',completed+' separate file(s) ready to download.');
+  }catch(e){notice('status',completed+' file(s) completed. '+e.message,true)}finally{setBusy(false)}
 }
 $('exportGroup').onclick=()=>exportSelected(false);
 $('exportSeparate').onclick=()=>exportSelected(true);
