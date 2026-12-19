@@ -1,4 +1,4 @@
-import io, shutil, subprocess, tempfile, unittest, json
+import io, shutil, subprocess, tempfile, unittest, json, uuid
 from pathlib import Path
 from app import app, source
 
@@ -11,12 +11,16 @@ class IntegrationTest(unittest.TestCase):
             with app.test_client() as client:
                 self.assertEqual(client.get('/health').status_code,200)
                 self.assertIn(b'Quiz Arena',client.get('/quiz/').data)
-                result=client.post('/import',data={'file':(io.BytesIO(video.read_bytes()),'fixture.mp4')})
+                job=str(uuid.uuid4())
+                result=client.post('/import?job='+job,data={'file':(io.BytesIO(video.read_bytes()),'fixture.mp4')})
                 self.assertEqual(result.status_code,200,result.get_json())
                 key=result.get_json()['id']
+                self.assertEqual(client.get('/progress/'+job).get_json()['percent'],100)
                 for kind in ('cut','dissolve','dip-black','wipe-left'):
-                    response=client.post('/export',json={'id':key,'segments':[{'start':0,'end':1.2},{'start':2,'end':3.2,'transition':{'kind':kind,'duration':0 if kind=='cut' else .4}}],'crop':[5,5,5,5],'filter':'neutral'})
+                    job=str(uuid.uuid4())
+                    response=client.post('/export?job='+job,json={'id':key,'segments':[{'start':0,'end':1.2},{'start':2,'end':3.2,'transition':{'kind':kind,'duration':0 if kind=='cut' else .4}}],'crop':[5,5,5,5],'filter':'neutral'})
                     self.assertEqual(response.status_code,200,response.get_json())
+                    self.assertEqual(client.get('/progress/'+job).get_json()['phase'],'Export ready')
                     out=source(response.get_json()['id'])
                     probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(out)]))
                     self.assertEqual(len(probe['streams']),1)
