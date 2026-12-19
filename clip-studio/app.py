@@ -1,7 +1,7 @@
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, send_file
 from pathlib import Path
 from urllib.parse import urlparse
-import tempfile, subprocess, uuid, math, threading, time
+import tempfile, subprocess, uuid, math, threading, time, re, unicodedata, zipfile, os, functools
 import cv2
 import numpy as np
 import night
@@ -11,6 +11,12 @@ app.config['MAX_CONTENT_LENGTH']=250*1024*1024
 workspace=tempfile.TemporaryDirectory()
 root=Path(workspace.name)
 lock=threading.Lock()
+render_cache={}
+caption_cache={}
+outputs=set()
+THREADS=max(1,min(8,(os.cpu_count() or 2)//2))
+cv2.setNumThreads(THREADS)
+
 
 progress_lock=threading.Lock()
 jobs={}
@@ -51,8 +57,9 @@ def download_video(url,dest,job):
         elif d['status']=='finished': report(job,'Preparing downloaded video')
     options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':200*1024*1024,'format':'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
     try:
-        with YoutubeDL(options) as ydl: ydl.download([url])
+        with YoutubeDL(options) as ydl: info=ydl.extract_info(url,download=True)
         if not dest.is_file(): raise ValueError('Video unavailable, exceeds limits, or could not be downloaded.')
+        return info.get('title') or 'clip'
     except Exception as e:
         dest.unlink(missing_ok=True)
         raise ValueError(str(e)[-450:]) from e
@@ -87,7 +94,7 @@ def index(): return send_from_directory(Path(__file__).parent,'index.html')
 def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service='0.3.1',editor='0.3.2',quiz='0.1.1')
+def health(): return jsonify(status='ok',service='0.4.0',editor='0.4.0',quiz='0.1.1')
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
@@ -98,12 +105,14 @@ def ingest():
     report(job,'Waiting for import')
     key=str(uuid.uuid4())
     dest=root/(key+'.mp4')
+    title='clip'
     with lock:
         if 'file' in request.files:
+            title=Path(request.files['file'].filename.replace('\\','/')).stem
             tmp=root/(key+'.upload')
             request.files['file'].save(tmp)
             report(job,'Preparing local video')
-            try: run(['ffmpeg','-y','-i',str(tmp),'-t','300','-map','0:v:0','-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',str(dest)])
+            try: run(['ffmpeg','-y','-i',str(tmp),'-t','300','-map','0:v:0','-an','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(dest)])
             finally: tmp.unlink(missing_ok=True)
         else:
             data=request.get_json()
@@ -113,14 +122,67 @@ def ingest():
             if data.get('authorized') is not True: raise ValueError('Confirm permission to download and edit')
             # No playlists, cookies or arbitrary downloader arguments.
             report(job,'Checking and downloading YouTube video')
-            download_video(data['url'],dest,job)
+            title=download_video(data['url'],dest,job)
+            # Normalize the editable timeline to constant frame rate.
+            tmp=root/(key+'.cfr.mp4')
+            try:
+                run(['ffmpeg','-y','-i',str(dest),'-t','300','-map','0:v:0','-an','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(tmp)])
+                tmp.replace(dest)
+            finally: tmp.unlink(missing_ok=True)
         report(job,'Checking video preview')
         cap=cv2.VideoCapture(str(dest))
         fps=cap.get(cv2.CAP_PROP_FPS); count=cap.get(cv2.CAP_PROP_FRAME_COUNT)
         cap.release()
         if not math.isfinite(fps) or fps<=0 or count<=0: raise ValueError('Unable to read video')
         report(job,'Video ready',100)
-        return jsonify(id=key,duration=count/fps)
+        return jsonify(id=key,duration=count/fps,fps=fps,frames=int(count),title=title,prefix=slug(title))
+
+def slug(value):
+    value=unicodedata.normalize('NFKC',str(value or '')).lower()
+    return re.sub(r'[^\w]+','-',value,flags=re.UNICODE).replace('_','-').strip('-')[:64].strip('-') or 'clip'
+
+def filename(prefix,index,ext='mp4'):
+    if type(index) is not int or not 1<=index<=99999: raise ValueError('Invalid file index')
+    return f'{slug(prefix)} -- {index:02d}.{ext}'
+
+def output_path(key):
+    key=str(uuid.UUID(key))
+    if key not in outputs: raise ValueError('Export not found')
+    return source(key)
+
+@app.get('/download/<key>')
+def download(key):
+    name=filename(request.args.get('prefix'),int(request.args.get('index','1')))
+    return send_file(output_path(key),as_attachment=True,download_name=name)
+
+@app.post('/archive')
+def archive():
+    d=request.get_json(); items=d['items']
+    if not isinstance(items,list) or not 1<=len(items)<=100: raise ValueError('Choose 1–100 completed clips')
+    names=set(); entries=[]
+    for item in items:
+        name=filename(item['prefix'],item['index'])
+        if name in names: raise ValueError('Duplicate archive filename')
+        names.add(name); entries.append((output_path(item['id']),name))
+    path=root/(str(uuid.uuid4())+'.zip')
+    try:
+        with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_STORED) as z:
+            for p,name in entries: z.write(p,name)
+        response=send_file(path,as_attachment=True,download_name=filename(d['prefix'],d.get('index',1),'zip'))
+        response.call_on_close(lambda: path.unlink(missing_ok=True))
+        return response
+    except Exception:
+        path.unlink(missing_ok=True); raise
+
+@functools.lru_cache(maxsize=1)
+def encoder():
+    # A listed encoder is not proof that the driver/device is usable.
+    for codec,opts in [('h264_nvenc',['-preset','p4','-rc','vbr','-cq','23','-b:v','0']),('libx264',['-preset','veryfast','-crf','23','-threads',str(THREADS)])]:
+        try:
+            run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=128x128:rate=25','-frames:v','2','-c:v',codec,*opts,'-f','null','-'])
+            return codec,opts
+        except ValueError: pass
+    raise ValueError('No usable H.264 encoder')
 
 def edit_plan(d, fps, count):
     segments=d.get('segments')
@@ -177,11 +239,18 @@ def export():
             x=int(w*left/100); y=int(h*top/100)
             cw=(int(w*(100-left-right)/100)//2)*2; ch=(int(h*(100-top-bottom)/100)//2)*2
             if cw<16 or ch<16: raise ValueError('Crop too small')
+            codec,opts=encoder()
+            cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),(x,y,cw,ch),filt,hide,codec,'0.4.0')
+            cached=render_cache.get(cache_key)
+            if cached and (root/(cached+'.mp4')).is_file():
+                report(job,'Reused completed render',100)
+                return jsonify(id=cached,url='/media/'+cached,cached=True)
             writer=cv2.VideoWriter(str(raw),cv2.VideoWriter_fourcc(*'MJPG'),fps,(cw,ch))
             if not writer.isOpened(): raise ValueError('Cannot initialize encoder')
             if filt=='night':
                 if hide: report(job,'Scanning source for captions')
-                hider=night.caption_hider(p) if hide else None
+                if hide and p.name not in caption_cache: caption_cache[p.name]=night.caption_hider(p)
+                hider=caption_cache.get(p.name) if hide else None
                 looks={cap:night.NightPitch(w,h,hider),other:night.NightPitch(w,h,hider)}
             def seek(c,frame):
                 c.set(cv2.CAP_PROP_POS_FRAMES,frame)
@@ -215,8 +284,15 @@ def export():
             cap.release(); other.release()
             if writer is not None: writer.release()
         report(job,'Encoding MP4')
-        run(['ffmpeg','-y','-i',str(raw),'-an','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+        try:
+            run(['ffmpeg','-y','-i',str(raw),'-an','-c:v',codec,*opts,'-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+        except ValueError:
+            if codec=='libx264': raise
+            codec='libx264'
+            run(['ffmpeg','-y','-i',str(raw),'-an','-c:v',codec,'-preset','veryfast','-crf','23','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+        outputs.add(key)
+        render_cache[cache_key]=key
     report(job,'Export ready',100)
-    return jsonify(id=key,url='/media/'+key)
+    return jsonify(id=key,url='/media/'+key,cached=False,encoder=codec)
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)
