@@ -1,6 +1,6 @@
 # Local C/D/E render
 
-From the repository root in PowerShell, run the installed renderer with a new output directory.
+From the `video-filters/` folder in PowerShell, run the installed renderer with a new output directory.
 
 ```powershell
 .venv/Scripts/python render_cde.py football-anonymization-samples/quiz_samples/B-recolor.mp4 outputs/cde-next
@@ -12,7 +12,7 @@ YOLO11s instance segmentation limits kit-color replacement to detected people. P
 
 ## Recreate the environment
 
-Use an NVIDIA GPU with CUDA 12.8 driver support and NVENC. Run from the repository root with uv installed.
+Use an NVIDIA GPU with CUDA 12.8 driver support and NVENC. Run from the `video-filters/` folder with uv installed.
 
 ```powershell
 uv venv --python 3.12 .venv
@@ -32,7 +32,7 @@ The optional YOLO11n-seg checkpoint in `outputs/garments/shirt-shorts.pt` predic
 
 The local run fine-tuned the nano checkpoint for 24 epochs on 134 crops from B. SegFormer generated approximate garment polygons from its upper-clothes and pants classes. On this clip the lower garment is shorts. The 36 validation crops come from separate time blocks in the same clip and also use generated labels.
 
-To reproduce training, install `transformers==4.57.1` and `safetensors` in the existing environment. Place the teacher's config.json, preprocessor_config.json and model.safetensors in `outputs/garments/teacher/`, and place yolo11n-seg.pt in the repository root. Run `.venv/Scripts/python train_garments.py`. The best checkpoint is in the training run's weights directory. [Teacher checkpoint](https://huggingface.co/mattmdjaga/segformer_b2_clothes) · [YOLO starting weights](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt)
+To reproduce training, install `transformers==4.57.1` and `safetensors` in the existing environment. Place the teacher's config.json, preprocessor_config.json and model.safetensors in `outputs/garments/teacher/`, and place yolo11n-seg.pt in the `video-filters/` folder. Run `.venv/Scripts/python train_garments.py`. The best checkpoint is in the training run's weights directory. [Teacher checkpoint](https://huggingface.co/mattmdjaga/segformer_b2_clothes) · [YOLO starting weights](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt)
 
 The separate evaluation uses the 750-frame example video linked from Football Analysis. Save it as `outputs/garments/holdout.mp4`. Six manually traced player crops and two officials from frames 0, 250 and 500 are specified in garment-holdout.json. The evaluator compares both methods on the same native-scale 480×602 windows and uses the match's white and lime color swatches for both. These swatches were configured after the original team-color check failed. The match contributed no training images. The four preview columns show source, manual labels, color method and learned method. [Evaluation video source](https://github.com/abdullahtarek/football_analysis#sample-video)
 
@@ -40,7 +40,7 @@ On those six player crops the color method achieved 0.545 combined garment IoU a
 
 ## Black-and-white treatment
 
-Run the following from the repository root to generate one silent grayscale MP4. The color sample guides detection and team assignment. The monochrome output uses opaque player silhouettes, face masking, and a softened stadium background to obscure kit printing, faces, and advertising. The wide-to-close cut is at frame 288 in this edit.
+Run the following from the `video-filters/` folder to generate one silent grayscale MP4. The color sample guides detection and team assignment. The monochrome output uses opaque player silhouettes, face masking, and a softened stadium background to obscure kit printing, faces, and advertising. The wide-to-close cut is at frame 288 in this edit.
 
 ```powershell
 .venv/Scripts/python render_cde.py football-anonymization-samples/quiz_samples/B-recolor.mp4 outputs/bw-next --monochrome
@@ -70,7 +70,7 @@ uv pip install --python .venv/Scripts/python.exe scipy==1.18.1
 .venv/Scripts/python silhouettes.py <input-folder> <output-folder> --preview
 ```
 
-The script makes three passes over each video. It uses YOLO11x-seg by default. Download its weights once into the repository root:
+The script makes three passes over each video. It uses YOLO11x-seg by default. Download its weights once into the `video-filters/` folder:
 
 ```powershell
 curl.exe -fL https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x-seg.pt -o yolo11x-seg.pt
@@ -142,3 +142,7 @@ The compilation burns in a name caption for each goal (player, team, opponent, t
 - **Finding them** takes a first pass over the clip. White strokes in the caption zone that stay still for 8 frames in a row while the footage moves, and that start at the caption's left margin, mark a caption frame. Runs of such frames become caption events, each with one stroke mask.
 - **Hiding them** fills the mask, slightly grown, from the colours around it, with the glow ring around the text left out of the fill. The mask covers the fade-in from 0.25 s before the steady text and grows much wider for the blur-out.
 - **Limit:** the mask is fixed for the caption's 4 s, so a player running through the caption area loses part of their outline there.
+
+## Earlier prototypes
+
+`render_cde.py`, `monochrome.py`, `garment_masks.py`, `train_garments.py`, `evaluate_garments.py`, `render_solo_goal.py` and `solo_markers.py` are the earlier YOLO renderers described above; run them from this folder (`evaluate_garments.py` reads `docs/garment-holdout.json`). `docs/football-quiz-handoff.md` is the original December 8 handoff note, kept for history.
