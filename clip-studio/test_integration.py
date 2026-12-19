@@ -1,0 +1,30 @@
+import io, shutil, subprocess, tempfile, unittest, json
+from pathlib import Path
+from app import app, source
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+class IntegrationTest(unittest.TestCase):
+    def test_local_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video=Path(tmp)/'fixture.mp4'
+            subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=320x240:rate=25','-t','4','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
+            with app.test_client() as client:
+                self.assertEqual(client.get('/health').status_code,200)
+                self.assertIn(b'Quiz Arena',client.get('/quiz/').data)
+                result=client.post('/import',data={'file':(io.BytesIO(video.read_bytes()),'fixture.mp4')})
+                self.assertEqual(result.status_code,200,result.get_json())
+                key=result.get_json()['id']
+                for kind in ('cut','dissolve','dip-black','wipe-left'):
+                    response=client.post('/export',json={'id':key,'segments':[{'start':0,'end':1.2},{'start':2,'end':3.2,'transition':{'kind':kind,'duration':0 if kind=='cut' else .4}}],'crop':[5,5,5,5],'filter':'neutral'})
+                    self.assertEqual(response.status_code,200,response.get_json())
+                    out=source(response.get_json()['id'])
+                    probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(out)]))
+                    self.assertEqual(len(probe['streams']),1)
+                    self.assertEqual(probe['streams'][0]['codec_name'],'h264')
+                    self.assertEqual(probe['streams'][0]['width'],288)
+                    self.assertEqual(probe['streams'][0]['height'],216)
+                    self.assertAlmostEqual(float(probe['format']['duration']),2.4 if kind=='cut' else 2.0,delta=.08)
+                invalid=client.post('/export',json={'id':key,'segments':[{'start':0,'end':99}],'crop':[0,0,0,0],'filter':'none'})
+                self.assertEqual(invalid.status_code,400)
+
+if __name__=='__main__': unittest.main()
