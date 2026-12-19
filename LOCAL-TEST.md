@@ -1,5 +1,5 @@
 # Local test handoff
-Branch test/local-quiz-suite consolidates prototype/multi-cut and prototype/quiz-arena on current main. Versions: Clip Studio service 0.2.0, editor 0.2.0, Quiz Arena 0.1.0. No database, production deployment, multiplayer backend or persistent project format yet.
+Branch test/local-quiz-suite consolidates prototype/multi-cut and prototype/quiz-arena on current main. Versions: Clip Studio service 0.3.0, editor 0.3.0, Quiz Arena 0.1.0. The editor's default filter is night pitch (video-filters/solarize.py with auto pivot and caption hiding); video-filters/ holds the offline filter prototypes and their pytest suite. No database, production deployment, multiplayer backend or persistent project format yet.
 ## Windows
 Install Python 3.10+ (3.11 recommended) and FFmpeg/ffprobe on PATH. From repository root run powershell -ExecutionPolicy Bypass -File scripts/local-test.ps1 (process-only policy). Use -TestOnly for automated checks.
 ## macOS/Linux
@@ -7,7 +7,7 @@ With Python 3.10+, venv and FFmpeg/ffprobe installed, run bash scripts/local-tes
 ## URLs
 Editor http://127.0.0.1:8765/ ; Quiz http://127.0.0.1:8765/quiz/ ; versions http://127.0.0.1:8765/health. Stop with Ctrl+C. Loopback only; do not expose the editor over LAN. Temporary media is deleted on server shutdown; download outputs first.
 ## Manual acceptance
-1. Upload authorized MP4. Verify playback and duration. Keep two separated ranges, select each join, crop and export. Confirm muted H264, actual duration, playback, correct crop and filter. Try invalid range. Compare neutral/gray/none on actual footage; approximation may affect grass or other objects and does not reliably hide faces/numbers.
+1. Upload authorized MP4. Verify playback and duration. Keep two separated ranges, select each join, crop and export. Confirm muted H264, actual duration, playback, correct crop and filter. Try invalid range. Night pitch is the default: confirm dark grass, light players and outlines, and that the compilation's name captions are filled in (untick the box to keep them). Caption hiding scans the whole source first, so night exports take longer. Compare night/neutral/gray/none on actual footage; approximation may affect grass or other objects and does not reliably hide faces/numbers.
 2. Quiz: start a solo challenge. Test full/partial/wrong answers, case/accent aliases, hint deduction, double-submit lock, final score and restart. Three sample text-clue rounds; synthetic pitch, no actual video integration yet.
 3. Check iPhone viewport via desktop browser emulation; physical phone testing needs a separate safe serving plan. No production credentials required.
 ## Known limitations
