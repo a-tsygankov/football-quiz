@@ -12,6 +12,7 @@ workspace=tempfile.TemporaryDirectory()
 root=Path(workspace.name)
 lock=threading.Lock()
 render_cache={}
+CPU_OPTS=['-preset','veryfast','-crf','23','-threads',str(max(1,min(8,(os.cpu_count() or 2)//2)))]
 caption_cache={}
 outputs=set()
 THREADS=max(1,min(8,(os.cpu_count() or 2)//2))
@@ -139,7 +140,7 @@ def ingest():
 
 def slug(value):
     value=unicodedata.normalize('NFKC',str(value or '')).lower()
-    return re.sub(r'[^\w]+','-',value,flags=re.UNICODE).replace('_','-').strip('-')[:64].strip('-') or 'clip'
+    return re.sub(r'[\W_]+','-',value,flags=re.UNICODE).strip('-')[:64].strip('-') or 'clip'
 
 def filename(prefix,index,ext='mp4'):
     if type(index) is not int or not 1<=index<=99999: raise ValueError('Invalid file index')
@@ -177,7 +178,7 @@ def archive():
 @functools.lru_cache(maxsize=1)
 def encoder():
     # A listed encoder is not proof that the driver/device is usable.
-    for codec,opts in [('h264_nvenc',['-preset','p4','-rc','vbr','-cq','23','-b:v','0']),('libx264',['-preset','veryfast','-crf','23','-threads',str(THREADS)])]:
+    for codec,opts in [('h264_nvenc',['-preset','p4','-rc','vbr','-cq','23','-b:v','0']),('libx264',CPU_OPTS)]:
         try:
             run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=128x128:rate=25','-frames:v','2','-c:v',codec,*opts,'-f','null','-'])
             return codec,opts
@@ -215,6 +216,72 @@ def blend(a,b,kind,t):
         result=a.copy(); x=round(a.shape[1]*t); result[:,:x]=b[:,:x]; return result
     raise ValueError('Unknown transition')
 
+class EncoderError(ValueError): pass
+
+def encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,opts,job,fps,w,h):
+    x,y,cw,ch=geometry
+    hider=None
+    if hide:
+        stamp=(p.name,p.stat().st_mtime_ns,p.stat().st_size)
+        if stamp not in caption_cache:
+            report(job,'Scanning source for captions')
+            caption_cache[stamp]=night.caption_hider(p)
+        hider=caption_cache[stamp]
+    cap=cv2.VideoCapture(str(p))
+    other=None
+    proc=None
+    try:
+        if any(n for _,n in joins): other=cv2.VideoCapture(str(p))
+        looks={c:night.NightPitch(w,h,hider) for c in (cap,other) if c is not None} if filt=='night' else {}
+        def seek(c,frame):
+            if not c.set(cv2.CAP_PROP_POS_FRAMES,frame): raise ValueError('Cannot seek to source frame')
+            if filt=='night': looks[c].seek()
+        def read(c):
+            index=int(c.get(cv2.CAP_PROP_POS_FRAMES))
+            ok,frame=c.read()
+            if not ok: raise ValueError('Unexpected end of source')
+            if filt=='night': frame=looks[c].prepare(frame,index)
+            frame=frame[y:y+ch,x:x+cw]
+            if filt=='night': return looks[c].render(frame)
+            if filt=='neutral': return neutralize(frame)
+            if filt=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
+            return frame
+        total=sum(hi-lo for lo,hi in ranges)-sum(n for _,n in joins)
+        written=0
+        report(job,'Rendering frames',0)
+        with tempfile.TemporaryFile() as stderr:
+            proc=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','bgr24','-video_size',f'{cw}x{ch}','-framerate',str(fps),'-i','pipe:0','-an','-c:v',codec,*opts,'-pix_fmt','yuv420p','-movflags','+faststart',str(out)],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=stderr)
+            # The OS pipe overlaps filtering and encoding with bounded buffering.
+            def write(frame):
+                nonlocal written
+                proc.stdin.write(np.ascontiguousarray(frame).tobytes())
+                written+=1
+                if written%5==0 or written==total: report(job,'Rendering frames',round(100*written/total))
+            try:
+                for i,(lo,hi) in enumerate(ranges):
+                    incoming=joins[i-1][1] if i else 0
+                    kind,n=joins[i] if i<len(joins) else ('cut',0)
+                    seek(cap,lo+incoming)
+                    for _ in range(hi-lo-incoming-n): write(read(cap))
+                    if n:
+                        seek(other,ranges[i+1][0])
+                        for j in range(n): write(blend(read(cap),read(other),kind,j/(n-1)))
+                report(job,'Finalizing MP4')
+                proc.stdin.close()
+                if proc.wait(timeout=300)!=0:
+                    stderr.seek(0)
+                    raise EncoderError(stderr.read().decode(errors='replace')[-450:] or 'Encoder failed')
+            except (BrokenPipeError,subprocess.TimeoutExpired) as e:
+                raise EncoderError('Encoder stopped or timed out') from e
+    finally:
+        cap.release()
+        if other is not None: other.release()
+        if proc is not None:
+            if proc.poll() is None: proc.kill()
+            try: proc.stdin.close()
+            except OSError: pass
+            proc.wait()
+
 @app.post('/export')
 def export():
     d=request.get_json(); p=source(d['id'])
@@ -227,69 +294,38 @@ def export():
     hide=filt=='night' and d.get('hideCaptions',True) is not False
     left,top,right,bottom=crop
     key=str(uuid.uuid4()); out=root/(key+'.mp4')
-    with lock, tempfile.TemporaryDirectory(dir=root) as tmp:
-        raw=Path(tmp)/'edit.avi'
-        cap=cv2.VideoCapture(str(p)); other=cv2.VideoCapture(str(p))
-        writer=None
+    # Serialize expensive renders to avoid CPU/GPU oversubscription and coalesce identical requests.
+    with lock:
+        cap=cv2.VideoCapture(str(p))
         try:
             fps=cap.get(cv2.CAP_PROP_FPS); count=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
             if not math.isfinite(fps) or not 0<fps<=120: raise ValueError('Unsupported frame rate')
             ranges,joins=edit_plan(d,fps,count)
             w=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); h=int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            x=int(w*left/100); y=int(h*top/100)
-            cw=(int(w*(100-left-right)/100)//2)*2; ch=(int(h*(100-top-bottom)/100)//2)*2
-            if cw<16 or ch<16: raise ValueError('Crop too small')
-            codec,opts=encoder()
-            cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),(x,y,cw,ch),filt,hide,codec,'0.4.0')
-            cached=render_cache.get(cache_key)
-            if cached and (root/(cached+'.mp4')).is_file():
-                report(job,'Reused completed render',100)
-                return jsonify(id=cached,url='/media/'+cached,cached=True)
-            writer=cv2.VideoWriter(str(raw),cv2.VideoWriter_fourcc(*'MJPG'),fps,(cw,ch))
-            if not writer.isOpened(): raise ValueError('Cannot initialize encoder')
-            if filt=='night':
-                if hide: report(job,'Scanning source for captions')
-                if hide and p.name not in caption_cache: caption_cache[p.name]=night.caption_hider(p)
-                hider=caption_cache.get(p.name) if hide else None
-                looks={cap:night.NightPitch(w,h,hider),other:night.NightPitch(w,h,hider)}
-            def seek(c,frame):
-                c.set(cv2.CAP_PROP_POS_FRAMES,frame)
-                if filt=='night': looks[c].seek()
-            def read(c):
-                index=int(c.get(cv2.CAP_PROP_POS_FRAMES))
-                ok,frame=c.read()
-                if not ok: raise ValueError('Unexpected end of source')
-                if filt=='night': frame=looks[c].prepare(frame,index)
-                frame=frame[y:y+ch,x:x+cw]
-                if filt=='night': return looks[c].render(frame)
-                if filt=='neutral': return neutralize(frame)
-                if filt=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
-                return frame
-            total=sum(hi-lo for lo,hi in ranges)-sum(n for _,n in joins)
-            written=0
-            report(job,'Rendering frames',0)
-            def write(frame):
-                nonlocal written
-                writer.write(frame); written+=1
-                if written%5==0 or written==total: report(job,'Rendering frames',round(100*written/total))
-            for i,(lo,hi) in enumerate(ranges):
-                incoming=joins[i-1][1] if i else 0
-                kind,n=joins[i] if i<len(joins) else ('cut',0)
-                seek(cap,lo+incoming)
-                for _ in range(hi-lo-incoming-n): write(read(cap))
-                if n:
-                    seek(other,ranges[i+1][0])
-                    for j in range(n): write(blend(read(cap),read(other),kind,j/(n-1)))
-        finally:
-            cap.release(); other.release()
-            if writer is not None: writer.release()
-        report(job,'Encoding MP4')
+        finally: cap.release()
+        x=int(w*left/100); y=int(h*top/100)
+        cw=(int(w*(100-left-right)/100)//2)*2; ch=(int(h*(100-top-bottom)/100)//2)*2
+        if cw<16 or ch<16: raise ValueError('Crop too small')
+        geometry=(x,y,cw,ch)
+        codec,opts=encoder()
+        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,filt,hide,codec,'0.4.0')
+        cached=render_cache.get(cache_key)
+        if cached and (root/(cached+'.mp4')).is_file():
+            report(job,'Reused completed render',100)
+            return jsonify(id=cached,url='/media/'+cached,cached=True)
         try:
-            run(['ffmpeg','-y','-i',str(raw),'-an','-c:v',codec,*opts,'-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
-        except ValueError:
-            if codec=='libx264': raise
-            codec='libx264'
-            run(['ffmpeg','-y','-i',str(raw),'-an','-c:v',codec,'-preset','veryfast','-crf','23','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+            try:
+                encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,opts,job,fps,w,h)
+            except EncoderError:
+                if codec=='libx264': raise
+                out.unlink(missing_ok=True)
+                report(job,'GPU encoder failed; retrying on CPU')
+                codec='libx264'
+                encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,CPU_OPTS,job,fps,w,h)
+            if not out.is_file() or not out.stat().st_size: raise ValueError('Empty output')
+        except Exception:
+            out.unlink(missing_ok=True)
+            raise
         outputs.add(key)
         render_cache[cache_key]=key
     report(job,'Export ready',100)
