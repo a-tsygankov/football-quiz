@@ -45,7 +45,7 @@ def index(): return send_from_directory(Path(__file__).parent,'index.html')
 def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service='0.3.0',editor='0.3.0',quiz='0.1.0')
+def health(): return jsonify(status='ok',service='0.3.0',editor='0.3.1',quiz='0.1.0')
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)

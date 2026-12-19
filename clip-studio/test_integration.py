@@ -24,6 +24,19 @@ class IntegrationTest(unittest.TestCase):
                     self.assertEqual(probe['streams'][0]['width'],288)
                     self.assertEqual(probe['streams'][0]['height'],216)
                     self.assertAlmostEqual(float(probe['format']['duration']),2.4 if kind=='cut' else 2.0,delta=.08)
+                # Separate exports use the same API, without modifying the source.
+                ids=set()
+                for ranges,expected in [([{'start':0,'end':1.2}],1.2),([{'start':2,'end':3.2}],1.2),([{'start':0,'end':1.2},{'start':2,'end':3.2}],2.4)]:
+                    response=client.post('/export',json={'id':key,'segments':ranges,'crop':[0,0,0,0],'filter':'none'})
+                    self.assertEqual(response.status_code,200,response.get_json())
+                    ident=response.get_json()['id']
+                    self.assertNotIn(ident,ids)
+                    ids.add(ident)
+                    output=source(ident)
+                    actual=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(output)]))
+                    self.assertAlmostEqual(actual,expected,delta=.08)
+                self.assertTrue(source(key).exists())
+                self.assertTrue(all(source(i).exists() for i in ids))
                 invalid=client.post('/export',json={'id':key,'segments':[{'start':0,'end':99}],'crop':[0,0,0,0],'filter':'none'})
                 self.assertEqual(invalid.status_code,400)
 
