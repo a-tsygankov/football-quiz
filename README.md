@@ -1,5 +1,3 @@
-# Football Quiz — Clip Studio
+# Football Quiz — local test suite
 
-Local-first editor for authorized football footage. Select a time range, crop distracting identifiers, apply fast neutralization and export MP4. Initial filter is a reconstruction of the December 8 shaded-uniform experiment, not the recovered original code.
-
-See `clip-studio/README.md` for prototype instructions once available. No cloud deployment or production quiz database yet.
+Clip Studio 0.2.0 and Quiz Arena 0.1.0 share a loopback-only Flask service (0.2.0). See [LOCAL-TEST.md](LOCAL-TEST.md) for Windows/macOS/Linux setup, tests and limitations. Run `bash scripts/local-test.sh` or `powershell -ExecutionPolicy Bypass -File scripts/local-test.ps1` from the repo root. Editor `/`, quiz `/quiz/`, health `/health` on 127.0.0.1:8765. Quiz uses three sample text clues and synthetic pitch; footage integration and multiplayer are not implemented. Use authorized footage only.
