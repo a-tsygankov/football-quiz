@@ -1,0 +1,5 @@
+# Agent instructions
+
+## Shared development standards
+
+Read the owner's [shared skills](https://github.com/a-tsygankov/tools/tree/main/skills) and [release engineering contract](https://github.com/a-tsygankov/tools/blob/main/skills/release-engineering/SKILL.md) before implementation. Apply ui-design, ui-motion, ui-audit, ui-testing as appropriate. Keep existing repository-specific rules and safety constraints. Independently bump each changed deployable module and synchronize its own runtime/package version sources; docs-only changes do not bump. For applicable web UIs, require installable PWA support and a network-only UI version check on startup, foreground and reconnect; preserve unsaved work and avoid reload loops. Use [PWA reference](https://github.com/a-tsygankov/tools/tree/main/skills/pwa-reference) as an adaptable example, not a replacement for working update code. Verify actual CI/deployment and record evidence. Version Clip Studio service, editor UI, Quiz Arena UI and project format independently. Keep local editing loopback-only. PWA applies to player UI and editor only when safe; preserve unsaved edits and exports.
