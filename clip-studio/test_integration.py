@@ -1,5 +1,6 @@
-import io, shutil, subprocess, tempfile, unittest, json, uuid
+import io, shutil, subprocess, tempfile, unittest, json, uuid, zipfile
 from pathlib import Path
+import unittest.mock
 from app import app, source
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
@@ -12,9 +13,12 @@ class IntegrationTest(unittest.TestCase):
                 self.assertEqual(client.get('/health').status_code,200)
                 self.assertIn(b'Quiz Arena',client.get('/quiz/').data)
                 job=str(uuid.uuid4())
-                result=client.post('/import?job='+job,data={'file':(io.BytesIO(video.read_bytes()),'fixture.mp4')})
+                result=client.post('/import?job='+job,data={'file':(io.BytesIO(video.read_bytes()),'Best Goals_2026.MP4')})
                 self.assertEqual(result.status_code,200,result.get_json())
                 key=result.get_json()['id']
+                self.assertEqual(result.get_json()['prefix'],'best-goals-2026')
+                self.assertAlmostEqual(result.get_json()['fps'],25)
+                self.assertEqual(result.get_json()['frames'],100)
                 self.assertEqual(client.get('/progress/'+job).get_json()['percent'],100)
                 for kind in ('cut','dissolve','dip-black','wipe-left'):
                     job=str(uuid.uuid4())
@@ -41,6 +45,26 @@ class IntegrationTest(unittest.TestCase):
                     self.assertAlmostEqual(actual,expected,delta=.08)
                 self.assertTrue(source(key).exists())
                 self.assertTrue(all(source(i).exists() for i in ids))
+                payload={'id':key,'segments':[{'start':0,'end':1.2}],'crop':[0,0,0,0],'filter':'none'}
+                with unittest.mock.patch('app.encode_frames',side_effect=AssertionError('cache hit must not encode')):
+                    cached=client.post('/export',json=payload)
+                    self.assertEqual(cached.status_code,200,cached.get_json())
+                    self.assertTrue(cached.get_json()['cached'])
+                    self.assertIn(cached.get_json()['id'],ids)
+                changed=client.post('/export',json={**payload,'filter':'gray'})
+                self.assertFalse(changed.get_json()['cached'])
+                self.assertNotIn(changed.get_json()['id'],ids)
+                entries=[{'id':i,'prefix':'Best Goals','index':n+1} for n,i in enumerate(sorted(ids))]
+                dl=client.get('/download/'+entries[0]['id']+'?prefix=Best+Goals&index=1')
+                self.assertIn('best-goals -- 01.mp4',dl.headers['Content-Disposition'])
+                dl.close()
+                archive=client.post('/archive',json={'prefix':'Best Goals','index':1,'items':entries})
+                self.assertEqual(archive.status_code,200)
+                self.assertIn('best-goals -- 01.zip',archive.headers['Content-Disposition'])
+                with zipfile.ZipFile(io.BytesIO(archive.data)) as z:
+                    self.assertEqual(z.namelist(),['best-goals -- 01.mp4','best-goals -- 02.mp4','best-goals -- 03.mp4'])
+                    for entry,name in zip(entries,z.namelist()): self.assertEqual(z.read(name),source(entry['id']).read_bytes())
+                archive.close()
                 invalid=client.post('/export',json={'id':key,'segments':[{'start':0,'end':99}],'crop':[0,0,0,0],'filter':'none'})
                 self.assertEqual(invalid.status_code,400)
 
