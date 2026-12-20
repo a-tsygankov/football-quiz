@@ -77,7 +77,7 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r clip-studio/requirements.txt
       - name: Engine unit tests
-        run: node --test clip-studio/test/
+        run: node --test clip-studio/test/*.test.mjs
       - name: Hide any preinstalled FFmpeg
         run: |
           for cmd in ffmpeg ffprobe; do p="$(command -v $cmd || true)"; if [ -n "$p" ]; then sudo mv "$p" "$p.hidden"; fi; done
