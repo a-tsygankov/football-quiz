@@ -29,6 +29,7 @@ const notes = new Map();
 const busyKinds = new Set();
 let ai = { state: 'idle' };
 let aiAvailable = { available: false };
+let cloud = { configured: false };
 // ---------- Drafts, kept in localStorage so a reload or an update never loses them ----------
 function readStore() {
     try {
@@ -94,6 +95,12 @@ async function loadCatalog() {
     }
     catch {
         aiAvailable = { available: false, reason: 'The local service is not running.' };
+    }
+    try {
+        cloud = await (await fetch('/quiz/studio/cloud', { cache: 'no-store' })).json();
+    }
+    catch {
+        cloud = { configured: false, error: 'The local service is not running.' };
     }
 }
 async function loadPacks() {
@@ -197,6 +204,7 @@ function render() {
       <ul id="qProblems" aria-live="polite"></ul>
       <ul id="qLeaks" aria-live="polite"></ul>
       <button id="qSave" class="accent">Render and save episode</button>
+      <button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>
       <p id="qMessage" role="status"></p>
     </div>`;
     wirePack();
@@ -272,6 +280,9 @@ function renderProblems() {
         leaks.innerHTML = leakWarnings(e.draft).map(w => `<li>Possible giveaway: ${esc(w)}</li>`).join('');
     const s = bridge.state();
     saveButton.disabled = s.busy || problems.length > 0;
+    const publishButton = document.getElementById('qPublish');
+    if (publishButton)
+        publishButton.disabled = s.busy || packId === NEW || !packs.some(p => p.id === packId && p.episodes > 0);
     const status = document.getElementById('qMessage');
     if (message) {
         status.dataset.error = String(message.error);
@@ -415,6 +426,7 @@ function wireEpisode() {
     });
     $('qDraw').onclick = () => { drawing = !drawing; render(); };
     $('qSave').onclick = () => void saveEpisode();
+    $('qPublish').onclick = () => void publishPack();
 }
 // ---------- Masks on the picture ----------
 function pictureBox() {
@@ -525,6 +537,33 @@ async function saveEpisode() {
         bridge.setBusy(false);
         renderProblems();
     }
+}
+/** Sends the saved pack to the cloud; only clips the cloud has not seen are uploaded. */
+async function publishPack() {
+    const s = bridge.state();
+    if (s.busy || packId === NEW)
+        return;
+    if (!cloud.configured) {
+        message = { text: cloud.error ?? 'Publishing is not set up.', error: true };
+        renderProblems();
+        return;
+    }
+    bridge.setBusy(true);
+    message = { text: `Publishing ${packMeta().title} to ${cloud.url}…`, error: false };
+    renderProblems();
+    try {
+        const d = await bridge.call(`/quiz/studio/packs/${encodeURIComponent(packId)}/publish`, {});
+        const changed = d.episodes.filter(e => e.changed).length;
+        message = {
+            text: `Published ${d.episodes.length} episodes (${changed} new or changed). Uploaded ${d.uploaded} clips, ${d.reused} were already there.`,
+            error: false, links: [[d.url, 'Play online']],
+        };
+    }
+    catch (err) {
+        message = { text: err.message, error: true };
+    }
+    bridge.setBusy(false);
+    renderProblems();
 }
 // ---------- Smart wrong options ----------
 const factOf = (d, kind) => d.facts.find(f => f.kind === kind)?.value.trim() ?? '';

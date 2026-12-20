@@ -149,6 +149,15 @@ try {
   const studio = JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'];
   assert.deepEqual([studio.start, studio.end, studio.masks.length], [1, 3, 1]);
 
+  // Publishing without a cloud address explains how to set it up and leaves the pack alone.
+  const publish = page.getByRole('button', {name: 'Publish pack to the cloud'});
+  assert.ok(await publish.isEnabled());
+  if (!process.env.QUIZ_CLOUD_URL) {
+    await publish.click();
+    await page.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    assert.ok(await page.getByRole('button', {name: 'Render and save episode'}).isEnabled());
+  }
+
   // The saved pack plays in Quiz Arena.
   const player = await browser.newPage({baseURL});
   await player.goto('/quiz/');

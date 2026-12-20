@@ -40,7 +40,10 @@ export interface EpisodeResult {
 }
 
 /** The points a question is worth after hints, before double or nothing. */
-export function stake(q: Question, answer: Answer | undefined, eraUsed: boolean): number {
+/** Questions as the player sees them: scoring here needs only difficulty and kind. */
+export type Scored = Pick<Question, 'difficulty' | 'kind'>;
+
+export function stake(q: Scored, answer: Answer | undefined, eraUsed: boolean): number {
   let share = 1;
   if (answer?.fiftyFifty) share -= HINT_COST.fiftyFifty;
   if (eraUsed && ERA_KINDS.has(q.kind)) share -= HINT_COST.era;
@@ -48,7 +51,7 @@ export function stake(q: Question, answer: Answer | undefined, eraUsed: boolean)
 }
 
 /** What a correct answer would earn right now; shown to the player as potential points. */
-export function potential(q: Question, answer: Answer | undefined, eraUsed: boolean): number {
+export function potential(q: Scored, answer: Answer | undefined, eraUsed: boolean): number {
   return stake(q, answer, eraUsed) * (answer?.double ? 2 : 1);
 }
 
@@ -61,11 +64,11 @@ export function scoreQuestion(q: Question, answer: Answer | undefined, eraUsed: 
   return { questionId: q.id, correct, delta };
 }
 
-export function missingRequired(ep: Episode, answers: Answers): Question[] {
+export function missingRequired<Q extends Pick<Question, 'id' | 'optional'>>(ep: { questions: Q[] }, answers: Answers): Q[] {
   return ep.questions.filter(q => !q.optional && !answers[q.id]?.optionId);
 }
 
-export function canLock(ep: Episode, answers: Answers): boolean {
+export function canLock(ep: { questions: Pick<Question, 'id' | 'optional'>[] }, answers: Answers): boolean {
   return missingRequired(ep, answers).length === 0;
 }
 
@@ -84,7 +87,7 @@ export function scoreEpisode(ep: Episode, answers: Answers, eraUsed: boolean, st
   return { questions, subtotal, perfect, streak, streakBonus, total: subtotal + streakBonus };
 }
 
-export function maxEpisodePoints(ep: Episode): number {
+export function maxEpisodePoints(ep: { questions: Pick<Question, 'difficulty'>[] }): number {
   return ep.questions.reduce((sum, q) => sum + BASE_POINTS[q.difficulty], 0);
 }
 

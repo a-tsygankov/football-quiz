@@ -1,6 +1,6 @@
 // The running UI's version is bundled here, never read from the manifest it is checked against.
 // Keep in sync with package.json, quiz-worker.js and QUIZ_VERSION in clip-studio/app.py (tests enforce it).
-export const QUIZ_VERSION = '0.2.0';
+export const QUIZ_VERSION = '0.3.0';
 
 export interface RemoteVersion {
   ui: string;

@@ -1,0 +1,21 @@
+{
+  // Football Quiz cloud: one Worker in front of D1 (packs, games, answers) and R2 (clips).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "football-quiz",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    // The Worker answers the API, media, the pack list and the version manifest itself.
+    "run_worker_first": ["/api/*", "/media/*", "/quiz/packs.json", "/quiz/version.json", "/"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "football-quiz", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "CLIPS", "bucket_name": "football-quiz-clips" }
+  ],
+  "observability": { "enabled": true }
+  // Secrets (wrangler secret put): STUDIO_TOKEN (Clip Studio publishing), MEDIA_SECRET (signed clip URLs).
+}

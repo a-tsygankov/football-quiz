@@ -8,7 +8,6 @@ export const ERA_KINDS = new Set([
 ]);
 export const STREAK_STEP = 0.1;
 export const STREAK_CAP = 0.5;
-/** The points a question is worth after hints, before double or nothing. */
 export function stake(q, answer, eraUsed) {
     let share = 1;
     if (answer?.fiftyFifty)

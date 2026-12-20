@@ -1,5 +1,6 @@
 import { episodeEra, validatePack } from './pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, HINT_COST, ERA_KINDS, canLock, fiftyFiftyRemovals, maxEpisodePoints, missingRequired, potential, scoreEpisode, shuffle, } from './scoring.js';
+import { publicFromEpisode, } from './protocol.js';
 import { QUIZ_VERSION, checkUiVersion } from './version.js';
 const EVENT_NAMES = {
     goal: 'Goal', save: 'Save', penalty: 'Penalty', miss: 'Miss', card: 'Red card', skill: 'Skill',
@@ -13,6 +14,52 @@ const plain = (n) => `${n.toLocaleString('en')} pts`;
 const $ = (selector, root = app) => root.querySelector(selector);
 function focusHeading() {
     app.querySelector('h1')?.focus({ preventScroll: false });
+}
+// ---------- Games: local packs and cloud packs ----------
+function localGame(pack, base) {
+    const full = new Map(pack.episodes.map(ep => [ep.id, ep]));
+    const episodes = pack.episodes.map(ep => {
+        const pub = publicFromEpisode(ep, !!episodeEra(ep), { redacted: base + ep.media.redacted, ...(ep.media.poster ? { poster: base + ep.media.poster } : {}) });
+        for (const q of pub.questions)
+            q.options = shuffle(q.options);
+        return pub;
+    });
+    return {
+        title: pack.title,
+        episodes,
+        fiftyFifty: async (ep, qid) => fiftyFiftyRemovals(full.get(ep.id).questions.find(q => q.id === qid)),
+        era: async (ep) => episodeEra(full.get(ep.id)) ?? '',
+        lock: async (ep, answers, eraUsed, streak) => {
+            const episode = full.get(ep.id);
+            return {
+                result: scoreEpisode(episode, answers, eraUsed, streak),
+                correct: Object.fromEntries(episode.questions.map(q => [q.id, q.options.find(o => o.correct).id])),
+                reveal: episode.reveal,
+                original: base + episode.media.original,
+            };
+        },
+    };
+}
+async function api(path, body) {
+    const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok)
+        throw new Error(data.error || `The server answered ${response.status}.`);
+    return data;
+}
+async function cloudGame(summary, player) {
+    const start = await api('/api/games', { packId: summary.id, player });
+    const at = (ep, action) => `/api/games/${encodeURIComponent(start.gameId)}/episodes/${encodeURIComponent(ep.id)}/${action}`;
+    return {
+        title: start.pack.title,
+        episodes: start.pack.episodes,
+        fiftyFifty: async (ep, questionId) => (await api(at(ep, 'hint'), { type: 'fiftyFifty', questionId })).removed,
+        era: async (ep) => (await api(at(ep, 'hint'), { type: 'era' })).era,
+        lock: async (ep, answers) => {
+            const r = await api(at(ep, 'lock'), { answers });
+            return { result: r.result, correct: r.correct, reveal: r.reveal, original: r.original };
+        },
+    };
 }
 // ---------- Home ----------
 async function home(message = '') {
@@ -53,38 +100,45 @@ async function home(message = '') {
     }
     catch {
         list.removeAttribute('aria-busy');
-        list.innerHTML = '<p>Packs could not be loaded. Check that the local service is running, then reload.</p>';
+        list.innerHTML = '<p>Packs could not be loaded. Check your connection (or that the local service is running), then reload.</p>';
     }
 }
 async function start(summary, player) {
     const status = $('#homeStatus');
     status.textContent = `Opening ${summary.title}…`;
     try {
-        const response = await fetch(`${summary.base}pack.json`, { cache: 'no-store' });
-        if (!response.ok)
-            throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        const errors = validatePack(data);
-        if (errors.length) {
-            status.textContent = `This pack has ${errors.length} problem${errors.length > 1 ? 's' : ''}: ${errors.slice(0, 3).join('; ')}`;
-            return;
+        let game;
+        if (summary.mode === 'server') {
+            game = await cloudGame(summary, player);
         }
-        session = { pack: data, base: summary.base, player, index: 0, total: 0, streak: 0, bestStreak: 0, results: [] };
+        else {
+            const response = await fetch(`${summary.base}pack.json`, { cache: 'no-store' });
+            if (!response.ok)
+                throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            const errors = validatePack(data);
+            if (errors.length) {
+                status.textContent = `This pack has ${errors.length} problem${errors.length > 1 ? 's' : ''}: ${errors.slice(0, 3).join('; ')}`;
+                return;
+            }
+            game = localGame(data, summary.base ?? '');
+        }
+        session = { game, summary, player, index: 0, total: 0, streak: 0, bestStreak: 0, results: [] };
         intro();
     }
-    catch {
-        status.textContent = 'The pack could not be opened. Check its pack.json.';
+    catch (error) {
+        status.textContent = summary.mode === 'server' ? `The pack could not be opened: ${error.message}` : 'The pack could not be opened. Check its pack.json.';
     }
 }
 // ---------- Intro ----------
 function progressBar(s) {
-    const n = s.pack.episodes.length;
+    const n = s.game.episodes.length;
     return `<div class="row"><small>EPISODE ${s.index + 1} / ${n}</small><small>${plain(s.total)}</small></div>
     <div class="progress" role="progressbar" aria-label="Pack progress" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${s.index + 1}"><i style="width:${(100 * (s.index + 1)) / n}%"></i></div>`;
 }
 function intro() {
     const s = session;
-    const ep = s.pack.episodes[s.index];
+    const ep = s.game.episodes[s.index];
     const optional = ep.questions.filter(q => q.optional).length;
     app.innerHTML = `${progressBar(s)}
     <h1 tabindex="-1">${esc(EVENT_NAMES[ep.eventType])}</h1>
@@ -103,19 +157,13 @@ function intro() {
 }
 // ---------- Play ----------
 function play() {
-    const ep = session.pack.episodes[session.index];
-    round = {
-        episode: ep,
-        options: Object.fromEntries(ep.questions.map(q => [q.id, shuffle(q.options)])),
-        hidden: {},
-        answers: {},
-        eraUsed: false,
-    };
+    const ep = session.game.episodes[session.index];
+    round = { episode: ep, hidden: {}, answers: {}, eraUsed: false };
     renderRound();
 }
 function videoBlock(ep, which) {
-    const src = session.base + ep.media[which];
-    const poster = ep.media.poster ? ` poster="${esc(session.base + ep.media.poster)}"` : '';
+    const src = which === 'original' ? round.outcome.original : ep.media.redacted;
+    const poster = ep.media.poster ? ` poster="${esc(ep.media.poster)}"` : '';
     return `<figure class="clip">
       <video id="clip" src="${esc(src)}"${poster} controls loop muted playsinline preload="auto" ${which === 'original' ? 'autoplay' : ''} aria-label="${which === 'original' ? 'Original clip' : 'Redacted clip'}"></video>
       <figcaption class="row">
@@ -126,7 +174,7 @@ function videoBlock(ep, which) {
           <button type="button" class="chip" data-speed="1" aria-pressed="true">1×</button>
         </span>
       </figcaption>
-      <p id="clipError" class="warn" role="status" hidden>This clip could not be played. Check the file in the pack's media folder.</p>
+      <p id="clipError" class="warn" role="status" hidden>This clip could not be played. ${session.summary.mode === 'server' ? 'Check your connection and reload.' : 'Check the file in the pack\'s media folder.'}</p>
     </figure>`;
 }
 function wireVideo() {
@@ -142,16 +190,17 @@ function wireVideo() {
 function questionCard(q, index) {
     const r = round;
     const answer = r.answers[q.id] ?? {};
-    const locked = !!r.result;
+    const locked = !!r.outcome;
     const hidden = new Set(r.hidden[q.id] ?? []);
-    const outcome = r.result?.questions.find(x => x.questionId === q.id);
-    const options = r.options[q.id].map(o => {
+    const outcome = r.outcome?.result.questions.find(x => x.questionId === q.id);
+    const options = q.options.map(o => {
         const chosen = answer.optionId === o.id;
-        const state = locked ? (o.correct ? ' correct' : chosen ? ' wrong' : '') : '';
+        const right = r.outcome?.correct[q.id] === o.id;
+        const state = locked ? (right ? ' correct' : chosen ? ' wrong' : '') : '';
         return `<label class="option${state}${hidden.has(o.id) ? ' removed' : ''}">
-        <input type="radio" name="q-${esc(q.id)}" value="${esc(o.id)}" ${chosen ? 'checked' : ''} ${locked || hidden.has(o.id) ? 'disabled' : ''}>
+        <input type="radio" name="q-${esc(q.id)}" value="${esc(o.id)}" ${chosen ? 'checked' : ''} ${locked || r.busy || hidden.has(o.id) ? 'disabled' : ''}>
         <span>${esc(o.label)}</span>
-        ${locked && o.correct ? '<b class="tag">Correct</b>' : locked && chosen ? '<b class="tag">Your answer</b>' : ''}
+        ${locked && right ? '<b class="tag">Correct</b>' : locked && chosen ? '<b class="tag">Your answer</b>' : ''}
       </label>`;
     }).join('');
     const fifty = q.allowFiftyFifty !== false;
@@ -168,18 +217,17 @@ function questionCard(q, index) {
       </p>
       <div class="options">${options}</div>
       ${locked ? result : `<div class="row tools">
-        ${fifty ? `<button type="button" class="secondary" data-fifty="${esc(q.id)}" ${answer.fiftyFifty ? 'disabled' : ''}>50/50 (−${HINT_COST.fiftyFifty * 100}%)</button>` : ''}
+        ${fifty ? `<button type="button" class="secondary" data-fifty="${esc(q.id)}" ${answer.fiftyFifty || r.busy ? 'disabled' : ''}>50/50 (−${HINT_COST.fiftyFifty * 100}%)</button>` : ''}
         <label class="toggle"><input type="checkbox" data-double="${esc(q.id)}" ${answer.double ? 'checked' : ''}> Double or nothing</label>
         ${q.optional && answer.optionId ? `<button type="button" class="link" data-clear="${esc(q.id)}">Skip</button>` : ''}
       </div>`}
     </fieldset>`;
 }
-function renderRound(focusId) {
+function renderRound(focusId, status = '') {
     const s = session;
     const r = round;
     const ep = r.episode;
-    const locked = !!r.result;
-    const era = episodeEra(ep);
+    const locked = !!r.outcome;
     const eraKinds = ep.questions.some(q => ERA_KINDS.has(q.kind));
     const missing = missingRequired(ep, r.answers).length;
     const potentialTotal = ep.questions.reduce((sum, q) => sum + (r.answers[q.id]?.optionId ? potential(q, r.answers[q.id], r.eraUsed) : 0), 0);
@@ -190,13 +238,13 @@ function renderRound(focusId) {
     ${videoBlock(ep, locked ? 'original' : 'redacted')}
     ${locked ? revealSummary() : `<section class="hints">
       <div class="row"><strong>Potential</strong><span class="points small" id="potential" aria-live="polite">${plain(potentialTotal)}</span></div>
-      ${era && eraKinds ? `<p>${r.eraUsed ? `Era hint: <strong>${esc(era)}</strong>` : `<button type="button" class="secondary" id="era">Era hint (−${HINT_COST.era * 100}% on year and team questions)</button>`}</p>` : ''}
+      ${ep.hasEra && eraKinds ? `<p>${r.eraUsed ? `Era hint: <strong>${esc(r.era ?? '')}</strong>` : `<button type="button" class="secondary" id="era" ${r.busy ? 'disabled' : ''}>Era hint (−${HINT_COST.era * 100}% on year and team questions)</button>`}</p>` : ''}
     </section>`}
     <form id="answers" novalidate>
       ${ep.questions.map(questionCard).join('')}
-      ${locked ? `<button type="button" id="next">${s.index === s.pack.episodes.length - 1 ? 'See final score' : 'Next episode'}</button>`
-        : `<button id="lock" ${canLock(ep, r.answers) ? '' : 'aria-disabled="true"'}>${missing ? `Lock answers (${missing} left)` : 'Lock answers'}</button>
-           <p id="lockStatus" role="status"></p>`}
+      ${locked ? `<button type="button" id="next">${s.index === s.game.episodes.length - 1 ? 'See final score' : 'Next episode'}</button>`
+        : `<button id="lock" ${canLock(ep, r.answers) && !r.busy ? '' : 'aria-disabled="true"'}>${r.busy ? 'Checking…' : missing ? `Lock answers (${missing} left)` : 'Lock answers'}</button>
+           <p id="lockStatus" role="status">${esc(status)}</p>`}
     </form>`;
     wireVideo();
     const clip = $('#clip');
@@ -208,6 +256,24 @@ function renderRound(focusId) {
         $('#next').onclick = next;
     if (focusId)
         app.querySelector(focusId)?.focus();
+}
+/** Runs a server call for this round; the round stays as it was if the call fails. */
+async function busy(work, focus) {
+    const r = round;
+    if (r.busy)
+        return;
+    r.busy = true;
+    renderRound(focus);
+    try {
+        await work();
+        r.busy = false;
+        renderRound(focus);
+    }
+    catch (error) {
+        r.busy = false;
+        if (round === r)
+            renderRound('#lock', `${error.message} Try again.`);
+    }
 }
 function wireAnswers() {
     const r = round;
@@ -228,14 +294,14 @@ function wireAnswers() {
     app.querySelectorAll('[data-fifty]').forEach(button => {
         button.onclick = () => {
             const qid = button.dataset.fifty;
-            const q = r.episode.questions.find(x => x.id === qid);
-            const removed = fiftyFiftyRemovals(q);
-            r.hidden[qid] = removed;
-            const answer = { ...r.answers[qid], fiftyFifty: true };
-            if (answer.optionId && removed.includes(answer.optionId))
-                delete answer.optionId;
-            r.answers[qid] = answer;
-            renderRound(`#card-${CSS.escape(qid)} input:not(:disabled)`);
+            void busy(async () => {
+                const removed = await session.game.fiftyFifty(r.episode, qid);
+                r.hidden[qid] = removed;
+                const answer = { ...r.answers[qid], fiftyFifty: true };
+                if (answer.optionId && removed.includes(answer.optionId))
+                    delete answer.optionId;
+                r.answers[qid] = answer;
+            }, `#card-${CSS.escape(qid)} input:not(:disabled)`);
         };
     });
     app.querySelectorAll('[data-clear]').forEach(button => {
@@ -247,35 +313,39 @@ function wireAnswers() {
     });
     const eraButton = app.querySelector('#era');
     if (eraButton)
-        eraButton.onclick = () => { r.eraUsed = true; renderRound('#lock'); };
+        eraButton.onclick = () => void busy(async () => { r.era = await session.game.era(r.episode); r.eraUsed = true; }, '#lock');
     form.onsubmit = event => {
         event.preventDefault();
+        if (r.busy)
+            return;
         const missing = missingRequired(r.episode, r.answers);
         if (missing.length) {
             $('#lockStatus').textContent = `Answer ${missing.length === 1 ? 'question' : 'questions'} ${missing.map(q => r.episode.questions.indexOf(q) + 1).join(', ')} first.`;
             app.querySelector(`#card-${CSS.escape(missing[0].id)} input:not(:disabled)`)?.focus();
             return;
         }
-        lock();
+        void lock();
     };
 }
 // ---------- Reveal ----------
-function lock() {
+async function lock() {
     const s = session;
     const r = round;
-    r.result = scoreEpisode(r.episode, r.answers, r.eraUsed, s.streak);
-    s.total += r.result.total;
-    s.streak = r.result.streak;
-    s.bestStreak = Math.max(s.bestStreak, s.streak);
-    s.results.push({ episode: r.episode, result: r.result });
-    renderRound('#revealTitle');
+    await busy(async () => {
+        const outcome = await s.game.lock(r.episode, r.answers, r.eraUsed, s.streak);
+        r.outcome = outcome;
+        s.total += outcome.result.total;
+        s.streak = outcome.result.streak;
+        s.bestStreak = Math.max(s.bestStreak, s.streak);
+        s.results.push({ episode: r.episode, result: outcome.result, reveal: outcome.reveal });
+    }, '#revealTitle');
 }
 function revealSummary() {
     const r = round;
-    const res = r.result;
+    const res = r.outcome.result;
     return `<section class="reveal" aria-labelledby="revealTitle">
       <h2 id="revealTitle" tabindex="-1">${res.total >= 0 ? 'You scored' : 'You lost'} <span class="points">${pts(res.total)}</span></h2>
-      <p class="lead">${esc(r.episode.reveal)}</p>
+      <p class="lead">${esc(r.outcome.reveal)}</p>
       ${res.streakBonus ? `<p>Perfect episode, streak ${res.streak}: bonus ${pts(res.streakBonus)}.</p>` : res.perfect ? `<p>Perfect episode. Streak ${res.streak}.</p>` : ''}
       <p><small>Total ${plain(session.total)}</small></p>
     </section>`;
@@ -283,7 +353,7 @@ function revealSummary() {
 function next() {
     const s = session;
     s.index++;
-    if (s.index < s.pack.episodes.length)
+    if (s.index < s.game.episodes.length)
         intro();
     else
         finish();
@@ -294,21 +364,19 @@ function finish() {
     const best = s.results
         .flatMap(({ episode, result }) => result.questions.filter(q => q.correct).map(q => episode.questions.find(x => x.id === q.questionId)))
         .sort((a, b) => b.difficulty - a.difficulty)[0];
-    const max = s.pack.episodes.reduce((sum, ep) => sum + maxEpisodePoints(ep), 0);
+    const max = s.game.episodes.reduce((sum, ep) => sum + maxEpisodePoints(ep), 0);
     app.innerHTML = `<h1 tabindex="-1">Final whistle</h1>
     <section><h2 id="player"></h2>
       <div class="points">${plain(s.total)}</div>
       <p>out of ${plain(max)} without bonuses · best streak ${s.bestStreak}</p>
       ${best ? `<p>Hardest question you got right: “${esc(best.prompt)}” (${DIFFICULTY_LABELS[best.difficulty]}, ${plain(BASE_POINTS[best.difficulty])})</p>` : ''}
-      <ol class="episodes">${s.results.map(({ episode, result }) => `<li><span>${esc(EVENT_NAMES[episode.eventType])}: ${esc(episode.reveal)}</span><b>${pts(result.total)}</b></li>`).join('')}</ol>
+      <ol class="episodes">${s.results.map(({ episode, result, reveal }) => `<li><span>${esc(EVENT_NAMES[episode.eventType])}: ${esc(reveal)}</span><b>${pts(result.total)}</b></li>`).join('')}</ol>
       <div class="row"><button id="again">Play again</button><button class="secondary" id="packsBack">Other packs</button></div>
+      <p id="homeStatus" role="status"></p>
     </section>`;
     $('#player').textContent = s.player;
     focusHeading();
-    $('#again').onclick = () => {
-        session = { ...s, index: 0, total: 0, streak: 0, bestStreak: 0, results: [] };
-        intro();
-    };
+    $('#again').onclick = () => void start(s.summary, s.player).catch(() => { });
     $('#packsBack').onclick = () => void home();
 }
 // ---------- Updates and install ----------
@@ -319,7 +387,7 @@ let waitingWorker;
 let reloading = false;
 let registration;
 /** A game counts as unsaved once a pack is open and not finished. */
-const gameInProgress = () => !!session && session.index < session.pack.episodes.length;
+const gameInProgress = () => !!session && session.index < session.game.episodes.length;
 function showBanner() {
     bannerText.textContent = 'A new version of Quiz Arena is available.';
     document.querySelector('#reload').textContent = 'Reload';
