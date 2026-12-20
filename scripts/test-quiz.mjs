@@ -114,7 +114,7 @@ try {
   await page.reload();
   await page.locator('button[data-pack="sample-classics"]').waitFor();
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.13.0']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.14.0']);
   await page.locator('#updateNotice').waitFor({state: 'hidden'});
 
   // Offline launch shows the cached shell and explains that packs need the service.
@@ -144,18 +144,18 @@ try {
   // this assumes the service serves this checkout, as in CI and local-test.
   const workerFile = new URL('../quiz-arena/quiz-worker.js', import.meta.url);
   const released = readFileSync(workerFile, 'utf8');
-  writeFileSync(workerFile, released.replace("const VERSION = '0.13.0'", "const VERSION = '0.13.1-test'"));
+  writeFileSync(workerFile, released.replace("const VERSION = '0.14.0'", "const VERSION = '0.14.1-test'"));
   try {
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/quiz/')).update());
   await banner.waitFor();
   assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/quiz/')).waiting), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.13.0', 'quiz-arena-0.13.1-test']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.14.0', 'quiz-arena-0.14.1-test']);
   await banner.getByRole('button', {name: 'Reload'}).click();
   const navigation = page.waitForEvent('framenavigated');
   await banner.getByRole('button', {name: 'Reload anyway'}).click();
   await navigation;
   await page.locator('button[data-pack="sample-classics"]').waitFor();
-  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.13.1-test');
+  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.14.1-test');
   } finally {
     writeFileSync(workerFile, released);
   }
@@ -190,6 +190,15 @@ try {
   await pp.getByRole('heading', {name: 'Ann wins'}).waitFor();
   assert.equal(await pp.locator('table.results tbody tr').count(), 2);
   await pp.close();
+
+  // A room code typed on the home screen opens the party page for that room; the share QR is only online.
+  const joiner = await context.newPage();
+  await joiner.goto('/quiz/');
+  assert.equal(await joiner.locator('.qr-share').count(), 0);
+  await joiner.locator('#roomCode').fill('abcd');
+  await joiner.getByRole('button', {name: 'Join room'}).click();
+  await joiner.waitForURL(/\/quiz\/party\?code=ABCD$/);
+  await joiner.close();
 
   // Clip Studio's "Preview as player" link: straight into one episode of a local pack.
   const preview = await context.newPage();

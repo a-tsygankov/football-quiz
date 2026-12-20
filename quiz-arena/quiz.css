@@ -8,6 +8,7 @@ code{background:#182b22;padding:1px 5px;border-radius:5px}
 button,input{font:inherit;border-radius:9px}
 button{padding:12px 16px;border:1px solid #4d6b58;background:#d6f78e;color:#192c17;font-weight:700;cursor:pointer;min-height:44px}
 button.secondary{background:#243d31;color:#eff8e9}
+a.button{display:inline-flex;align-items:center;padding:12px 16px;border:1px solid #4d6b58;background:#d6f78e;color:#192c17;font-weight:700;border-radius:9px;text-decoration:none;min-height:44px;margin-right:8px}
 button.link{background:none;border:0;color:#d6f78e;text-decoration:underline;padding:4px;min-height:0;font-weight:600}
 button:disabled,button[aria-disabled=true]{opacity:.6;cursor:not-allowed}
 input{background:#182b22;color:#fff;border:1px solid #4d6b58;padding:12px;width:100%;min-width:0}
@@ -84,3 +85,5 @@ table.results{width:100%;border-collapse:collapse}.results th,.results td{paddin
 .preview-note{margin:0 0 8px;font-size:.9rem}
 .seat-picks{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:2px}
 .clip.glimpse{max-width:360px}
+.join.small{gap:12px;margin-top:12px}.join.small img{width:120px;height:120px;padding:4px}.join.small .code{font-size:32px}
+.qr-share{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center}.qr-share img{width:140px;height:140px;background:#fff;border-radius:10px;padding:5px}
