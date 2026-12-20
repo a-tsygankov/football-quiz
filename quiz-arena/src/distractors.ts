@@ -130,10 +130,14 @@ function playerRules(c: Player, p: PlayerEntity, ctx: Context): string[] {
 }
 interface Player { entity: PlayerEntity }
 
+/** Wikidata gives English and Scottish clubs the country "United Kingdom"; the seed names the nation. */
+const UK = new Set(['england', 'scotland', 'wales', 'northern ireland', 'united kingdom']);
+const clubCountry = (c?: string) => (c && UK.has(fold(c)) ? 'united kingdom' : fold(c ?? ''));
+
 function teamRules(catalog: Catalog, correct: TeamEntity, t: TeamEntity): string[] {
   const hit: string[] = [];
   if (t.kind === correct.kind) hit.push('same-kind');
-  if (t.kind === 'club' && correct.kind === 'club' && t.country && t.country === correct.country) hit.push('same-country');
+  if (t.kind === 'club' && correct.kind === 'club' && t.country && clubCountry(t.country) === clubCountry(correct.country)) hit.push('same-country');
   if (t.kind === 'national' && correct.kind === 'national' && t.confederation && t.confederation === correct.confederation) hit.push('same-confederation');
   if (Math.abs(catalog.teamFameOf(t) - catalog.teamFameOf(correct)) <= 1) hit.push('similar-fame');
   return hit;

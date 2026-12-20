@@ -17,10 +17,11 @@ ENTITIES={
     'Q100':{**label('Test Striker'),'aliases':{'en':[{'value':'T. Striker'}]},'sitelinks':{str(i):{} for i in range(90)},'claims':{
         'P106':[claim('Q937857')],'P1532':[claim('Q55')],'P413':[claim('Q280658')],'P569':[claim(time='+1990-04-01T00:00:00Z')],
         'P54':[claim('Q200',qualifiers={'P580':[claim(time='+2008-00-00T00:00:00Z')],'P582':[claim(time='+2015-00-00T00:00:00Z')]}),
-               claim('Q201',qualifiers={'P580':[claim(time='+2015-00-00T00:00:00Z')]})]}},
+               claim('Q201',qualifiers={'P580':[claim(time='+2015-00-00T00:00:00Z')]}),
+               claim('Q202',qualifiers={'P580':[claim(time='+2004-00-00T00:00:00Z')],'P582':[claim(time='+2005-00-00T00:00:00Z')]})]}},
     'Q101':{**label('Test Striker (film)'),'claims':{'P31':[claim('Q11424')]}},
-    'Q300':{**label('Testland national association football team'),'sitelinks':{},'claims':{'P31':[claim('Q6979593')],'P17':[claim('Q55')],'P463':[claim('Q35572')]}},
-    'Q55':label('Testland'),'Q280658':label('forward'),'Q200':label('Test City FC'),'Q201':label('Testland national association football team'),'Q35572':label('UEFA'),
+    'Q300':{**label('Testland national association football team'),'sitelinks':{},'claims':{'P31':[claim('Q135408445')],'P17':[claim('Q55')],'P463':[claim('Q35572')]}},
+    'Q55':label('Testland'),'Q280658':label('forward'),'Q200':label('Test City F.C.'),'Q202':label('Testland national under-21 football team'),'Q201':label('Testland national association football team'),'Q35572':label('UEFA'),
 }
 
 def fake_get(url, timeout=15):
@@ -32,7 +33,7 @@ def fake_get(url, timeout=15):
             {'p':{'value':'http://www.wikidata.org/entity/Q100'},'pLabel':{'value':'Test Striker'},'links':{'value':'90'}},
         ]}}
     if q['action']==['wbsearchentities']:
-        return {'search':[{'id':'Q101'},{'id':'Q100'}] if 'Striker' in q['search'][0] else [{'id':'Q300'}] if 'Testland' in q['search'][0] else []}
+        return {'search':[{'id':'Q101','description':'2019 film'},{'id':'Q102'},{'id':'Q100','description':'Testland association football player'}] if 'Striker' in q['search'][0] else [{'id':'Q300'}] if 'Testland' in q['search'][0] else []}
     return {'entities':{i:ENTITIES[i] for i in q['ids'][0].split('|') if i in ENTITIES}}
 
 class CatalogTest(unittest.TestCase):
@@ -46,9 +47,13 @@ class CatalogTest(unittest.TestCase):
     def test_wikidata_player_is_parsed_into_a_catalog_entity(self):
         p=catalog.Wikidata(fake_get).lookup('Test Striker','player')
         self.assertEqual(p['name'],'Test Striker')
-        self.assertEqual((p['position'],p['nationality'],p['born'],p['active'],p['fame']),('FW','Testland',1990,[2008,None],4))
-        self.assertEqual(p['teams'][0],{'name':'Test City FC','from':2008,'to':2015,'wikidata':'Q200'})
-        self.assertEqual(p['teams'][1]['name'],'Testland')
+        # The film is skipped; the under-21 stint neither counts as a team nor starts the career.
+        self.assertEqual((p['position'],p['nationality'],p['born'],p['active'],p['fame']),('FW','Testland',1990,[2008,None],5))
+        self.assertEqual(p['teams'],[{'name':'Test City','from':2008,'to':2015,'wikidata':'Q200'},{'name':'Testland','from':2015,'wikidata':'Q201'}])
+
+    def test_common_team_names(self):
+        for label,name in (('Arsenal F.C.','Arsenal'),('AFC Ajax','Ajax'),('FC Barcelona','Barcelona'),('Real Madrid CF','Real Madrid'),('AC Milan','AC Milan'),('Netherlands national association football team','Netherlands')):
+            self.assertEqual(catalog.short_team(label),name)
 
     def test_national_team_name_and_confederation(self):
         t=catalog.Wikidata(fake_get).lookup('Testland','team')
@@ -70,7 +75,7 @@ class CatalogTest(unittest.TestCase):
         cache=json.loads((Path(self.tmp.name)/'entities-cache.json').read_text())
         self.assertEqual({e['name'] for e in cache['entities']},{'Test Striker','Test Teammate'})
         mate=next(e for e in cache['entities'] if e['name']=='Test Teammate')
-        self.assertEqual((mate['position'],mate['active'],mate['teams'][0]['name']),('FW',[2010,2014],'Test City FC'))
+        self.assertEqual((mate['position'],mate['active'],mate['teams'][0]['name']),('FW',[2010,2014],'Test City'))
         # A second lookup is answered from the cache, without Wikidata.
         with unittest.mock.patch.object(catalog,'http_json',lambda *a,**k:self.fail('network used')):
             r=self.client.post('/quiz/studio/catalog/lookup',json={'name':'T. Striker','type':'player'})
@@ -84,6 +89,17 @@ class CatalogTest(unittest.TestCase):
         (Path(self.tmp.name)/'distractors.json').write_text(json.dumps({'format':'football-quiz/distractor-rules','formatVersion':1,'minScore':1,'rules':[]}))
         d=self.client.get('/quiz/studio/catalog').get_json()
         self.assertEqual((d['rulesOrigin'],d['rules']['minScore']),('local',1))
+
+    def test_rate_limit_retries_then_explains(self):
+        import urllib.error
+        calls=[]
+        def limited(req,timeout=15):
+            calls.append(req.get_header('User-agent'))
+            raise urllib.error.HTTPError(req.full_url,429,'Too Many Requests',{'Retry-After':'1'},None)
+        with unittest.mock.patch('urllib.request.urlopen',limited), unittest.mock.patch('time.sleep') as sleep:
+            with self.assertRaisesRegex(catalog.Unreachable,'limiting requests'): catalog.http_json('https://www.wikidata.org/w/api.php')
+        self.assertEqual(len(calls),3); self.assertEqual(sleep.call_count,2)
+        self.assertEqual(calls[0],catalog.USER_AGENT)
 
     def test_user_agent_names_only_the_tool(self):
         self.assertEqual(catalog.USER_AGENT,'ClipStudio/0.8 (local football quiz authoring tool)')

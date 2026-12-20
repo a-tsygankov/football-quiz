@@ -76,6 +76,13 @@ test('single-team options stay clubs for clubs, same country first', () => {
   for (const p of r.picks) { const t = byName(p.label); assert.equal(t.kind, 'club'); assert.equal(t.country, 'England'); }
 });
 
+test('a Wikidata club (country United Kingdom) still matches English clubs', () => {
+  const c = new Catalog([...seed.entities, {id: 'team:arsenal', type: 'team', name: 'Arsenal', aliases: ['Arsenal F.C.'], kind: 'club', country: 'United Kingdom', fame: 5, wikidata: 'Q9617'}]);
+  const r = suggestEntities(c, rules, {correct: 'Arsenal F.C.', kind: 'winner'});
+  assert.equal(r.picks.length, 3);
+  for (const p of r.picks) assert.ok(p.rules.includes('same-country'), p.label);
+});
+
 test('the local cache overrides the seed by id', () => {
   const c = new Catalog([...seed.entities, {...seed.entities[0], fame: 1, aliases: ['The Iceman']}]);
   assert.equal(c.find('The Iceman').name, seed.entities[0].name);

@@ -87,4 +87,20 @@ Verified in a Linux container (Node 22, Python 3.13, FFmpeg 6.1, Chromium):
 - `python -m unittest discover`: 30 OK. The 10 new tests use recorded Wikidata response shapes and a fake Claude client.
 - `test-studio-quiz.mjs` (suggestions, a lookup failure, giveaways, and the AI cancel/review/use flow with a faked service answer), `test-quiz.mjs`, `test-ui.mjs` and `test-scrub.mjs` all passed.
 
-Not yet verified: live Wikidata, because the container's network blocks it; a live Claude call, because there are no credentials here; and the panel on the Windows laptop.
+Live Wikidata check, after Wikidata was allowed in the container:
+- Dennis Bergkamp parsed as FW, Netherlands, 1969, active 1986-2006, fame 5, with stints Ajax, Netherlands, Inter Milan and Arsenal.
+- Arsenal parsed as a club with fame 5.
+- The Arsenal 1995-2006 teammates query returned Henry, van Persie, Fàbregas, Vieira, Lehmann and others, with positions.
+
+The check led to these fixes:
+- Club names are shortened ("Arsenal F.C." to "Arsenal", "AFC Ajax" to "Ajax").
+- Youth and B sides are skipped.
+- Wikidata's newer men's national team class is recognised.
+- Fame thresholds were recalibrated (Bergkamp has 77 language editions).
+- English and Scottish clubs, which Wikidata places in the United Kingdom, still count as the same country.
+- Search fetches at most two items.
+- 429 responses and errors reported in a 200 body get a short Retry-After wait and a plain message.
+
+The container's shared IP was rate-limited often, so the national-team lookup was only confirmed from the live search results plus a fixture.
+
+Not yet verified: a live Claude call, because there are no credentials here, and the panel on the Windows laptop.

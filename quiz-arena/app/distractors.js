@@ -86,11 +86,14 @@ function playerRules(c, p, ctx) {
         hit.push('similar-fame');
     return hit;
 }
+/** Wikidata gives English and Scottish clubs the country "United Kingdom"; the seed names the nation. */
+const UK = new Set(['england', 'scotland', 'wales', 'northern ireland', 'united kingdom']);
+const clubCountry = (c) => (c && UK.has(fold(c)) ? 'united kingdom' : fold(c ?? ''));
 function teamRules(catalog, correct, t) {
     const hit = [];
     if (t.kind === correct.kind)
         hit.push('same-kind');
-    if (t.kind === 'club' && correct.kind === 'club' && t.country && t.country === correct.country)
+    if (t.kind === 'club' && correct.kind === 'club' && t.country && clubCountry(t.country) === clubCountry(correct.country))
         hit.push('same-country');
     if (t.kind === 'national' && correct.kind === 'national' && t.confederation && t.confederation === correct.confederation)
         hit.push('same-confederation');

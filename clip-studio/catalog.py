@@ -7,7 +7,7 @@ only supplies wrong-option candidates: correct answers always come from facts th
 designer verified.
 """
 from pathlib import Path
-import json, os, re, threading, unicodedata, urllib.parse, urllib.request
+import json, os, re, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 
 QUIZ_DIR = Path(__file__).resolve().parent.parent / 'quiz-arena'
 SEED = QUIZ_DIR / 'data' / 'entities.json'
@@ -18,7 +18,10 @@ SPARQL = 'https://query.wikidata.org/sparql'
 USER_AGENT = 'ClipStudio/0.8 (local football quiz authoring tool)'
 FOOTBALLER = 'Q937857'
 CLUB = 'Q476028'
-NATIONAL_TEAM = 'Q6979593'
+# "national association football team", and the newer men's-team class Wikidata now uses.
+NATIONAL_TEAMS = {'Q6979593', 'Q135408445'}
+# Youth, reserve and B sides would make poor wrong options and distort a career span.
+NOT_SENIOR = re.compile(r'under-?\d+|\bu-?\d{2}\b|youth|reserves?|academy|\bII\b|\bB\b|Atl[eè]tic|Castilla|Juvenil|olympic', re.I)
 CONFEDERATIONS = ('UEFA', 'CONMEBOL', 'CONCACAF', 'CAF', 'AFC', 'OFC')
 cache_lock = threading.Lock()
 
@@ -102,13 +105,22 @@ def remember(new):
 
 # ---------- Wikidata ----------
 
-def http_json(url, timeout=15):
+def http_json(url, timeout=15, tries=3):
     req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode('utf-8'))
-    except (OSError, ValueError) as e:
-        raise Unreachable(f'Wikidata could not be reached ({e.__class__.__name__}). Type the options yourself, or try again when online.') from e
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode('utf-8'))
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < tries - 1:
+                # Wikidata asks clients to slow down; wait as told, but never long.
+                time.sleep(min(5.0, float(e.headers.get('Retry-After') or 2 ** attempt)))
+                continue
+            if e.code == 429:
+                raise Unreachable('Wikidata is limiting requests right now. Wait a minute, then try again.') from e
+            raise Unreachable(f'Wikidata returned an error ({e.code}). Type the options yourself, or try again later.') from e
+        except (OSError, ValueError) as e:
+            raise Unreachable(f'Wikidata could not be reached ({e.__class__.__name__}). Type the options yourself, or try again when online.') from e
 
 
 class Wikidata:
@@ -116,10 +128,17 @@ class Wikidata:
         self.get = get or (lambda url, timeout=15: http_json(url, timeout))
 
     def api(self, **params):
-        return self.get(API + '?' + urllib.parse.urlencode({**params, 'format': 'json'}))
+        d = self.get(API + '?' + urllib.parse.urlencode({**params, 'format': 'json'}))
+        if 'error' in d:
+            # The API reports throttling and bad requests in the body with status 200.
+            raise Unreachable(f"Wikidata refused the request ({d['error'].get('code', 'error')}). Wait a minute, then try again.")
+        return d
 
     def search(self, name):
-        return [h['id'] for h in self.api(action='wbsearchentities', search=name, language='en', type='item', limit=7).get('search', [])]
+        """Item ids for a name, football-looking descriptions first, so only one or two items need fetching."""
+        hits = self.api(action='wbsearchentities', search=name, language='en', type='item', limit=7).get('search', [])
+        football = [h['id'] for h in hits if re.search(r'football|soccer', h.get('description', ''), re.I)]
+        return football + [h['id'] for h in hits if h['id'] not in football]
 
     def entities(self, ids, props='labels|aliases|claims|sitelinks'):
         out = {}
@@ -136,8 +155,8 @@ class Wikidata:
         ids = self.search(name)
         if not ids:
             raise LookupError_(f'Wikidata has no match for "{name}".')
-        found = self.entities(ids)
-        for qid in ids:
+        found = self.entities(ids[:2])
+        for qid in ids[:2]:
             e = found.get(qid) or {}
             k = entity_kind(e)
             if k and (kind is None or k == kind):
@@ -147,7 +166,7 @@ class Wikidata:
     def player(self, qid, e):
         claims = e.get('claims', {})
         stints = []
-        for st in claims.get('P54', []):
+        for st in sorted(claims.get('P54', []), key=lambda c: year_of(c.get('qualifiers', {}).get('P580')) or 0):
             team = value_id(st)
             if not team:
                 continue
@@ -156,8 +175,9 @@ class Wikidata:
         nation = [value_id(c) for c in claims.get('P1532', []) or claims.get('P27', [])]
         positions = [value_id(c) for c in claims.get('P413', [])]
         names = self.labels([s['wikidata'] for s in stints] + [n for n in nation if n] + [p for p in positions if p])
-        teams = [{k: v for k, v in {'name': short_team(names.get(s['wikidata'], '')), 'from': s['from'], 'to': s['to'], 'wikidata': s['wikidata']}.items() if v is not None}
-                 for s in stints if names.get(s['wikidata'])]
+        stints = [s for s in stints if names.get(s['wikidata']) and not NOT_SENIOR.search(names[s['wikidata']])]
+        teams = [{k: v for k, v in {'name': short_team(names[s['wikidata']]), 'from': s['from'], 'to': s['to'], 'wikidata': s['wikidata']}.items() if v is not None}
+                 for s in stints]
         starts = [s['from'] for s in stints if s['from']]
         ends = [s['to'] for s in stints if s['to']]
         open_ended = any(s['from'] and not s['to'] for s in stints)
@@ -172,7 +192,7 @@ class Wikidata:
 
     def team(self, qid, e):
         claims = e.get('claims', {})
-        national = NATIONAL_TEAM in instance_ids(e)
+        national = is_national(e)
         country = [value_id(c) for c in claims.get('P17', [])]
         members = [value_id(c) for c in claims.get('P463', [])]
         names = self.labels([c for c in country + members if c])
@@ -259,9 +279,14 @@ def entity_kind(e):
     claims = e.get('claims', {})
     if FOOTBALLER in {value_id(c) for c in claims.get('P106', [])}:
         return 'player'
-    if instance_ids(e) & {CLUB, NATIONAL_TEAM}:
+    if CLUB in instance_ids(e) or is_national(e):
         return 'team'
     return None
+
+
+def is_national(e):
+    label = label_of(e)
+    return bool(instance_ids(e) & NATIONAL_TEAMS) or (bool(re.search(r'national (?:association )?football team$', label)) and not NOT_SENIOR.search(label) and 'women' not in label.lower())
 
 
 def year_of(claims):
@@ -272,8 +297,15 @@ def year_of(claims):
     return None
 
 
+CLUB_AFFIX = re.compile(r'^(?:A\.?F\.?C\.?|F\.?C\.?|S\.?S\.?C\.?|A\.?S\.?|S\.?L\.?|R\.?C\.?D\.?)\s+|\s+(?:A\.?F\.?C\.?|F\.?C\.?|C\.?F\.?|S\.?C\.?|C\.?D\.?)$')
+
+
 def short_team(label):
-    return re.sub(r'\s+(?:men\'s\s+)?national\s+(?:association\s+)?football\s+team$', '', label, flags=re.I).strip()
+    """Common names: "Netherlands national association football team" is "Netherlands", "Arsenal F.C." is "Arsenal"."""
+    name = re.sub(r"\s+(?:men's\s+)?national\s+(?:association\s+)?football\s+team$", '', label, flags=re.I).strip()
+    for _ in range(2):
+        name = CLUB_AFFIX.sub('', name).strip()
+    return name or label
 
 
 def position_code(labels):
@@ -285,4 +317,5 @@ def position_code(labels):
 
 
 def fame(sitelinks):
-    return 5 if sitelinks >= 150 else 4 if sitelinks >= 80 else 3 if sitelinks >= 40 else 2 if sitelinks >= 15 else 1
+    # Calibrated on live counts: Bergkamp has 77 language editions, most squad players under 20.
+    return 5 if sitelinks >= 70 else 4 if sitelinks >= 40 else 3 if sitelinks >= 20 else 2 if sitelinks >= 8 else 1
