@@ -13,10 +13,11 @@ import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
 import { UI_VERSION, BUILD } from './generated/ui-version.js';
 import { nightlyReview, pulledQuestions, withoutPulled } from './review.js';
 import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
+import { studioRoute } from './studio.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.9.0';
+const API_VERSION = '0.10.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -89,6 +90,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
     throw new HttpError(404, 'Not found');
   }
+  const studio = await studioRoute(request, env, url, { publish, packStats, putClip, timingSafeEqual });
+  if (studio) return studio;
   if (path.startsWith('/api/')) throw new HttpError(404, 'Not found');
   return env.ASSETS.fetch(request);
 }

@@ -3,7 +3,7 @@
 import type { Episode } from '../../quiz-arena/src/pack.js';
 
 /** The quiz's database schema: the number of the newest file in migrations/. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const MEDIA_TTL = 6 * 60 * 60; // seconds a signed clip URL stays valid
 
@@ -14,6 +14,9 @@ export interface Env {
   ROOMS: DurableObjectNamespace<import('./room.js').Room>;
   STUDIO_TOKEN?: string;
   MEDIA_SECRET?: string;
+  /** The online studio's AI helper (Gemini). Optional: without it the helper says it is not set up. */
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
 }
 
 export class HttpError extends Error {

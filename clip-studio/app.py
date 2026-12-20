@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.17.0'
-EDITOR_VERSION = '0.12.0'
-QUIZ_VERSION = '0.14.0'
+SERVICE_VERSION = '0.18.0'
+EDITOR_VERSION = '0.13.0'
+QUIZ_VERSION = '0.15.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -625,6 +625,8 @@ def studio_save():
         d=json.loads(request.form.get('data') or '{}')
         uploads={k:request.files.get(k) for k in ('redacted','original')}
         if not all(uploads.values()): raise ValueError('Send both the redacted and the original clip')
+        # The browser also renders the extra-second hint, so it exists without FFmpeg.
+        if request.files.get('glimpse'): uploads['glimpse']=request.files['glimpse']
     else: d=request.get_json()
     meta=d.get('pack') or {}; episode=d.get('episode'); r=d.get('render') or {}
     pack_id=str(meta.get('id') or '')
@@ -658,8 +660,9 @@ def studio_save():
     else:
         clips=[]
         try:
-            for kind in ('redacted','original'):
+            for kind in uploads:
                 path=root/(str(uuid.uuid4())+'.mp4')
+                if kind=='glimpse': episode['media']['glimpse']=f'media/{ep_id}-glimpse.mp4'
                 clips.append((path,episode['media'][kind]))
                 uploads[kind].save(path)
                 with open(path,'rb') as f: head=f.read(12)
@@ -670,7 +673,7 @@ def studio_save():
     # The original starts `pad` seconds before the event (less at the start of the source).
     report(job,'Cutting the extra second')
     glimpse=root/(str(uuid.uuid4())+'.mp4')
-    if cut_glimpse(clips[1][0],end-max(0.0,start-pad),glimpse):
+    if 'glimpse' not in episode['media'] and cut_glimpse(clips[1][0],end-max(0.0,start-pad),glimpse):
         episode['media']['glimpse']=f'media/{ep_id}-glimpse.mp4'
         clips=[*clips,(glimpse,episode['media']['glimpse'])]
     report(job,'Saving to pack')

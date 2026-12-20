@@ -134,6 +134,21 @@ foreach ($s in @(@{ name = 'STUDIO_TOKEN'; text = $Studio }, @{ name = 'MEDIA_SE
   if ($r.Status -lt 200 -or $r.Status -ge 300) { Fail "Cloudflare refused the Worker secret $($s.name) (HTTP $($r.Status))." }
 }
 Write-Host '  STUDIO_TOKEN and MEDIA_SECRET are set.'
+# Optional: the online studio's AI helper. The key from this file, else the local helper's.
+$Gemini = Get-Value 'GEMINI_API_KEY'
+$AiFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'clip-studio/ai.local.env'
+if (-not $Gemini -and (Test-Path $AiFile)) {
+  $line = Get-Content $AiFile | Where-Object { $_ -match '^GEMINI_API_KEY=' } | Select-Object -Last 1
+  if ($line) { $Gemini = ($line -replace '^GEMINI_API_KEY=', '').Trim().Trim('"', "'") }
+}
+if ($Gemini) {
+  if ($Gemini -notmatch '^[A-Za-z0-9_-]+$') { Fail 'GEMINI_API_KEY has unexpected characters.' }
+  $r = Invoke-Cf PUT "/accounts/$Account/workers/scripts/$Worker/secrets" @{ name = 'GEMINI_API_KEY'; text = $Gemini; type = 'secret_text' }
+  if ($r.Status -lt 200 -or $r.Status -ge 300) { Fail "Cloudflare refused the Worker secret GEMINI_API_KEY (HTTP $($r.Status))." }
+  Write-Host "  GEMINI_API_KEY is set: the online studio's AI helper is on."
+} else {
+  Write-Host "  No GEMINI_API_KEY: the online studio works without its AI helper. Add the key to $File and run again to turn it on."
+}
 
 $Url = Get-Value 'CLOUD_URL'
 if (-not $Url) {

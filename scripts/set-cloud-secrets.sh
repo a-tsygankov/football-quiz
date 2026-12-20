@@ -113,6 +113,19 @@ for pair in "STUDIO_TOKEN:$STUDIO" "MEDIA_SECRET:$MEDIA"; do
   case "$CF_STATUS" in 2??) ;; *) fail "Cloudflare refused the Worker secret $name (HTTP $CF_STATUS).";; esac
 done
 say "  STUDIO_TOKEN and MEDIA_SECRET are set."
+# Optional: the online studio's AI helper. The key from this file, else the local helper's.
+GEMINI="$(get GEMINI_API_KEY)"
+if [ -z "$GEMINI" ] && [ -f "$ROOT/clip-studio/ai.local.env" ]; then
+  GEMINI="$(sed -n 's/^GEMINI_API_KEY=//p' "$ROOT/clip-studio/ai.local.env" | tail -1 | tr -d '\r"'"'"' ')"
+fi
+if [ -n "$GEMINI" ]; then
+  case "$GEMINI" in *[!A-Za-z0-9_-]*) fail "GEMINI_API_KEY has unexpected characters.";; esac
+  cf PUT "/accounts/$ACCOUNT/workers/scripts/$WORKER/secrets" "{\"name\":\"GEMINI_API_KEY\",\"text\":\"$GEMINI\",\"type\":\"secret_text\"}"
+  case "$CF_STATUS" in 2??) ;; *) fail "Cloudflare refused the Worker secret GEMINI_API_KEY (HTTP $CF_STATUS).";; esac
+  say "  GEMINI_API_KEY is set: the online studio's AI helper is on."
+else
+  say "  No GEMINI_API_KEY: the online studio works without its AI helper. Add the key to $FILE and run again to turn it on."
+fi
 
 URL="$(get CLOUD_URL)"
 if [ -z "$URL" ]; then

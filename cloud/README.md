@@ -1,14 +1,26 @@
-# Football Quiz cloud 0.9.0
+# Football Quiz cloud 0.10.0
 
-A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
+A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and the online Clip Studio. Clip Studio publishes to it, locally or online at `/studio/`; players open `/quiz/` on any phone.
 
 | Piece | What it holds |
 | --- | --- |
 | Worker (`src/index.ts`) | The API, signed clip URLs and server-side scoring. Scoring reuses `quiz-arena/src/scoring.ts`, so online and local points match. |
-| Static assets (`public/`, built) | Quiz Arena, copied from `quiz-arena/` by `npm run assets`. Assets and code go live together in one `wrangler deploy`. |
-| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts, player reports and the nightly question review (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 4). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
+| Static assets (`public/`, built) | Quiz Arena from `quiz-arena/` and the Clip Studio editor from `clip-studio/`, copied by `npm run assets`. Assets and code go live together in one `wrangler deploy`. |
+| Online studio (`src/studio.ts`, `src/ai.ts`, `src/wikidata.ts`) | Sign-in, draft packs, the catalog with Wikidata lookups, and the Gemini AI helper for `/studio/`. |
+| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts, player reports, the nightly question review, and the online studio's draft packs and Wikidata catalog (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 5). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
 | R2 `football-quiz-clips` | Clips, stored once as `clips/<sha256>.<ext>`. |
 | Durable Object `Room` (`src/room.ts`) | One live party room: WebSockets to the shared screen and the phones, the rules from `quiz-arena/src/room.ts`, timers as alarms. SQLite-backed, which the free plan allows. A room is deleted 12 hours after it was created or finished. |
+
+## Online Clip Studio
+
+`/studio/` serves the same editor as the local service, marked as online (`data-host="cloud"`). Video never leaves the browser: an MP4 or MOV file is opened, cut, filtered and encoded in the page (WebCodecs and WebGL2, current Chrome, Edge or Safari). There is no YouTube import online, and other file types need the local studio.
+
+- **Sign in** in the Quiz questions panel with the studio token. The Worker answers with an HttpOnly, Secure, SameSite=Strict session cookie for 30 days; the page never stores the token. A new `STUDIO_TOKEN` ends every session. Changes also need this site as their `Origin`.
+- **Save** renders the redacted clip, the original with two seconds either side, and the extra-second hint in the browser. Each clip goes to R2 under its SHA-256, and a clip that is already there is not sent again. The episode is then recorded in a **draft pack** in D1, with its cut settings and masks.
+- **Publish** turns the draft into a published pack exactly like a local publish: only changed episodes get a new version.
+- A pack published from the local studio opens online too: its live episodes become the draft when you first save into it.
+- **Catalog and wrong options:** the seed catalog and rules ship with the Worker. Wikidata lookups run in the Worker and are kept in `quiz_studio_entities`.
+- **AI helper:** Gemini, with the same instructions and checks as the local helper (`quiz-arena/rules/ai-helper.json`). It needs the Worker secret `GEMINI_API_KEY`. `GEMINI_MODEL` is optional and defaults to `gemini-3.8-flash`. Without the key, the panel says the helper is not set up, and everything else works.
 
 ## Nightly question review
 
@@ -36,7 +48,11 @@ A Cron Trigger (`17 3 * * *`, 03:17 UTC) runs [src/review.ts](src/review.ts) ove
 | `POST /api/studio/review` | Clip Studio, tests | Runs the nightly question review now and returns `{packs, questions, pulled, reviewedAt}`. |
 | `PUT /api/studio/packs/:id` | Clip Studio | Publishes a pack whose clips are uploaded. Only changed episodes get a new version; games keep the versions they started with. |
 
-Studio routes need `Authorization: Bearer <STUDIO_TOKEN>`.
+| `GET /studio/editor-version.json` | Online editor update check | `{ui}`: the editor version baked in at build time. |
+| `GET/POST/DELETE /quiz/studio/session` | Online studio | Session state, sign in with `{token}`, sign out. |
+| `/quiz/studio/*` | Online studio | The local service's quiz API, answered by the Worker: `catalog`, `catalog/lookup`, `ai`, `ai/suggest`, `ai/options`, `cloud`, `packs`, `packs/:id` (draft, or the published pack), `episodes` (JSON with `clips` keys, or `check: true`), `clips/<sha256>.mp4` (HEAD/PUT), `packs/:id/publish`, `packs/:id/stats`. |
+
+Routes under `/api/studio/` need `Authorization: Bearer <STUDIO_TOKEN>`. Routes under `/quiz/studio/` accept that header or the online studio's session cookie.
 
 ## First deployment
 
@@ -46,10 +62,10 @@ These steps are done once by the account owner:
 2. **Secrets, with one script.** Run `scripts/set-cloud-secrets.ps1` (Windows: `powershell -ExecutionPolicy Bypass -File scripts\set-cloud-secrets.ps1`) or `scripts/set-cloud-secrets.sh` (macOS). It needs the GitHub CLI signed in (`gh auth login`).
    - The first run creates `scripts/cloud-secrets.local.env` from [the template](../scripts/cloud-secrets.example.env) and stops. Fill in `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`; the file says where to find each in the Cloudflare dashboard. Git ignores it.
    - The next run checks the token with Cloudflare, sets the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and, if the Worker isn't deployed yet, starts the Deploy cloud workflow.
-   - Run it once more after that deploy. It sets the Worker secrets `STUDIO_TOKEN` and `MEDIA_SECRET` (random values it makes once and keeps in the file) and writes `quiz-packs/cloud.local.json` with the Worker's address and the studio token, so Clip Studio can publish after a restart. It ends by printing the live `/api/health`.
+   - Run it once more after that deploy. It sets the Worker secrets `STUDIO_TOKEN` and `MEDIA_SECRET` (random values it makes once and keeps in the file), plus `GEMINI_API_KEY` for the online AI helper when the file or `clip-studio/ai.local.env` has one, and writes `quiz-packs/cloud.local.json` with the Worker's address and the studio token, so Clip Studio can publish after a restart. It ends by printing the live `/api/health`.
    - It is safe to run again: it reuses the saved values. Until the Worker secrets are set, publishing and clips answer with a plain "not set up" error.
 
-The [Deploy cloud](../.github/workflows/deploy-cloud.yml) workflow runs on every push to `main` that touches `cloud/` or `quiz-arena/`, and can be started by hand. It skips with a notice until the GitHub secrets exist. It runs the tests, applies the quiz's migrations, deploys, then checks that the live `/quiz/version.json` serves this commit's UI version and build and that `/api/health` reports the expected quiz schema version. That last step is the deployment evidence; a green PR build is not. Set the repository variable `CLOUD_URL` if the Worker moves to a custom domain.
+The [Deploy cloud](../.github/workflows/deploy-cloud.yml) workflow runs on every push to `main` that touches `cloud/`, `quiz-arena/` or the editor files in `clip-studio/`, and can be started by hand. It skips with a notice until the GitHub secrets exist. It runs the tests, applies the quiz's migrations, deploys, then checks that the live `/quiz/version.json` serves this commit's UI version and build and that `/api/health` reports the expected quiz schema version, and that `/studio/editor-version.json` serves this commit's editor version. That last step is the deployment evidence; a green PR build is not. Set the repository variable `CLOUD_URL` if the Worker moves to a custom domain.
 
 ## Develop and test
 
@@ -61,6 +77,7 @@ npx wrangler d1 migrations apply DB --local
 npm run dev                 # http://127.0.0.1:8787/quiz/
 node ../scripts/test-cloud.mjs   # publish the sample pack and play it on a phone viewport
 node ../scripts/test-party.mjs   # a shared screen and four phones play the pack in a room
+node ../scripts/test-studio-online.mjs   # sign in at /studio/, save an episode rendered in the browser, publish it
 ```
 
 Set `WRANGLER_SEND_METRICS=false` where telemetry is blocked.
