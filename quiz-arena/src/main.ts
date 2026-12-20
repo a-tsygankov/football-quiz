@@ -4,7 +4,7 @@ import {
   missingRequired, potential, scoreEpisode, shuffle, type Answers, type EpisodeResult, type EpisodeHints,
 } from './scoring.js';
 import {
-  publicFromEpisode, type GameStart, type HintResponse, type LockResponse, type PublicEpisode, type PublicQuestion,
+  publicFromEpisode, REPORT_REASONS, type ReportReason, type ReportRequest, type GameStart, type HintResponse, type LockResponse, type PublicEpisode, type PublicQuestion,
 } from './protocol.js';
 import { wireShell } from './shell.js';
 
@@ -34,6 +34,8 @@ interface Game {
   era(ep: PublicEpisode): Promise<string>;
   competition(ep: PublicEpisode): Promise<string>;
   lock(ep: PublicEpisode, answers: Answers, hints: EpisodeHints, streak: number): Promise<Outcome>;
+  /** Cloud games only: flags a question for the pack's author after the reveal. */
+  report?(ep: PublicEpisode, questionId: string, reason: ReportReason): Promise<void>;
 }
 
 interface Session {
@@ -57,7 +59,13 @@ interface Round {
   competition?: string;
   busy?: boolean;
   outcome?: Outcome;
+  /** Questions reported after the reveal, by question id. */
+  reports?: Record<string, ReportReason>;
 }
+
+const REPORT_LABELS: Record<ReportReason, string> = {
+  wrong: 'The answer is wrong', unclear: 'The question is unclear', easy: 'The clip gives it away',
+};
 
 const EVENT_NAMES: Record<Episode['eventType'], string> = {
   goal: 'Goal', save: 'Save', penalty: 'Penalty', miss: 'Miss', card: 'Red card', skill: 'Skill',
@@ -123,6 +131,7 @@ async function cloudGame(summary: PackSummary, player: string): Promise<Game> {
       const r = await api<LockResponse>(at(ep, 'lock'), { answers });
       return { result: r.result, correct: r.correct, reveal: r.reveal, original: r.original };
     },
+    report: async (ep, questionId, reason) => { await api<{ reported: boolean }>(at(ep, 'report'), { questionId, reason } satisfies ReportRequest); },
   };
 }
 
@@ -275,6 +284,15 @@ function questionCard(q: PublicQuestion, index: number) {
   }).join('');
   const fifty = q.allowFiftyFifty !== false;
   const value = potential(q, answer, used(r));
+  const reported = r.reports?.[q.id];
+  const reportBox = locked && session!.game.report
+    ? reported
+      ? `<p class="small" role="status">Reported: ${esc(REPORT_LABELS[reported].toLowerCase())}. Thanks.</p>`
+      : `<label class="small report">Something off? <select data-report="${esc(q.id)}" ${r.busy ? 'disabled' : ''}>
+          <option value="">Report this question…</option>
+          ${REPORT_REASONS.map(reason => `<option value="${reason}">${REPORT_LABELS[reason]}</option>`).join('')}
+        </select></label>`
+    : '';
   const result = outcome
     ? `<p class="delta ${outcome.correct ? 'up' : outcome.correct === false ? 'down' : ''}">${outcome.correct === null ? 'Skipped' : outcome.correct ? 'Right' : 'Wrong'} · ${pts(outcome.delta)}</p>`
     : '';
@@ -286,7 +304,7 @@ function questionCard(q: PublicQuestion, index: number) {
         <span class="worth" aria-live="polite">${locked ? '' : `Worth ${plain(value)}`}</span>
       </p>
       <div class="options">${options}</div>
-      ${locked ? result : `<div class="row tools">
+      ${locked ? result + reportBox : `<div class="row tools">
         ${fifty ? `<button type="button" class="secondary" data-fifty="${esc(q.id)}" ${answer.fiftyFifty || r.busy ? 'disabled' : ''}>50/50 (−${HINT_COST.fiftyFifty * 100}%)</button>` : ''}
         <label class="toggle"><input type="checkbox" data-double="${esc(q.id)}" ${answer.double ? 'checked' : ''}> Double or nothing</label>
         ${q.optional && answer.optionId ? `<button type="button" class="link" data-clear="${esc(q.id)}">Skip</button>` : ''}
@@ -315,7 +333,8 @@ function renderRound(focusId?: string, status = '') {
     </section>`}
     <form id="answers" novalidate>
       ${ep.questions.map(questionCard).join('')}
-      ${locked ? `<button type="button" id="next">${s.index === s.game.episodes.length - 1 ? 'See final score' : 'Next episode'}</button>`
+      ${locked ? `<button type="button" id="next">${s.index === s.game.episodes.length - 1 ? 'See final score' : 'Next episode'}</button>
+           <p id="lockStatus" role="status">${esc(status)}</p>`
         : `<button id="lock" ${canLock(ep, r.answers) && !r.busy ? '' : 'aria-disabled="true"'}>${r.busy ? 'Checking…' : missing ? `Lock answers (${missing} left)` : 'Lock answers'}</button>
            <p id="lockStatus" role="status">${esc(status)}</p>`}
     </form>`;
@@ -323,7 +342,7 @@ function renderRound(focusId?: string, status = '') {
   const clip = $<HTMLVideoElement>('#clip');
   if (keepTime) clip.addEventListener('loadedmetadata', () => { clip.currentTime = keepTime; }, { once: true });
   if (!locked) wireAnswers();
-  else $('#next').onclick = next;
+  else wireReveal();
   if (focusId) app.querySelector<HTMLElement>(focusId)?.focus();
 }
 
@@ -339,7 +358,7 @@ async function busy(work: () => Promise<void>, focus?: string) {
     renderRound(focus);
   } catch (error) {
     r.busy = false;
-    if (round === r) renderRound('#lock', `${(error as Error).message} Try again.`);
+    if (round === r) renderRound(r.outcome ? '#next' : '#lock', `${(error as Error).message} Try again.`);
   }
 }
 
@@ -407,6 +426,22 @@ async function lock() {
     s.bestStreak = Math.max(s.bestStreak, s.streak);
     s.results.push({ episode: r.episode, result: outcome.result, reveal: outcome.reveal });
   }, '#revealTitle');
+}
+
+function wireReveal() {
+  const r = round!;
+  $('#next').onclick = next;
+  app.querySelectorAll<HTMLSelectElement>('[data-report]').forEach(select => {
+    select.onchange = () => {
+      const qid = select.dataset.report!;
+      const reason = select.value as ReportReason;
+      if (!REPORT_REASONS.includes(reason)) return;
+      void busy(async () => {
+        await session!.game.report!(r.episode, qid, reason);
+        (r.reports ??= {})[qid] = reason;
+      }, '#next');
+    };
+  });
 }
 
 function revealSummary() {

@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.4.0
+# Football Quiz cloud 0.5.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -6,7 +6,7 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | --- | --- |
 | Worker (`src/index.ts`) | The API, signed clip URLs and server-side scoring. Scoring reuses `quiz-arena/src/scoring.ts`, so online and local points match. |
 | Static assets (`public/`, built) | Quiz Arena, copied from `quiz-arena/` by `npm run assets`. Assets and code go live together in one `wrangler deploy`. |
-| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms and per-question answer counts (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 2). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
+| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts and player reports (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 3). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
 | R2 `football-quiz-clips` | Clips, stored once as `clips/<sha256>.<ext>`. |
 | Durable Object `Room` (`src/room.ts`) | One live party room: WebSockets to the shared screen and the phones, the rules from `quiz-arena/src/room.ts`, timers as alarms. SQLite-backed, which the free plan allows. A room is deleted 12 hours after it was created or finished. |
 
@@ -18,15 +18,16 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | `GET /api/health` | Anyone | Versions and build. |
 | `GET /quiz/packs.json` | Quiz Arena | Published packs. |
 | `POST /api/games` | Player | Starts a game: questions without answers, options shuffled per game, signed redacted clip URLs. |
-| `POST /api/games/:id/episodes/:eid/hint` | Player | `fiftyFifty` or `era`. Recorded by the server, so it always costs points. |
+| `POST /api/games/:id/episodes/:eid/hint` | Player | `fiftyFifty`, `era` or `competition`. Recorded by the server, so it always costs points. |
 | `POST /api/games/:id/episodes/:eid/lock` | Player | Scores the answers, then returns the correct options, the reveal and the original clip URL. Locking again returns the same result. |
+| `POST /api/games/:id/episodes/:eid/report` | Player | After lock-in, flags one question (`{questionId, reason}`, reason `wrong`, `unclear` or `easy`). One report per question and game; a new one replaces it. |
 | `GET /media/clips/…?exp&sig` | Player | A signed clip (HMAC, 6 hours), with Range support. |
 | `POST /api/rooms` | Host | Creates a room from a pack and rules (`{packId, rules}`); returns the code, the host token and the join link. Everyone in a room sees the same option order. |
 | `GET /api/rooms/<code>/ws` | Host, players | The room's WebSocket. The first message says hello as host (with the token) or as a player (name, or the token to rejoin). |
 | `GET /api/rooms/<code>/qr.svg` | Shared screen | QR code of the join link. |
 | `GET /api/rooms/recent` | Anyone | The last 20 finished rooms. |
 | `HEAD/PUT /api/studio/clips/<sha256>.<ext>` | Clip Studio | Checks or uploads one clip (at most 80 MB). The hash is verified. |
-| `GET /api/studio/packs/:id/stats` | Clip Studio | Answers and right answers per question of the published episode versions, for difficulty calibration. |
+| `GET /api/studio/packs/:id/stats` | Clip Studio | Answers and right answers per question of the published episode versions, for difficulty calibration, plus player reports per reason. |
 | `PUT /api/studio/packs/:id` | Clip Studio | Publishes a pack whose clips are uploaded. Only changed episodes get a new version; games keep the versions they started with. |
 
 Studio routes need `Authorization: Bearer <STUDIO_TOKEN>`.

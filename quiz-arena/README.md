@@ -35,6 +35,7 @@ The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the
 - **Competition hint** shows the competition and stage (for example "FIFA World Cup, Quarter-final"). It costs 25% on the team and winner questions in that episode, and is offered only when the episode has a competition fact and no question asks for the competition or stage.
 - **Double or nothing** doubles a right answer. A wrong answer loses the question's points.
 - Wrong answers otherwise score zero. Optional questions can be skipped.
+- **Report a question:** in online games, after the reveal, each question has a *Report this question* menu (the answer is wrong, the question is unclear, the clip gives it away). Reports reach the pack's author in Clip Studio. Local packs don't show it.
 - **Streak bonus:** each perfect episode in a row adds 10% of that episode's points, up to 50%.
 
 ## Making a pack

@@ -6,6 +6,7 @@ import { episodeCompetition, episodeEra, validatePack, type Episode, type Pack }
 import { scoreEpisode, shuffle, fiftyFiftyRemovals, type Answers } from '../../quiz-arena/src/scoring.js';
 import {
   publicFromEpisode, type GameStart, type HintRequest, type LockRequest, type LockResponse, type PublicEpisode,
+  REPORT_REASONS, type ReportReason, type ReportRequest,
 } from '../../quiz-arena/src/protocol.js';
 import qrcode from 'qrcode-generator';
 import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
@@ -14,7 +15,7 @@ import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadE
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.4.0';
+const API_VERSION = '0.5.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -44,8 +45,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (path === '/quiz/packs.json' && method === 'GET') return json({ packs: await listPacks(env) });
   if (path === '/api/games' && method === 'POST') return json(await startGame(env, await body(request), url));
-  if ((m = path.match(/^\/api\/games\/([A-Za-z0-9_-]{16,64})\/episodes\/([a-z0-9][a-z0-9-]{0,63})\/(hint|lock)$/)) && method === 'POST') {
+  if ((m = path.match(/^\/api\/games\/([A-Za-z0-9_-]{16,64})\/episodes\/([a-z0-9][a-z0-9-]{0,63})\/(hint|lock|report)$/)) && method === 'POST') {
     const [, gameId, episodeId, action] = m as unknown as [string, string, string, string];
+    if (action === 'report') return json(await report(env, gameId, episodeId, await body(request) as ReportRequest));
     return json(action === 'hint'
       ? await hint(env, gameId, episodeId, await body(request) as HintRequest)
       : await lock(env, gameId, episodeId, await body(request) as LockRequest, url));
@@ -167,6 +169,18 @@ async function hint(env: Env, gameId: string, episodeId: string, req: HintReques
   throw new HttpError(400, 'Unknown hint.');
 }
 
+/** A player flags a question after seeing the answer. One report per question and game; a new one replaces it. */
+async function report(env: Env, gameId: string, episodeId: string, req: ReportRequest) {
+  const { game, episode, version, play } = await gameEpisode(env, gameId, episodeId);
+  if (!play?.result) throw new HttpError(409, 'Lock your answers before reporting a question.');
+  if (!episode.questions.some(q => q.id === req?.questionId)) throw new HttpError(400, 'Unknown question.');
+  if (!REPORT_REASONS.includes(req?.reason)) throw new HttpError(400, 'Unknown reason.');
+  await env.DB.prepare(`INSERT INTO quiz_question_reports (game_id, pack_id, episode_id, version, question_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (game_id, episode_id, question_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at`)
+    .bind(gameId, game.pack_id, episodeId, version, req.questionId, req.reason, now()).run();
+  return { reported: true };
+}
+
 async function lock(env: Env, gameId: string, episodeId: string, req: LockRequest, url: URL): Promise<LockResponse> {
   const { game, episode, version, play, hints } = await gameEpisode(env, gameId, episodeId);
   const correct = Object.fromEntries(episode.questions.map(q => [q.id, q.options.find(o => o.correct)!.id]));
@@ -214,11 +228,19 @@ async function packStats(env: Env, packId: string) {
   const refs = JSON.parse(pack.episodes) as [string, number][];
   const stmt = env.DB.prepare('SELECT question_id, answered, correct FROM quiz_question_stats WHERE pack_id = ? AND episode_id = ? AND version = ?');
   const rows = refs.length ? await env.DB.batch<{ question_id: string; answered: number; correct: number }>(refs.map(([id, v]) => stmt.bind(packId, id, v))) : [];
+  const reportStmt = env.DB.prepare(`SELECT question_id, reason, COUNT(*) AS n FROM quiz_question_reports
+    WHERE pack_id = ? AND episode_id = ? AND version = ? GROUP BY question_id, reason`);
+  const reported = refs.length ? await env.DB.batch<{ question_id: string; reason: ReportReason; n: number }>(refs.map(([id, v]) => reportStmt.bind(packId, id, v))) : [];
   return {
-    episodes: Object.fromEntries(refs.map(([id, version], i) => [id, {
-      version,
-      questions: Object.fromEntries(rows[i]!.results.map(r => [r.question_id, { answered: r.answered, correct: r.correct }])),
-    }])),
+    episodes: Object.fromEntries(refs.map(([id, version], i) => {
+      const questions: Record<string, { answered: number; correct: number; reports?: Partial<Record<ReportReason, number>> }> =
+        Object.fromEntries(rows[i]!.results.map(r => [r.question_id, { answered: r.answered, correct: r.correct }]));
+      for (const r of reported[i]!.results) {
+        const q = (questions[r.question_id] ??= { answered: 0, correct: 0 });
+        (q.reports ??= {})[r.reason] = r.n;
+      }
+      return [id, { version, questions }];
+    })),
   };
 }
 
