@@ -149,3 +149,6 @@ Andrey chose to share the existing D1 database `fc26-preview` (to be renamed `fo
 - Wrangler commands use the binding (`migrations apply DB`), so the rename only touches `database_name`.
 
 Verified: `cloud` `npm test` passed, 8 tests (new: the health schema check). A local database was seeded with an fc26-style `games` table and a `d1_migrations` log that already listed `0001_init.sql`. On it, both quiz migrations applied, the fc26 row was untouched and each app kept its own log. Then `test-cloud.mjs` and `test-party.mjs` passed on that database.
+
+## Cloud secrets script (no version bump: scripts and docs only)
+scripts/set-cloud-secrets.ps1 (Windows) and .sh (macOS) read scripts/cloud-secrets.local.env (copied from cloud-secrets.example.env on first run, git-ignored). They verify the Cloudflare token, set the GitHub secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID with gh, start Deploy cloud when the Worker doesn't exist yet, and on the next run set the Worker secrets STUDIO_TOKEN and MEDIA_SECRET through the Cloudflare API (random, made once, kept in the file), write quiz-packs/cloud.local.json and print the live /api/health. Tested in a Linux container against a fake Cloudflare API and a fake gh: bash, and PowerShell 7.4 for the .ps1. Not yet run with real Cloudflare or GitHub, nor on Windows PowerShell 5.1.
