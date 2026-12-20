@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.9.0, service 0.12.1 and Quiz Arena 0.5.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.9.0, service 0.13.0 and Quiz Arena 0.5.1 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -36,7 +36,9 @@ Add `worker` to act on the local cloud Worker (`127.0.0.1:8787`) instead, or `al
 
 ## AI helper sign-in
 
-The AI helper in **Quiz questions** calls Claude from the local service, so this machine needs a Claude Console credential (platform.claude.com, not claude.ai; usage is billed to the Console organization). The setup script installs Anthropic's `ant` CLI if it is missing and runs `ant auth login`, which opens a browser to sign in. Restart the service in a new terminal afterwards.
+The AI helper in **Quiz questions** uses Gemini by default. Copy `clip-studio/ai.example.env` to `clip-studio/ai.local.env` (git ignores it), put your key from [Google AI Studio](https://aistudio.google.com/apikey) after `GEMINI_API_KEY=`, and restart the service. `GEMINI_MODEL` picks another model (default `gemini-3.8-flash`). Environment variables of the same names win over the file.
+
+To use Claude instead, set `AI_PROVIDER=claude` in that file. Claude is called from the local service, so this machine then needs a Claude Console credential (platform.claude.com, not claude.ai; usage is billed to the Console organization). The setup script installs Anthropic's `ant` CLI if it is missing and runs `ant auth login`, which opens a browser to sign in. Restart the service in a new terminal afterwards.
 
 | Platform | Sign in | Use an API key instead |
 | --- | --- | --- |

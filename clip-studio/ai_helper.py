@@ -1,15 +1,25 @@
 """AI helper for quiz authoring: suggests facts and wording from frames and the title.
 
-Runs in the local service so the credential never reaches the browser. The client
-uses the standard credential chain: `ant auth login`, or ANTHROPIC_API_KEY.
+Runs in the local service so the credential never reaches the browser. Two providers:
+- gemini (the default): Google's Gemini API with GEMINI_API_KEY.
+- claude: Anthropic's API with the standard credential chain (`ant auth login`, or ANTHROPIC_API_KEY).
+Settings come from the environment or from the git-ignored clip-studio/ai.local.env
+(AI_PROVIDER, GEMINI_API_KEY, GEMINI_MODEL); the environment wins.
 Everything it returns is a suggestion. Facts come back unverified, and wrong options
 may only be picked from the candidate pool the engine supplied, never invented.
 """
-import base64, json
+import base64, json, os, urllib.error, urllib.request
+from pathlib import Path
 
 import cv2
 
 MODEL = 'claude-opus-5-5'
+GEMINI_MODEL = 'gemini-3.8-flash'
+GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+PROVIDERS = {'gemini': 'Gemini', 'claude': 'Claude'}
+CONFIG_FILE = Path(__file__).resolve().parent / 'ai.local.env'
+GEMINI_KEY = ('Add your Gemini API key to clip-studio/ai.local.env as GEMINI_API_KEY=... (copy ai.example.env; '
+              'get a key at https://aistudio.google.com/apikey), then restart the service.')
 FACT_KINDS = ['scorer', 'assister', 'goalkeeper', 'shooter', 'player', 'home-team', 'away-team', 'teams', 'winner',
               'final-score', 'date', 'year', 'competition', 'stage', 'minute', 'venue']
 SIGN_IN = 'Sign in for the AI helper: run "ant auth login" (or set ANTHROPIC_API_KEY), then restart the service.'
@@ -92,6 +102,28 @@ def build_prompt(d, shots):
     return content + [{'type': 'text', 'text': text}]
 
 
+def settings():
+    """AI_PROVIDER, GEMINI_API_KEY and GEMINI_MODEL from ai.local.env, overridden by the environment."""
+    values = {}
+    path = Path(os.environ.get('AI_CONFIG_FILE') or CONFIG_FILE)
+    try:
+        for line in path.read_text(encoding='utf-8-sig').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                values[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    for k in ('AI_PROVIDER', 'GEMINI_API_KEY', 'GEMINI_MODEL', 'GOOGLE_API_KEY'):
+        if os.environ.get(k):
+            values[k] = os.environ[k]
+    provider = (values.get('AI_PROVIDER') or 'gemini').lower()
+    if provider not in PROVIDERS:
+        provider = 'gemini'
+    return {'provider': provider, 'gemini_key': values.get('GEMINI_API_KEY') or values.get('GOOGLE_API_KEY') or '',
+            'gemini_model': values.get('GEMINI_MODEL') or GEMINI_MODEL}
+
+
 def client():
     try:
         import anthropic
@@ -111,7 +143,72 @@ class Failed(Exception):
     """The request failed or was declined. Maps to 502: a retry may help."""
 
 
-def suggest(d, shots, make_client=None):
+def suggest(d, shots, make_client=None, post=None):
+    """Asks the configured provider. Returns (sanitized suggestions, model name)."""
+    cfg = settings()
+    if cfg['provider'] == 'gemini':
+        return gemini_suggest(d, shots, cfg, post or gemini_post)
+    return claude_suggest(d, shots, make_client)
+
+
+def gemini_body(d, shots):
+    parts = [{'inlineData': {'mimeType': 'image/jpeg', 'data': data}} for _, data in shots]
+    parts.append({'text': build_prompt(d, shots)[-1]['text']})
+    return {
+        'systemInstruction': {'parts': [{'text': SYSTEM}]},
+        'contents': [{'role': 'user', 'parts': parts}],
+        'generationConfig': {'responseMimeType': 'application/json', 'responseJsonSchema': SCHEMA, 'maxOutputTokens': 8192},
+    }
+
+
+def gemini_post(url, body, key):
+    """POSTs JSON; returns (status, parsed body). The key goes in a header, never the URL."""
+    req = urllib.request.Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
+                                 headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b'{}')
+        except ValueError:
+            return e.code, {}
+
+
+def gemini_suggest(d, shots, cfg, post):
+    if not cfg['gemini_key']:
+        raise Unavailable(GEMINI_KEY)
+    model = cfg['gemini_model']
+    try:
+        status, r = post(GEMINI_URL.format(model=model), gemini_body(d, shots), cfg['gemini_key'])
+    except (urllib.error.URLError, OSError) as e:
+        raise Failed('Could not reach the Gemini API. Check the connection and try again.') from e
+    message = str((r.get('error') or {}).get('message', ''))[:200]
+    if status in (400, 401, 403) and ('API key' in message or 'API_KEY' in message or status != 400):
+        raise Unavailable('Gemini refused the API key. Check GEMINI_API_KEY in clip-studio/ai.local.env, then restart the service.')
+    if status == 404:
+        raise Unavailable(f'Gemini has no model "{model}" for this key. Set GEMINI_MODEL in clip-studio/ai.local.env, then restart the service.')
+    if status == 429:
+        raise Failed('Gemini is rate limiting this key, or its quota is used up. Try again in a minute.')
+    if status != 200:
+        raise Failed(f'The Gemini API returned an error ({status}){": " + message if message else ""}. Try again.')
+    if (r.get('promptFeedback') or {}).get('blockReason'):
+        raise Failed('Gemini declined this request. Fill the facts in yourself.')
+    candidate = (r.get('candidates') or [{}])[0]
+    reason = candidate.get('finishReason', 'STOP')
+    if reason == 'MAX_TOKENS':
+        raise Failed('The suggestion was cut off. Try again.')
+    if reason not in ('STOP', 'FINISH_REASON_UNSPECIFIED'):
+        raise Failed('Gemini declined this request. Fill the facts in yourself.')
+    text = ''.join(p.get('text', '') for p in (candidate.get('content') or {}).get('parts', []) if not p.get('thought'))
+    try:
+        raw = json.loads(text)
+    except ValueError as e:
+        raise Failed('The suggestion could not be read. Try again.') from e
+    return sanitize(raw, d), r.get('modelVersion') or model
+
+
+def claude_suggest(d, shots, make_client=None):
     import anthropic
     c = (make_client or client)()
     try:
@@ -176,8 +273,14 @@ def sanitize(raw, d):
 
 
 def status():
+    cfg = settings()
+    out = {'provider': cfg['provider'], 'label': PROVIDERS[cfg['provider']]}
+    if cfg['provider'] == 'gemini':
+        if not cfg['gemini_key']:
+            return {**out, 'available': False, 'reason': GEMINI_KEY}
+        return {**out, 'available': True, 'model': cfg['gemini_model']}
     try:
         import anthropic  # noqa: F401
     except ImportError:
-        return {'available': False, 'reason': 'The AI helper needs the anthropic package: pip install -r requirements.txt'}
-    return {'available': True, 'model': MODEL}
+        return {**out, 'available': False, 'reason': 'The AI helper needs the anthropic package: pip install -r requirements.txt'}
+    return {**out, 'available': True, 'model': MODEL}

@@ -695,7 +695,7 @@ function aiSection() {
         }
     })();
     return `<fieldset class="quiz-ai"><legend>AI helper</legend>
-    <p><small>Claude looks at frames from this episode and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
+    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this episode and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
     ${body}
   </fieldset>`;
 }
