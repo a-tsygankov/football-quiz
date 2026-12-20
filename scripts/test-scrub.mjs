@@ -1,68 +1,158 @@
-import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {chromium} from 'playwright';
 
-const dir=mkdtempSync(join(tmpdir(),'clip-scrub-'));
-const videoFile=join(dir,'Frame sequence.mp4');
-const width=320, height=240, fps=25;
-const level=n=>20+(47*n)%200;
-const frames=Buffer.concat(Array.from({length:75},(_,n)=>Buffer.alloc(width*height,level(n))));
+const baseURL = process.env.CLIP_BASE_URL || 'http://127.0.0.1:8765';
+const dir = mkdtempSync(join(tmpdir(), 'clip-scrub-'));
+const videoFile = join(dir, 'Frame sequence.mp4');
+const width = 320, height = 240, fps = 25;
+const level = n => 20 + (47 * n) % 200;
+const frames = Buffer.concat(Array.from({length: 75}, (_, n) => Buffer.alloc(width * height, level(n))));
 let browser;
 try {
-  execFileSync('ffmpeg',['-v','error','-f','rawvideo','-pixel_format','gray','-video_size','320x240',
-    '-framerate',String(fps),'-i','pipe:0','-c:v','libx264','-pix_fmt','yuv420p',videoFile],{input:frames});
-  browser=await chromium.launch({channel:process.env.CLIP_BROWSER_CHANNEL || undefined});
-  const page=await browser.newPage({viewport:{width:1528,height:828}});
-  await page.goto('http://127.0.0.1:8765/');
-  await page.locator('#file').setInputFiles(videoFile);
-  await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
-  assert.equal(await page.locator('#clipName').inputValue(),'frame-sequence');
-  for(const id of ['video','markStart','markEnd','fineScrub','cut']){
-    const box=await page.locator('#'+id).boundingBox();
-    assert.ok(box.y>=0 && box.y+box.height<=828,id+' outside desktop viewport');
+  execFileSync('ffmpeg', ['-v','error','-f','rawvideo','-pixel_format','gray','-video_size','320x240',
+    '-framerate',String(fps),'-i','pipe:0','-c:v','libx264','-pix_fmt','yuv420p',videoFile], {input: frames});
+  browser = await chromium.launch({channel: process.env.CLIP_BROWSER_CHANNEL || undefined});
+  const page = await browser.newPage({baseURL, viewport: {width: 1528, height: 828}});
+  page.setDefaultTimeout(15000);
+  const byId = id => page.locator('#' + id);
+  const downloads = page.locator('#clipFiles a');
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  async function importVideo() {
+    await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/import' && r.ok()),
+      byId('file').setInputFiles(videoFile)
+    ]);
+    await page.waitForFunction(() => document.querySelector('#video').readyState >= 2
+      && !document.querySelector('#add').disabled);
   }
-  async function verify(n){
-    await page.waitForFunction(({n,expected})=>{
-      const v=document.querySelector('video');
-      if(v.seeking || !document.querySelector('#position').textContent.includes('frame '+(n+1)+' /'))return false;
-      const ctx=document.createElement('canvas').getContext('2d');
-      ctx.drawImage(v,0,0,1,1);
-      return Math.abs(ctx.getImageData(0,0,1,1).data[0]-expected)<=4;
-    },{n,expected:level(n)});
+
+  async function verifyFrame(n) {
+    await page.waitForFunction(({n, expected}) => {
+      const video = document.querySelector('#video');
+      if (video.seeking || !document.querySelector('#position').textContent.includes('frame ' + (n + 1) + ' /')) return false;
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(video, 0, 0, 1, 1);
+      return Math.abs(ctx.getImageData(0, 0, 1, 1).data[0] - expected) <= 4;
+    }, {n, expected: level(n)});
   }
-  await page.locator('#nextFrame').click();
-  await verify(1);
-  await page.locator('#nextFrame').blur();
+
+  async function addEpisode(start, end) {
+    await byId('start').fill(String(start));
+    await byId('end').fill(String(end));
+    await byId('add').click();
+  }
+
+  async function openFinish() {
+    if (!await byId('finish').evaluate(details => details.open)) await page.locator('#finish > summary').click();
+  }
+
+  async function exportGroup() {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/export'),
+      byId('exportGroup').click()
+    ]);
+    assert.ok(response.ok(), await response.text());
+    await page.waitForFunction(() => !document.querySelector('#exportGroup').disabled);
+    return response.json();
+  }
+
+  await page.goto('/');
+  await importVideo();
+  assert.equal(await byId('clipName').inputValue(), 'frame-sequence');
+  assert.equal(await byId('finish').evaluate(details => details.open), false);
+  assert.equal(await byId('exportSeparate').isDisabled(), true);
+  for (const id of ['video', 'markStart', 'markEnd', 'fineScrub', 'add', 'track', 'zoom', 'episodesToggle']) {
+    const box = await byId(id).boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= 828, id + ' outside desktop viewport');
+  }
+
+  await byId('nextFrame').click();
+  await verifyFrame(1);
+  await byId('nextFrame').blur();
   await page.keyboard.press('Shift+ArrowRight');
-  await verify(26);
+  await verifyFrame(26);
   await page.keyboard.press('ArrowLeft');
-  await verify(25);
-  await page.locator('#fineScrub').fill('17');
-  await verify(17);
-  await page.locator('#centerFine').click();
-  assert.equal(await page.locator('#fineScrub').getAttribute('max'),'42');
-  await page.evaluate(()=>{document.querySelector('video').currentTime=18.75/25});
-  await verify(18);
-  await page.locator('#markStart').click();
-  assert.equal(Number(await page.locator('#start').inputValue()),18/fps);
-  await page.locator('#exportSeparate').click();
-  await page.getByRole('link',{name:'Download frame-sequence -- 01.mp4'}).waitFor();
-  await page.locator('#filter').selectOption('gray');
-  await page.locator('#exportSeparate').click();
-  await page.getByRole('link',{name:'Download frame-sequence -- 02.mp4'}).waitFor();
-  await Promise.all([page.waitForResponse(r=>r.url().includes('/import?') && r.ok()),
-    page.locator('#file').setInputFiles(videoFile)]);
-  await page.locator('#exportSeparate').click();
-  await page.getByRole('link',{name:'Download frame-sequence -- 01.mp4'}).nth(1).waitFor();
-  await page.route('**/editor-version.json',r=>r.fulfill({json:{ui:'0.4.0'}}));
-  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await page.locator('#updateNotice').waitFor();
-  assert.equal(await page.locator('#clipFiles a').count(),3);
-  console.log('Decoded frames, viewport, shortcuts, fine scrub, source reset and safe update passed');
+  await verifyFrame(25);
+  await byId('fineScrub').fill('17');
+  await verifyFrame(17);
+  await byId('centerFine').click();
+  assert.equal(await byId('fineScrub').getAttribute('max'), '42');
+  await page.evaluate(() => { document.querySelector('#video').currentTime = 18.75 / 25; });
+  await verifyFrame(18);
+  await byId('markStart').click();
+  assert.equal(Number(await byId('start').inputValue()), 18 / fps);
+  await byId('lane').focus();
+  await page.keyboard.press('End');
+  await verifyFrame(74);
+  await page.keyboard.press('Home');
+  await verifyFrame(0);
+
+  await addEpisode(0, 0.6);
+  await addEpisode(1, 1.8);
+  const ranges = page.locator('#track .range-select');
+  await ranges.nth(1).click();
+  await verifyFrame(25);
+  assert.equal(Number(await byId('start').inputValue()), 1);
+  assert.equal(Number(await byId('end').inputValue()), 1.8);
+  const oldWidth = (await ranges.nth(1).boundingBox()).width;
+  await byId('zoom').click();
+  assert.equal(await byId('zoom').getAttribute('aria-pressed'), 'true');
+  assert.ok((await ranges.nth(1).boundingBox()).width > oldWidth, 'zoom should enlarge the episode');
+  assert.equal(await byId('playhead').isVisible(), true);
+  await byId('zoom').click();
+  const endHandle = page.locator('#track .active .trim-handle.end');
+  await endHandle.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(Number(await byId('end').inputValue()), 1.8 - 1 / fps);
+  await byId('undo').click();
+  assert.equal(Number(await byId('end').inputValue()), 1.8);
+  await openFinish();
+  await byId('filter').selectOption('none');
+  const availableSizes = () => page.locator('#resolution option').evaluateAll(options => options.map(o => o.value));
+  assert.deepEqual(await availableSizes(), ['original', '144']);
+  await byId('resolution').selectOption('144');
+  await byId('edge1').fill('45');
+  assert.deepEqual(await availableSizes(), ['original']);
+  assert.equal(await byId('resolution').inputValue(), 'original');
+  await byId('edge1').fill('0');
+  await byId('resolution').selectOption('144');
+  const first = await exportGroup();
+  assert.equal(first.cached, false);
+  const group = page.getByRole('link', {name: 'Download frame-sequence -- 01.mp4', exact: true});
+  await group.waitFor();
+  const encoded = await page.request.get(await group.getAttribute('href'));
+  assert.ok(encoded.ok());
+  const probe = JSON.parse(execFileSync('ffprobe', ['-v','error','-select_streams','v:0',
+    '-show_entries','stream=width,height,nb_frames','-of','json','pipe:0'], {input: await encoded.body()}));
+  assert.deepEqual(probe.streams.map(s => [s.width, s.height, Number(s.nb_frames)]), [[192, 144, 35]]);
+
+  const repeat = await exportGroup();
+  assert.equal(repeat.cached, true);
+  assert.equal(repeat.id, first.id);
+  assert.equal(await downloads.count(), 1);
+  await byId('exportSeparate').click();
+  await page.getByRole('link', {name: 'Download frame-sequence -- 03.mp4', exact: true}).waitFor();
+  assert.equal(await downloads.count(), 3);
+
+  await importVideo();
+  assert.equal(await byId('exportSeparate').isDisabled(), true);
+  await addEpisode(0, 0.6);
+  await openFinish();
+  await byId('exportSeparate').click();
+  await page.getByRole('link', {name: 'Download frame-sequence -- 01.mp4', exact: true}).nth(1).waitFor();
+  await page.route('**/editor-version.json', route => route.fulfill({json: {ui: '99.0.0'}}));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await byId('updateNotice').waitFor();
+  assert.equal(await downloads.count(), 4);
+  assert.deepEqual(errors, []);
+  console.log('Decoded frames, grouped and separate exports, 144p dimensions, cache, naming, and safe update passed');
 } finally {
   await browser?.close();
-  rmSync(dir,{recursive:true,force:true});
+  rmSync(dir, {recursive: true, force: true});
 }

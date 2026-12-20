@@ -1,42 +1,119 @@
-import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-const browser=await chromium.launch({headless:true});
-try{
- const page=await browser.newPage({viewport:{width:390,height:844}});
- const errors=[]; page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:8765/');
- await page.locator('#url').fill('https://example.com/video');
- assert.equal(await page.locator('#load').isDisabled(),true);
- await page.locator('#url').fill('https://www.youtube.com/watch?v=0mHZcc65iKc');
- assert.equal(await page.locator('#load').isDisabled(),true);
- await page.locator('#authorized').check();
- assert.equal(await page.locator('#load').isEnabled(),true);
- await page.route('**/import?job=*',async route=>{await new Promise(r=>setTimeout(r,900));await route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'Test video unavailable'})})});
- await page.locator('#load').click();
- await page.locator('#operation').waitFor({state:'visible'});
- await page.locator('#importStatus').filter({hasText:'Test video unavailable'}).waitFor();
- assert.equal(await page.locator('#load').isEnabled(),true);
- assert.equal(await page.locator('#operation').isHidden(),true);
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- await page.unroute('**/import?job=*');
- await page.route('**/import?job=*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id:'test-source',duration:20,fps:25,frames:500,title:'Best Goals 2026',prefix:'best-goals-2026'})}));
- await page.locator('#load').click();
- await page.locator('#sourceTitle').filter({hasText:'Best Goals 2026'}).waitFor();
- assert.equal(await page.locator('#clipName').inputValue(),'best-goals-2026');
- assert.equal(await page.locator('#importPanel').getAttribute('open'),null);
- assert.equal(await page.locator('#nextFrame').isEnabled(),true);
- let exports=0;
- await page.route('**/export?job=*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id:'test-output-'+(++exports),url:'/media/test-output',cached:false})}));
- await page.locator('#exportSeparate').click();
- await page.getByRole('link',{name:'Download best-goals-2026 -- 01.mp4'}).waitFor();
- await page.locator('#clipName').fill('Other Title');
- await page.locator('#clipName').blur();
- await page.locator('#exportSeparate').click();
- await page.getByRole('link',{name:'Download other-title -- 01.mp4'}).waitFor();
- await page.goto('http://127.0.0.1:8765/quiz/');
- await page.locator('#start').click();
- await page.locator('input[name=a0]').fill('Ronaldinho');
- await page.getByRole('button',{name:'Lock answers'}).click();
- await page.locator('#result').filter({hasText:'4 / 10'}).waitFor();
- assert.deepEqual(errors,[]);
-}finally{await browser.close()}
+import {chromium} from 'playwright';
+
+const baseURL = process.env.CLIP_BASE_URL || 'http://127.0.0.1:8765';
+const browser = await chromium.launch({channel: process.env.CLIP_BROWSER_CHANNEL || undefined});
+try {
+  const page = await browser.newPage({baseURL, viewport: {width: 390, height: 844}, reducedMotion: 'reduce'});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const byId = id => page.locator('#' + id);
+
+  async function checkViewport() {
+    const size = await page.evaluate(() => ({
+      width: innerWidth,
+      height: innerHeight,
+      contentWidth: document.documentElement.scrollWidth,
+      contentHeight: document.documentElement.scrollHeight
+    }));
+    assert.ok(size.contentWidth <= size.width && size.contentHeight <= size.height, JSON.stringify(size));
+    for (const id of ['video', 'track', 'add', 'episodesToggle']) {
+      const box = await byId(id).boundingBox();
+      assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 &&
+        box.y + box.height <= size.height + 1, id + ' outside ' + size.width + 'x' + size.height);
+    }
+  }
+
+  async function addEpisode(start, end) {
+    await byId('start').fill(String(start));
+    await byId('end').fill(String(end));
+    await byId('add').click();
+  }
+
+  await page.goto('/');
+  await byId('url').fill('https://example.com/video');
+  assert.equal(await byId('load').isDisabled(), true);
+  await byId('url').fill('https://www.youtube.com/watch?v=0mHZcc65iKc');
+  assert.equal(await byId('load').isDisabled(), true);
+  await byId('authorized').check();
+  assert.equal(await byId('load').isEnabled(), true);
+
+  let releaseImport;
+  const importGate = new Promise(resolve => { releaseImport = resolve; });
+  await page.route('**/import?job=*', async route => {
+    await importGate;
+    await route.fulfill({status: 400, json: {error: 'Test video unavailable'}});
+  });
+  await byId('load').click();
+  await byId('operation').waitFor();
+  releaseImport();
+  await byId('importStatus').filter({hasText: 'Test video unavailable'}).waitFor();
+  assert.equal(await byId('load').isEnabled(), true);
+  assert.equal(await byId('operation').isHidden(), true);
+
+  await page.unroute('**/import?job=*');
+  await page.route('**/import?job=*', route => route.fulfill({json: {
+    id: 'test-source', duration: 20, fps: 25, frames: 500, width: 320, height: 240,
+    title: 'Best Goals 2026', prefix: 'best-goals-2026'
+  }}));
+  await byId('load').click();
+  await byId('sourceTitle').filter({hasText: 'Best Goals 2026'}).waitFor();
+  assert.equal(await byId('clipName').inputValue(), 'best-goals-2026');
+  assert.equal(await byId('importPanel').getAttribute('open'), null);
+  assert.equal(await byId('finish').getAttribute('open'), null);
+  assert.equal(await byId('exportSeparate').isDisabled(), true);
+  assert.equal(await byId('nextFrame').isEnabled(), true);
+  await checkViewport();
+  await page.setViewportSize({width: 1528, height: 828});
+  await checkViewport();
+
+  await addEpisode(1, 3);
+  await addEpisode(5, 7);
+  assert.equal(await byId('undo').isEnabled(), true);
+  await byId('undo').click();
+  const rows = page.locator('#segments .episode-select');
+  assert.equal(await rows.count(), 1);
+  const toggle = byId('episodesToggle');
+  if (await byId('drawer').isVisible()) await toggle.click();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await byId('drawer').isVisible(), true);
+  await rows.first().click();
+  assert.equal(await rows.first().getAttribute('aria-pressed'), 'true');
+  assert.equal(Number(await byId('start').inputValue()), 1);
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await byId('drawer').isVisible(), false);
+  await checkViewport();
+
+  await page.locator('#finish > summary').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await byId('finish').evaluate(details => details.open), true);
+  const include = page.locator('#exportParts').getByRole('checkbox', {name: /Episode 01/});
+  await include.uncheck();
+  assert.equal(await byId('exportSeparate').isDisabled(), true);
+  await include.check();
+  let exports = 0;
+  await page.route('**/export?job=*', route => route.fulfill({json: {
+    id: 'test-output-' + (++exports), url: '/media/test-output', cached: false
+  }}));
+  await byId('exportSeparate').click();
+  await page.getByRole('link', {name: 'Download best-goals-2026 -- 01.mp4', exact: true}).waitFor();
+  await byId('clipName').fill('Other Title');
+  await byId('clipName').blur();
+  await byId('nextIndex').fill('8');
+  await byId('exportSeparate').click();
+  await page.getByRole('link', {name: 'Download other-title -- 08.mp4', exact: true}).waitFor();
+  assert.equal(await byId('nextIndex').inputValue(), '9');
+
+  await page.goto('/quiz/');
+  await byId('start').click();
+  await page.locator('input[name=a0]').fill('Ronaldinho');
+  await page.getByRole('button', {name: 'Lock answers'}).click();
+  await byId('result').filter({hasText: '4 / 10'}).waitFor();
+  assert.deepEqual(errors, []);
+  console.log('Import recovery, mobile and desktop layout, episode selection, accessible controls, and quiz passed');
+} finally {
+  await browser.close();
+}
