@@ -116,6 +116,59 @@ class AiSanitizeTest(unittest.TestCase):
         self.assertEqual(out['picks'][0]['labels'],['Ruud Gullit','Marc Overmars'])
         self.assertEqual(out['prompts'],[{'kind':'scorer','prompt':'Who scored this one?'}])
 
+    def test_open_pools_accept_values_in_the_answers_style(self):
+        d={'facts':[{'kind':'year','value':'1998'},{'kind':'final-score','value':'2–1'},{'kind':'scorer','value':'Dennis Bergkamp'}],
+           'questions':[{'kind':'year'},{'kind':'final-score'},{'kind':'scorer'}],
+           'pools':{'year':{'open':True,'candidates':[{'label':'1994','about':'tournament cycle'}]},
+                    'final-score':{'open':True,'candidates':[]},
+                    'scorer':{'open':True,'candidates':[{'label':'Marc Overmars','about':'FW'}]}}}
+        raw={'picks':[{'kind':'year','options':[{'label':'1994','why':'previous World Cup'},{'label':'2002','why':'next'},{'label':'98','why':'bad'},{'label':'1998','why':'answer'},{'label':'2990','why':'future'}]},
+                      {'kind':'final-score','options':[{'label':'1-1','why':'draw'},{'label':'two-one','why':'x'}]},
+                      {'kind':'scorer','options':[{'label':'marc overmars','why':'Dutch winger'},{'label':'Patrick Kluivert','why':'Dutch striker'},{'label':'D. Bergkamp ','why':'x'},{'label':'dennis bergkamp','why':'answer'}]}]}
+        picks={p['kind']:p['options'] for p in ai_helper.sanitize(raw,d)['picks']}
+        self.assertEqual([(o['label'],o['inPool']) for o in picks['year']],[('1994',True),('2002',False)])
+        self.assertEqual([o['label'] for o in picks['final-score']],['1–1'])
+        self.assertEqual([(o['label'],o['inPool'],o['why']) for o in picks['scorer']][:2],[('Marc Overmars',True,'Dutch winger'),('Patrick Kluivert',False,'Dutch striker')])
+
+    def test_prompt_lists_candidates_with_what_the_catalog_knows_and_the_other_questions(self):
+        d={'sourceTitle':'Best Goals','facts':[{'kind':'scorer','value':'Dennis Bergkamp'}],
+           'questions':[{'kind':'scorer','prompt':'Who scored?','options':['Dennis Bergkamp','Marc Overmars']},{'kind':'teams','prompt':'Which teams?','options':['Netherlands v Argentina','Brazil v Argentina']}],
+           'pools':{'scorer':{'open':True,'candidates':[{'label':'Marc Overmars','about':'FW; Netherlands; fame 4/5'}]}}}
+        text=ai_helper.build_prompt(d,[(1.0,'x')])[-1]['text']
+        self.assertIn('Marc Overmars (FW; Netherlands; fame 4/5)',text)
+        self.assertIn('Options now: Netherlands v Argentina | Brazil v Argentina',text)
+        self.assertIn('open: pick from these or write your own',text)
+        self.assertIn('as famous as the correct answer',ai_helper.SYSTEM)
+
+    def test_options_keep_the_designers_choices_and_check_concerns(self):
+        d={'kind':'scorer','facts':[{'kind':'scorer','value':'Dennis Bergkamp'}],
+           'questions':[{'kind':'scorer','prompt':'Who scored?','options':['Dennis Bergkamp','Pelé','Marc Overmars']}],
+           'pool':{'open':False,'candidates':[{'label':'Ruud Gullit'},{'label':'Patrick Kluivert'},{'label':'Marc Overmars'}]},'keep':['Marc Overmars']}
+        raw={'options':[{'label':'Marc Overmars','why':'kept'},{'label':'Ruud Gullit','why':'Dutch'},{'label':'Lionel Messi','why':'not in pool'},{'label':'Patrick Kluivert','why':'Dutch striker'}],
+             'concerns':[{'label':'pelé','why':'different era'},{'label':'Dennis Bergkamp','why':'answer'},{'label':'Zidane','why':'not an option'}]}
+        out=ai_helper.sanitize_options(raw,d)
+        self.assertEqual([o['label'] for o in out['options']],['Ruud Gullit','Patrick Kluivert'])
+        self.assertEqual(out['concerns'],[{'label':'Pelé','why':'different era'}])
+        text=ai_helper.options_prompt(d)[0]['text']
+        self.assertIn('The correct answer is: Dennis Bergkamp',text)
+        self.assertIn('The designer keeps: Marc Overmars',text)
+
+class AiOptionsEndpointTest(unittest.TestCase):
+    def test_options_endpoint_is_text_only_and_reviewed(self):
+        client=app.test_client(); seen={}
+        reply=json.dumps({'options':[{'label':'2002','why':'next World Cup'},{'label':'1998','why':'answer'}],'concerns':[]})
+        body={'kind':'year','facts':[{'kind':'year','value':'1998'}],'questions':[{'kind':'year','prompt':'Which year?','options':['1998','1994']}],
+              'pool':{'open':True,'candidates':[{'label':'1994'}]},'keep':['1994'],'count':2}
+        with use_provider('gemini',key='AIza-test'), unittest.mock.patch.object(ai_helper,'gemini_post',gemini_reply(reply,seen=seen)):
+            r=client.post('/quiz/studio/ai/options',json=body)
+        self.assertEqual(r.status_code,200,r.get_json())
+        self.assertEqual([o['label'] for o in r.get_json()['options']],['2002'])
+        parts=seen['body']['contents'][0]['parts']
+        self.assertEqual([p for p in parts if 'inlineData' in p],[])
+        self.assertEqual(seen['body']['generationConfig']['responseJsonSchema'],ai_helper.OPTIONS_SCHEMA)
+        r=client.post('/quiz/studio/ai/options',json={**body,'facts':[]})
+        self.assertEqual(r.status_code,400)
+
 def fake_client(text=None, stop='end_turn', error=None, seen=None):
     def create(**kw):
         if seen is not None: seen.update(kw)
@@ -168,7 +221,7 @@ class AiEndpointTest(unittest.TestCase):
 
     def test_gemini_sends_frames_and_schema_with_the_key_in_a_header(self):
         seen={}
-        reply=json.dumps({'facts':[{'kind':'year','value':'1998','confidence':'medium','evidence':'scoreboard'}],'intro':'Watch the first touch.','reveal':'x','prompts':[],'picks':[{'kind':'scorer','labels':['Ruud Gullit','Lionel Messi'],'reason':'r'}],'notes':''})
+        reply=json.dumps({'facts':[{'kind':'year','value':'1998','confidence':'medium','evidence':'scoreboard'}],'intro':'Watch the first touch.','reveal':'x','prompts':[],'picks':[{'kind':'scorer','options':[{'label':'Ruud Gullit','why':'r'},{'label':'Lionel Messi','why':'r'}]}],'notes':''})
         with use_provider('gemini',key='AIza-test'), unittest.mock.patch.object(ai_helper,'gemini_post',gemini_reply(reply,seen=seen)):
             r=self.client.post('/quiz/studio/ai/suggest',json=self.body())
         self.assertEqual(r.status_code,200,r.get_json())
