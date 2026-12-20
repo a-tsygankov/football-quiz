@@ -62,6 +62,8 @@ export interface EpisodeMedia {
   redacted: string;
   original: string;
   poster?: string;
+  /** About one unredacted second near the end of the event, for the extra-second hint. */
+  glimpse?: string;
 }
 
 export interface Episode {
@@ -124,6 +126,9 @@ export function validatePack(data: unknown): string[] {
       }
       if (ep.media.poster !== undefined && (typeof ep.media.poster !== 'string' || !MEDIA_PATH.test(ep.media.poster))) {
         fail(`${at}.media.poster`, 'must be a relative image path inside the pack');
+      }
+      if (ep.media.glimpse !== undefined && (typeof ep.media.glimpse !== 'string' || !MEDIA_PATH.test(ep.media.glimpse))) {
+        fail(`${at}.media.glimpse`, 'must be a relative video path inside the pack');
       }
     }
     const factIds = new Set<string>();

@@ -84,7 +84,7 @@ class StudioSaveTest(unittest.TestCase):
                 folder=packs/'my-pack'
                 pack=json.loads((folder/'pack.json').read_text())
                 self.assertEqual(pack['title'],'My pack')
-                self.assertEqual(pack['episodes'][0]['media'],{'redacted':'media/goal-one-redacted.mp4','original':'media/goal-one-original.mp4'})
+                self.assertEqual(pack['episodes'][0]['media'],{'redacted':'media/goal-one-redacted.mp4','original':'media/goal-one-original.mp4','glimpse':'media/goal-one-glimpse.mp4'})
                 studio=json.loads((folder/'studio.json').read_text())['episodes']['goal-one']
                 self.assertEqual((studio['start'],studio['end'],studio['masks'][0]['questionId']),(2,4,'scorer'))
                 def frames(name):
@@ -98,6 +98,9 @@ class StudioSaveTest(unittest.TestCase):
                 n,original=frames('goal-one-original.mp4')
                 self.assertEqual(n,100)                          # two seconds plus one second either side
                 self.assertLess(original[130,170].mean(),20)       # the original is never masked
+                n,glimpse=frames('goal-one-glimpse.mp4')
+                self.assertEqual(n,25)                           # the last second of the event
+                self.assertLess(glimpse[130,170].mean(),20)        # unredacted, like the original
                 # The pack is listed and plays from the player routes.
                 listed=client.get('/quiz/packs.json').get_json()['packs']
                 self.assertIn('my-pack',[p['id'] for p in listed])

@@ -37,6 +37,7 @@ The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the
 - **50/50** removes two wrong options and halves that question's points.
 - **Era hint** shows the decade. It costs 25% on year, team, winner and competition questions in that episode.
 - **Competition hint** shows the competition and stage (for example "FIFA World Cup, Quarter-final"). It costs 25% on the team and winner questions in that episode, and is offered only when the episode has a competition fact and no question asks for the competition or stage.
+- **Extra second** plays about one unredacted second near the end of the event (the pack's optional `media.glimpse` clip). It costs 40% on every question in that episode.
 - **Double or nothing** doubles a right answer. A wrong answer loses the question's points.
 - Wrong answers otherwise score zero. Optional questions can be skipped.
 - **Report a question:** in online games, after the reveal, each question has a *Report this question* menu (the answer is wrong, the question is unclear, the clip gives it away). Reports reach the pack's author in Clip Studio. Party rooms have the same menu on the phones. Local packs don't show it.
@@ -49,7 +50,7 @@ The easiest way is Clip Studio's **Quiz questions** panel. It renders both clips
 The format is defined in [src/pack.ts](src/pack.ts) and [schema/pack-v1.schema.json](schema/pack-v1.schema.json). Key rules:
 
 - Ids are lowercase slugs. The pack id must match its folder name.
-- Each episode has `media.redacted` and `media.original` paths inside the pack folder, its facts, a one-line `reveal`, and at least one required question.
+- Each episode has `media.redacted` and `media.original` paths inside the pack folder (optionally `media.poster` and `media.glimpse`, the extra-second clip), its facts, a one-line `reveal`, and at least one required question.
 - Every fact needs `"verified": true`. The player refuses packs with unchecked facts.
 - Each question has exactly four options and exactly one correct option. `source` records who wrote the option: `designer`, `studio` or `server`. `locked: true` keeps an option when options are regenerated later.
 

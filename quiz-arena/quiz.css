@@ -83,3 +83,4 @@ body.party.host main{max-width:1280px}
 table.results{width:100%;border-collapse:collapse}.results th,.results td{padding:6px 8px;border-bottom:1px solid #3b5948;text-align:right}.results th:first-child,.results td:first-child{text-align:left}
 .preview-note{margin:0 0 8px;font-size:.9rem}
 .seat-picks{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:2px}
+.clip.glimpse{max-width:360px}

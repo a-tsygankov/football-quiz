@@ -77,7 +77,7 @@ def publish(folder, report=lambda phase, percent=None: None, packs_dir=None):
     except FileNotFoundError: raise Failed('Pack not found')
     files=[]
     for ep in pack.get('episodes',[]):
-        for which in ('redacted','original','poster'):
+        for which in ('redacted','original','poster','glimpse'):
             rel=(ep.get('media') or {}).get(which)
             if not rel: continue
             path=(folder/rel).resolve()

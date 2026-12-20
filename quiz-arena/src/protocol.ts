@@ -26,6 +26,8 @@ export interface PublicEpisode {
   hasEra: boolean;
   /** Whether the competition hint exists. Missing in data from older servers means no. */
   hasCompetition?: boolean;
+  /** Whether the extra-second hint exists (the pack has a glimpse clip). The clip comes from the hint call. */
+  hasGlimpse?: boolean;
   questions: PublicQuestion[];
   /** Signed, short-lived URLs. The original clip is only given at lock-in. */
   media: { redacted: string; poster?: string };
@@ -36,8 +38,8 @@ export interface GameStart {
   pack: { id: string; title: string; episodes: PublicEpisode[] };
 }
 
-export type HintRequest = { type: 'fiftyFifty'; questionId: string } | { type: 'era' } | { type: 'competition' };
-export type HintResponse = { removed: string[] } | { era: string } | { competition: string };
+export type HintRequest = { type: 'fiftyFifty'; questionId: string } | { type: 'era' } | { type: 'competition' } | { type: 'extraSecond' };
+export type HintResponse = { removed: string[] } | { era: string } | { competition: string } | { glimpse: string };
 
 export interface LockRequest { answers: Answers }
 
@@ -64,7 +66,7 @@ export interface LockResponse {
 export function publicFromEpisode(ep: Episode, hasEra: boolean, media: PublicEpisode['media']): PublicEpisode {
   return {
     id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra,
-    ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), media,
+    ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), ...(ep.media.glimpse ? { hasGlimpse: true } : {}), media,
     questions: ep.questions.map(q => ({
       id: q.id, prompt: q.prompt, kind: q.kind, difficulty: q.difficulty,
       ...(q.optional ? { optional: true } : {}), ...(q.allowFiftyFifty === false ? { allowFiftyFifty: false } : {}),

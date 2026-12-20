@@ -423,6 +423,9 @@ function phone() {
           <figure class="clip" id="videoSlot"></figure>
           ${r.episode.hasEra ? `<p>${entry?.eraUsed ? `<span class="pill">Era: ${esc(me.hints?.era ?? 'hint used')}</span>` : `<button class="chip" id="era" ${canHint ? '' : 'disabled'}>Era hint (−25%)</button>`}</p>` : ''}
           ${r.episode.hasCompetition ? `<p>${entry?.competitionUsed ? `<span class="pill">Competition: ${esc(me.hints?.competition ?? 'hint used')}</span>` : `<button class="chip" id="competitionHint" ${canHint ? '' : 'disabled'}>Competition hint (−25% on team questions)</button>`}</p>` : ''}
+          ${r.episode.hasGlimpse ? (entry?.extraSecondUsed
+                    ? (media?.glimpse ? `<figure class="clip glimpse"><video id="glimpse" src="${esc(media.glimpse)}" controls loop muted playsinline autoplay aria-label="Extra second, unredacted"></video><figcaption>Extra second, unredacted</figcaption></figure>` : '')
+                    : `<p><button class="chip" id="extraSecond" ${canHint ? '' : 'disabled'}>Extra second (−40% on every question)</button></p>`) : ''}
           ${hintsLeft !== null ? `<p><small>${hintsLeft} hint${hintsLeft === 1 ? '' : 's'} left this game.</small></p>` : ''}
           ${r.episode.questions.map((q, i) => `<fieldset class="question" id="card-${esc(q.id)}"><legend><span class="num">${i + 1}</span>${esc(q.prompt)}</legend>
             <div class="meta"><span class="level level-${q.difficulty}">${DIFFICULTY_LABELS[q.difficulty]} · ${BASE_POINTS[q.difficulty]}</span>${q.optional ? '<span class="pill">Bonus</span>' : ''}</div>
@@ -450,6 +453,9 @@ function phone() {
                 const competition = document.getElementById('competitionHint');
                 if (competition)
                     competition.onclick = () => send({ type: 'hint', request: { type: 'competition' } });
+                const extra = document.getElementById('extraSecond');
+                if (extra)
+                    extra.onclick = () => send({ type: 'hint', request: { type: 'extraSecond' } });
                 document.getElementById('lock').onclick = () => {
                     const missing = r.episode.questions.filter(q => !q.optional && !d.answers[q.id]?.optionId).map((_, i) => i + 1);
                     if (missing.length) {

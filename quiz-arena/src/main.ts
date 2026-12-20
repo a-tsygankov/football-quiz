@@ -33,6 +33,8 @@ interface Game {
   fiftyFifty(ep: PublicEpisode, questionId: string): Promise<string[]>;
   era(ep: PublicEpisode): Promise<string>;
   competition(ep: PublicEpisode): Promise<string>;
+  /** The extra-second hint: the URL of the episode's glimpse clip. */
+  extraSecond(ep: PublicEpisode): Promise<string>;
   lock(ep: PublicEpisode, answers: Answers, hints: EpisodeHints, streak: number): Promise<Outcome>;
   /** Cloud games only: flags a question for the pack's author after the reveal. */
   report?(ep: PublicEpisode, questionId: string, reason: ReportReason): Promise<void>;
@@ -73,6 +75,8 @@ interface Round {
   era?: string;
   competitionUsed?: boolean;
   competition?: string;
+  extraSecondUsed?: boolean;
+  glimpse?: string;
   busy?: boolean;
   outcome?: Outcome;
   /** Questions reported after the reveal, by question id. */
@@ -113,6 +117,7 @@ function localGame(pack: Pack, base: string): Game {
     fiftyFifty: async (ep, qid) => fiftyFiftyRemovals(full.get(ep.id)!.questions.find(q => q.id === qid)!),
     era: async ep => episodeEra(full.get(ep.id)!) ?? '',
     competition: async ep => episodeCompetition(full.get(ep.id)!) ?? '',
+    extraSecond: async ep => base + (full.get(ep.id)!.media.glimpse ?? ''),
     lock: async (ep, answers, hints, streak) => {
       const episode = full.get(ep.id)!;
       return {
@@ -141,6 +146,7 @@ async function cloudGame(summary: PackSummary, player: string): Promise<Game> {
     fiftyFifty: async (ep, questionId) => (await api<HintResponse & { removed: string[] }>(at(ep, 'hint'), { type: 'fiftyFifty', questionId })).removed,
     era: async ep => (await api<HintResponse & { era: string }>(at(ep, 'hint'), { type: 'era' })).era,
     competition: async ep => (await api<HintResponse & { competition: string }>(at(ep, 'hint'), { type: 'competition' })).competition,
+    extraSecond: async ep => (await api<HintResponse & { glimpse: string }>(at(ep, 'hint'), { type: 'extraSecond' })).glimpse,
     lock: async (ep, answers) => {
       const r = await api<LockResponse>(at(ep, 'lock'), { answers });
       return { result: r.result, correct: r.correct, reveal: r.reveal, original: r.original };
@@ -342,7 +348,7 @@ function groupReveal() {
 
 // ---------- Play ----------
 
-const used = (r: Round): EpisodeHints => ({ era: r.eraUsed, competition: !!r.competitionUsed });
+const used = (r: Round): EpisodeHints => ({ era: r.eraUsed, competition: !!r.competitionUsed, extraSecond: !!r.extraSecondUsed });
 
 function play() {
   const ep = session!.game.episodes[session!.index]!;
@@ -441,6 +447,9 @@ function renderRound(focusId?: string, status = '') {
       <div class="row"><strong>Potential</strong><span class="points small" id="potential" aria-live="polite">${plain(potentialTotal)}</span></div>
       ${ep.hasEra && eraKinds ? `<p>${r.eraUsed ? `Era hint: <strong>${esc(r.era ?? '')}</strong>` : `<button type="button" class="secondary" id="era" ${r.busy ? 'disabled' : ''}>Era hint (−${HINT_COST.era * 100}% on year and team questions)</button>`}</p>` : ''}
       ${ep.hasCompetition && competitionKinds ? `<p>${r.competitionUsed ? `Competition hint: <strong>${esc(r.competition ?? '')}</strong>` : `<button type="button" class="secondary" id="competitionHint" ${r.busy ? 'disabled' : ''}>Competition hint (−${HINT_COST.competition * 100}% on team questions)</button>`}</p>` : ''}
+      ${ep.hasGlimpse ? (r.extraSecondUsed
+        ? `<figure class="clip glimpse"><video id="glimpse" src="${esc(r.glimpse ?? '')}" controls loop muted playsinline autoplay aria-label="Extra second, unredacted"></video><figcaption>Extra second, unredacted</figcaption></figure>`
+        : `<p><button type="button" class="secondary" id="extraSecond" ${r.busy ? 'disabled' : ''}>Extra second (−${HINT_COST.extraSecond * 100}% on every question)</button></p>`) : ''}
     </section>`}
     <form id="answers" novalidate>
       ${ep.questions.map(questionCard).join('')}
@@ -511,6 +520,8 @@ function wireAnswers() {
   if (eraButton) eraButton.onclick = () => void busy(async () => { r.era = await session!.game.era(r.episode); r.eraUsed = true; }, '#lock');
   const competitionButton = app.querySelector<HTMLButtonElement>('#competitionHint');
   if (competitionButton) competitionButton.onclick = () => void busy(async () => { r.competition = await session!.game.competition(r.episode); r.competitionUsed = true; }, '#lock');
+  const extraButton = app.querySelector<HTMLButtonElement>('#extraSecond');
+  if (extraButton) extraButton.onclick = () => void busy(async () => { r.glimpse = await session!.game.extraSecond(r.episode); r.extraSecondUsed = true; }, '#glimpse');
   form.onsubmit = event => {
     event.preventDefault();
     if (r.busy) return;

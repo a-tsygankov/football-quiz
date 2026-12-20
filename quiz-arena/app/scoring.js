@@ -1,7 +1,7 @@
 export const BASE_POINTS = { 1: 100, 2: 200, 3: 300, 4: 500, 5: 800 };
 export const DIFFICULTY_LABELS = { 1: 'Easy', 2: 'Fair', 3: 'Hard', 4: 'Expert', 5: 'Legend' };
 /** Share of a question's points that each hint takes away. */
-export const HINT_COST = { fiftyFifty: 0.5, era: 0.25, competition: 0.25 };
+export const HINT_COST = { fiftyFifty: 0.5, era: 0.25, competition: 0.25, extraSecond: 0.4 };
 /** Question kinds that the era hint makes easier, so they pay its cost. */
 export const ERA_KINDS = new Set([
     'year', 'date', 'teams', 'home-team', 'away-team', 'winner', 'competition', 'stage',
@@ -20,6 +20,8 @@ export function stake(q, answer, hints) {
         share -= HINT_COST.era;
     if (used.competition && COMPETITION_KINDS.has(q.kind))
         share -= HINT_COST.competition;
+    if (used.extraSecond)
+        share -= HINT_COST.extraSecond;
     return Math.round(BASE_POINTS[q.difficulty] * Math.max(share, 0));
 }
 /** What a correct answer would earn right now; shown to the player as potential points. */

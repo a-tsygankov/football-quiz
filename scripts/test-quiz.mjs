@@ -114,7 +114,7 @@ try {
   await page.reload();
   await page.locator('button[data-pack="sample-classics"]').waitFor();
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.11.0']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.12.0']);
   await page.locator('#updateNotice').waitFor({state: 'hidden'});
 
   // Offline launch shows the cached shell and explains that packs need the service.
@@ -144,18 +144,18 @@ try {
   // this assumes the service serves this checkout, as in CI and local-test.
   const workerFile = new URL('../quiz-arena/quiz-worker.js', import.meta.url);
   const released = readFileSync(workerFile, 'utf8');
-  writeFileSync(workerFile, released.replace("const VERSION = '0.11.0'", "const VERSION = '0.11.1-test'"));
+  writeFileSync(workerFile, released.replace("const VERSION = '0.12.0'", "const VERSION = '0.12.1-test'"));
   try {
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/quiz/')).update());
   await banner.waitFor();
   assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/quiz/')).waiting), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.11.0', 'quiz-arena-0.11.1-test']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.12.0', 'quiz-arena-0.12.1-test']);
   await banner.getByRole('button', {name: 'Reload'}).click();
   const navigation = page.waitForEvent('framenavigated');
   await banner.getByRole('button', {name: 'Reload anyway'}).click();
   await navigation;
   await page.locator('button[data-pack="sample-classics"]').waitFor();
-  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.11.1-test');
+  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.12.1-test');
   } finally {
     writeFileSync(workerFile, released);
   }
@@ -196,6 +196,12 @@ try {
   await preview.goto('/quiz/?pack=sample-classics&episode=' + pack.episodes[1].id);
   await preview.locator('.preview-note').waitFor();
   await preview.getByText('EPISODE 1 / 1').waitFor();
+  // The first sample episode has an extra second: an unredacted glimpse that plays at once.
+  await preview.goto('/quiz/?pack=sample-classics&episode=' + pack.episodes[0].id);
+  await preview.getByRole('button', {name: 'Watch and answer'}).click();
+  await preview.getByRole('button', {name: /Extra second \(−40% on every question\)/}).click();
+  await preview.waitForFunction(() => document.querySelector('#glimpse')?.readyState >= 2);
+  assert.match(await preview.locator('#glimpse').getAttribute('src'), /ep1-glimpse\.mp4$/);
   await preview.goto('/quiz/?pack=sample-classics&episode=nope');
   await preview.getByText('has no saved episode "nope"').waitFor();
   await preview.goto('/quiz/?pack=nope');

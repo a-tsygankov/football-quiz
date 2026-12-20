@@ -83,6 +83,14 @@ try {
         const right = p === 0 || q !== ep.questions[0];
         await page.locator(`#card-${q.id}`).getByLabel(label(q, right), {exact: true}).check();
       }
+      if (i === 0 && p === 1) {
+        // Ben takes the extra second: only his phone gets the glimpse clip.
+        await page.getByRole('button', {name: /Extra second/}).click();
+        await page.waitForFunction(() => document.querySelector('#glimpse')?.readyState >= 2);
+        // The answers he already picked survive the re-render.
+        assert.equal(await page.locator('input[type=radio]:checked').count(), ep.questions.filter(q => !q.optional).length);
+        assert.equal(await phones[0].page.locator('#glimpse').count(), 0);
+      }
       if (i === 0 && p === 0) {
         await page.locator('#card-scorer').getByRole('button', {name: /50\/50/}).click();
         await page.waitForFunction(() => document.querySelectorAll('#card-scorer .option.removed').length === 2);

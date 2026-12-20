@@ -264,3 +264,19 @@ test('players report a question after the reveal; it shows on their own view onl
   next(r, 4);
   assert.equal(view(r, {playerId: ann.id}, 5).you.reports, undefined); // a new episode
 });
+
+test('extra second in a room: the glimpse path for that player only, 40% of the episode', () => {
+  const [r, [ann, ben]] = room(PRESETS.classic, ['Ann', 'Ben']);
+  start(r, 0);
+  const ep = r.episodes[0];
+  assert.equal(view(r, {playerId: ann.id}, 0).round.episode.hasGlimpse, true);
+  assert.deepEqual(hint(r, ann.id, {type: 'extraSecond'}, Math.random), {glimpse: ep.media.glimpse});
+  assert.equal(r.round.entries[ann.id].extraSecondUsed, true);
+  assert.equal(r.round.entries[ben.id], undefined);
+  lock(r, ann.id, all(ep, correct), 1);
+  lock(r, ben.id, all(ep, correct), 1);
+  const a = r.round.outcomes[ann.id].result.subtotal, b = r.round.outcomes[ben.id].result.subtotal;
+  assert.equal(a, Math.round(b * 0.6));
+  next(r, 2);
+  assert.throws(() => hint(r, ann.id, {type: 'extraSecond'}, Math.random), /no extra second/);
+});

@@ -61,6 +61,9 @@ export function validatePack(data) {
             if (ep.media.poster !== undefined && (typeof ep.media.poster !== 'string' || !MEDIA_PATH.test(ep.media.poster))) {
                 fail(`${at}.media.poster`, 'must be a relative image path inside the pack');
             }
+            if (ep.media.glimpse !== undefined && (typeof ep.media.glimpse !== 'string' || !MEDIA_PATH.test(ep.media.glimpse))) {
+                fail(`${at}.media.glimpse`, 'must be a relative video path inside the pack');
+            }
         }
         const factIds = new Set();
         if (!Array.isArray(ep.facts))

@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.7.0
+# Football Quiz cloud 0.8.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -22,7 +22,7 @@ A Cron Trigger (`17 3 * * *`, 03:17 UTC) runs [src/review.ts](src/review.ts) ove
 | `GET /api/health` | Anyone | Versions and build. |
 | `GET /quiz/packs.json` | Quiz Arena | Published packs. |
 | `POST /api/games` | Player | Starts a game: questions without answers, options shuffled per game, signed redacted clip URLs. |
-| `POST /api/games/:id/episodes/:eid/hint` | Player | `fiftyFifty`, `era` or `competition`. Recorded by the server, so it always costs points. |
+| `POST /api/games/:id/episodes/:eid/hint` | Player | `fiftyFifty`, `era`, `competition` or `extraSecond` (answers a signed URL of the episode's glimpse clip). Recorded by the server, so it always costs points. |
 | `POST /api/games/:id/episodes/:eid/lock` | Player | Scores the answers, then returns the correct options, the reveal and the original clip URL. Locking again returns the same result. |
 | `POST /api/games/:id/episodes/:eid/report` | Player | After lock-in, flags one question (`{questionId, reason}`, reason `wrong`, `unclear` or `easy`). One report per question and game; a new one replaces it. |
 | `GET /media/clips/…?exp&sig` | Player | A signed clip (HMAC, 6 hours), with Range support. |

@@ -52,6 +52,9 @@ test('the validator catches what the schema cannot', () => {
   const allOptional = clone(sample);
   allOptional.episodes[0].questions.forEach(q => { q.optional = true; });
   assert.match(validatePack(allOptional).join(), /not optional/);
+  const badGlimpse = clone(sample);
+  badGlimpse.episodes[0].media.glimpse = '../outside.mp4';
+  assert.match(validatePack(badGlimpse).join(), /media\.glimpse/);
 });
 
 test('the competition hint names competition and stage, unless a question asks for them', () => {

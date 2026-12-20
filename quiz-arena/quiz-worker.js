@@ -1,7 +1,7 @@
 // Quiz Arena service worker. Follows the default update mechanism in
 // a-tsygankov/tools skills/pwa-reference/UPDATE.md: precache the release, wait,
 // activate only when the page posts SKIP_WAITING.
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const PREFIX = 'quiz-arena-';
 const CACHE = PREFIX + VERSION;
 const SHELL = '/quiz/';

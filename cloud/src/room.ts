@@ -16,8 +16,8 @@ const ROOM_TTL = 12 * 60 * 60 * 1000;
 
 interface Stored {
   room: RoomState;
-  /** Signed clip paths for the current episode. The original is only sent after the reveal. */
-  media: { redacted: string; original: string } | null;
+  /** Signed clip paths for the current episode. The original is only sent after the reveal, the glimpse only to phones that used the extra second. */
+  media: { redacted: string; original: string; glimpse?: string } | null;
   recorded: boolean;
 }
 
@@ -107,7 +107,7 @@ export class Room extends DurableObject<Env> {
         const id = me.playerId!;
         if (msg.type === 'hint') {
           const ep = s.room.round ? s.room.episodes[s.room.round.index] : undefined;
-          const random = await seeded(s.room.code, id, ep?.id ?? '', msg.request.type === 'fiftyFifty' ? msg.request.questionId : 'era');
+          const random = await seeded(s.room.code, id, ep?.id ?? '', msg.request.type === 'fiftyFifty' ? msg.request.questionId : msg.request.type);
           hint(s.room, id, msg.request, random);
         } else if (msg.type === 'lock') lock(s.room, id, msg.answers, now);
         else if (msg.type === 'sips') settleSips(s.room, id, msg.skip === true);
@@ -160,7 +160,10 @@ export class Room extends DurableObject<Env> {
     const s = this.stored!;
     const ep = s.room.episodes[s.room.round!.index]!;
     const base = new URL('https://room.invalid/');
-    s.media = { redacted: await signedUrl(this.env, ep.media.redacted, base), original: await signedUrl(this.env, ep.media.original, base) };
+    s.media = {
+      redacted: await signedUrl(this.env, ep.media.redacted, base), original: await signedUrl(this.env, ep.media.original, base),
+      ...(ep.media.glimpse ? { glimpse: await signedUrl(this.env, ep.media.glimpse, base) } : {}),
+    };
   }
 
   /** Saves, records a finished game once, and sends every screen its view. */
@@ -178,7 +181,8 @@ export class Room extends DurableObject<Env> {
       const a = ws.deserializeAttachment() as Attachment | null;
       if (!a) continue;
       const v = view(s.room, a.role === 'host' ? { host: true } : { playerId: a.playerId! }, now);
-      try { ws.send(JSON.stringify({ type: 'state', view: v, media })); } catch { /* closing */ }
+      const glimpse = s.media?.glimpse && a.playerId && s.room.round?.entries[a.playerId]?.extraSecondUsed ? { glimpse: s.media.glimpse } : {};
+      try { ws.send(JSON.stringify({ type: 'state', view: v, media: media && { ...media, ...glimpse } })); } catch { /* closing */ }
     }
   }
 
