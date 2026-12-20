@@ -23,6 +23,10 @@ interface Bridge {
   call(path: string, body: unknown): Promise<Record<string, unknown>>;
   setBusy(value: boolean): void;
   seek(seconds: number): void;
+  /** JPEG frames of a source that exists only in the browser, or null when the service has it. */
+  frames?(start: number, end: number): Promise<{ t: number; data: string }[] | null>;
+  /** Set by this panel: the masks of the episodes with these source ranges, for exports and the preview. */
+  masksFor?(ranges: { start: number; end: number }[]): Mask[];
 }
 /** A rectangle in percent of the source frame, shown between two source times. */
 export interface Mask { x: number; y: number; w: number; h: number; start: number; end: number; questionId?: string }
@@ -91,6 +95,10 @@ function save(store: Record<string, Entry & { touched: number }>) {
   for (const k of keys.slice(60)) delete store[k];
   localStorage.setItem(STORE, JSON.stringify(store));
 }
+bridge.masksFor = ranges => {
+  const title = bridge.state().sourceTitle, store = readStore();
+  return ranges.flatMap(r => store[`${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`]?.masks ?? []);
+};
 function update(change: (e: Entry) => void, rerender = false) {
   const s = bridge.state();
   const key = keyOf(s);
@@ -100,6 +108,7 @@ function update(change: (e: Entry) => void, rerender = false) {
   change(e);
   e.touched = Date.now();
   save(store);
+  document.dispatchEvent(new CustomEvent('clipstudio:masks'));
   if (rerender) render(); else { renderProblems(); drawMasks(); summary(); }
 }
 
@@ -707,6 +716,8 @@ async function askAi() {
   ai = { state: 'running', controller };
   render();
   try {
+    const frames = bridge.frames ? await bridge.frames(s.active.start, s.active.end) : null;
+    if (ai.state !== 'running' || ai.controller !== controller) return;
     const r = await fetch('/quiz/studio/ai/suggest', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({
@@ -714,6 +725,7 @@ async function askAi() {
         facts: e.draft.facts.filter(f => f.value.trim()).map(f => ({ kind: f.kind, value: f.value })),
         questions: e.draft.questions.map(q => ({ kind: q.kind, prompt: q.prompt })),
         pools: pools(e.draft),
+        ...(frames ? { frames } : {}),
       }),
     });
     const d = await r.json();

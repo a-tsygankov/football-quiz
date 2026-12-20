@@ -95,7 +95,8 @@ function Start-Studio {
     Write-Host "Clip Studio is already running: $(Show-Json $health)"
   } else {
     $python = if ($OnWindows) { 'python' } else { 'python3' }
-    foreach ($cmd in @($python, 'ffmpeg', 'ffprobe')) { Require $cmd }
+    Require $python
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Host 'FFmpeg not found: the editor renders in the browser; FFmpeg is only needed for the service renderer (old browsers, non-MP4 files).' }
     $venvPython = if ($OnWindows) { '.venv/Scripts/python.exe' } else { '.venv/bin/python' }
     if (-not (Test-Path $venvPython)) { & $python -m venv .venv; if ($LASTEXITCODE) { throw 'venv failed' } }
     $py = (Resolve-Path $venvPython).Path

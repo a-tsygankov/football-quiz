@@ -173,3 +173,20 @@ Andrey's first real publish failed with 403 on HEAD /api/studio/clips/<hash>.mp4
 
 ## Quiz Arena 0.5.2: publish a saved pack without footage
 After a restart Andrey could not publish an already saved pack: the Publish button only rendered with footage imported and an episode selected. The Quiz questions panel now shows the pack picker and Publish with no footage (summary reads "Import footage, or publish a saved pack"). test-studio-quiz opens a fresh editor page, picks the saved pack and publishes it.
+
+## Editor 0.10.0, service 0.14.0, Quiz Arena 0.5.3: rendering in the browser, no FFmpeg
+Quiz Arena 0.5.3 carries the studio panel changes this release needs: the AI helper sends frames from the page for browser-only sources, and the panel hands each episode's masks to the editor for the live preview and for exports.
+
+The editor now imports, filters, encodes and zips MP4 and MOV files in the browser (`clip-studio/browser/`): WebCodecs decodes and encodes H.264, WebGL2 runs crop, night pitch (luma blur and tone curve with the notch following the grass), neutral uniforms, grayscale, masks, transitions, resize and the caption fill (push-pull on a mip chain), and plain JavaScript demuxes MP4 (progressive and fragmented), writes fast-start MP4 and stored ZIPs. Local files are never uploaded. YouTube downloads skip FFmpeg (`/import?raw=1` prefers one H.264 MP4 stream) and open in the browser. Quiz saves render both clips in the browser and upload them; the service checks them first (`check: true`) and then only stores them. The AI helper gets its frames from the page. FFmpeg is now optional: the service renderer stays for other containers, older browsers and `?engine=service`. The editor's service worker keeps the editor shell, so the installed app edits local files while the service is stopped.
+
+Verified on macOS (Apple M4 Max) with no FFmpeg installed:
+- Python `unittest`: 50 OK, 8 skipped (the FFmpeg integration tests). New `test_browser.py`: engine module allowlist, `ffmpeg` in `/health`, no-FFmpeg errors, `check`, uploaded clips saved and non-MP4 rejected, AI frames, editor version sources.
+- `node --test clip-studio/test/*.test.mjs`: 10 passed. The tone curve matches `solarize.curve_lut` at three pivots; MP4 mux and demux round-trip; ZIP CRC; edit plan and resolution rules; caption detection and hiding masks; the fast morphology equals a naive top-hat.
+- `scripts/test-browser-render.mjs` passed in Playwright's headless shell (SwiftShader) and in Chrome 159 (Metal). The test clip is encoded in the page. Checked: frame-accurate grayscale export (frame patches), night look with the blue tint, a caption visible without hiding and filled with hiding, crop 10% with 144p (172 × 144), a dissolve (30 + 30 - 10 frames), neutral uniforms, a mask's flat mean colour and end time, the browser ZIP, and the quiz save upload (check, then two MP4 parts). No request reached `/import`, `/export`, `/archive` or `/filmstrip`.
+- `test-ui.mjs`, `test-quiz.mjs` passed against the FFmpeg-less service. With a temporary FFmpeg 9.0 on PATH (no ffprobe), `test-studio-quiz.mjs` passed with `?engine=service`, and `test-scrub.mjs` passed up to its ffprobe check; CI runs both with FFmpeg.
+- Offline: after one visit, the editor reloads from the service worker with the network off and the browser engine ready.
+- Speed on a synthetic 1920 × 1080, 25 fps, 20 s clip in Chrome on the M4 Max GPU: open 67 ms; caption scan of all 500 frames 1.5 s; 10 s night pitch with caption hiding at 1080p 1.1 s after the scan, at 720p 0.8 s. In SwiftShader (no GPU) the same render takes 28 s.
+
+Firefox 162.0.1 checked by hand: works. In CI the `browser` job runs `test-browser-render` in Linux headless Chrome, so H.264 encoding and WebGL2 work there.
+
+Not checked: Safari, Windows (NVIDIA or Intel GPUs), and real broadcast footage side by side with the service renderer. Pixels are close to the service's but not identical: browser YUV to RGB conversion, a floating-point luma blur and a different H.264 encoder and bitrate.

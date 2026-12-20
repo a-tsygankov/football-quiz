@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="/editor.webmanifest" />
     <link rel="icon" href="/editor-192.png" />
-    <link rel="stylesheet" href="/editor.css?v=0.9.0" />
+    <link rel="stylesheet" href="/editor.css?v=0.10.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -17,7 +17,7 @@
         <div class="header-actions">
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.9.0</span></small>
+          ><small>v<span id="editorVersion">0.10.0</span></small>
         </div>
       </header>
       <p id="updateNotice" role="status" hidden>
@@ -49,6 +49,7 @@
             /></label>
           </div>
           <p id="importStatus" role="status" hidden></p>
+          <p id="engineStatus" class="notice" hidden></p>
         </div>
       </details>
       <details id="finish" class="fold">
@@ -139,6 +140,7 @@
       <div class="stage">
         <section class="picture" aria-label="Source preview">
           <video id="video" controls playsinline></video>
+          <canvas id="look" hidden aria-hidden="true"></canvas>
           <div id="crop" hidden></div>
           <div id="maskLayer" hidden></div>
           <p id="previewStatus" role="status" hidden></p>
@@ -234,8 +236,8 @@
         </div>
       </section>
     </main>
-    <script src="/editor.js?v=0.9.0"></script>
-    <script src="/timeline.js?v=0.9.0"></script>
+    <script src="/editor.js?v=0.10.0"></script>
+    <script src="/timeline.js?v=0.10.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -262,12 +264,17 @@
           resolution: exportResolution(),
           active: timeline.activeEpisode(),
         }),
-        call: (path, body) => call(path, body, true),
+        call: bridgeCall,
+        // Browser sources live only in this tab, so the AI helper gets its frames from here.
+        frames: (start, end) =>
+          sourceEngine === "browser"
+            ? engine.episodeFrames(source, start, end)
+            : Promise.resolve(null),
         setBusy,
         seek: (seconds) => seekTo(Math.round(seconds * fps)),
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.9.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.10.0"></script>
   </body>
 </html>

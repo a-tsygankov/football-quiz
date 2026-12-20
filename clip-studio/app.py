@@ -1,14 +1,14 @@
 from flask import Flask, request, jsonify, send_from_directory, send_file
 from pathlib import Path
 from urllib.parse import urlparse
-import tempfile, subprocess, uuid, math, threading, time, re, unicodedata, zipfile, os, functools
+import tempfile, subprocess, uuid, math, threading, time, re, unicodedata, zipfile, os, functools, shutil as _shutil
 import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.13.1'
-EDITOR_VERSION = '0.9.0'
-QUIZ_VERSION = '0.5.2'
+SERVICE_VERSION = '0.14.0'
+EDITOR_VERSION = '0.10.0'
+QUIZ_VERSION = '0.5.3'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -46,7 +46,12 @@ def progress(key):
         data=jobs.get(job_id(key))
         return jsonify(phase=data['phase'],percent=data['percent']) if data else jsonify(phase='Waiting for server',percent=None)
 
+NO_FFMPEG='FFmpeg is not installed. Open MP4 or MOV files in Chrome, Edge or Safari, which edit and render them in the browser without FFmpeg.'
+
+def has_ffmpeg(): return _shutil.which('ffmpeg') is not None
+
 def run(args):
+    if args and args[0]=='ffmpeg' and not has_ffmpeg(): raise ValueError(NO_FFMPEG)
     try:
         return subprocess.run(args,check=True,capture_output=True,text=True,errors='replace',timeout=300)
     except subprocess.CalledProcessError as e:
@@ -54,7 +59,7 @@ def run(args):
     except subprocess.TimeoutExpired as e:
         raise ValueError('Video processing exceeded the five-minute subprocess limit. Try a shorter clip.') from e
 
-def download_video(url,dest,job):
+def download_video(url,dest,job,raw=False):
     from yt_dlp import YoutubeDL
     def hook(d):
         if d['status']=='downloading':
@@ -62,7 +67,9 @@ def download_video(url,dest,job):
             percent=round(100*d.get('downloaded_bytes',0)/total,1) if total else None
             report(job,'Downloading YouTube video',percent)
         elif d['status']=='finished': report(job,'Preparing downloaded video')
-    options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':200*1024*1024,'format':'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
+    options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':200*1024*1024,
+        # Without FFmpeg the browser decodes the file itself, so prefer one H.264 MP4 stream.
+        'format':'bv*[ext=mp4][vcodec^=avc1]/b[ext=mp4][vcodec^=avc1]/bv*[ext=mp4]/b[ext=mp4]' if raw else 'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
     try:
         with YoutubeDL(options) as ydl: info=ydl.extract_info(url,download=True)
         if not dest.is_file(): raise ValueError('Video unavailable, exceeds limits, or could not be downloaded.')
@@ -112,6 +119,14 @@ def editor_version():
 @app.get('/editor-512.png')
 def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
+
+BROWSER_MODULES={'media.js','mp4.js','decode.js','gl.js','night.js','captions.js','mux.js','zip.js','preview.js'}
+
+@app.get('/browser/<name>')
+def browser_module(name):
+    """The in-browser media engine (ES modules)."""
+    if name not in BROWSER_MODULES: return jsonify(error='Not found'),404
+    return send_from_directory(Path(__file__).parent/'browser', name, mimetype='text/javascript')
 
 QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
 QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/protocol.js','app/room.js','app/shell.js','app/party.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
@@ -169,7 +184,7 @@ def quiz_pack_file(pack_id,name):
     return no_store(response) if name=='pack.json' else response
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz=QUIZ_VERSION,pid=os.getpid())
+def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz=QUIZ_VERSION,ffmpeg=has_ffmpeg(),pid=os.getpid())
 
 SHUTDOWN_HEADER='X-Clip-Studio'
 
@@ -258,7 +273,12 @@ def ingest():
             if data.get('authorized') is not True: raise ValueError('Confirm permission to download and edit')
             # No playlists, cookies or arbitrary downloader arguments.
             report(job,'Checking and downloading YouTube video')
-            title=download_video(data['url'],dest,job)
+            raw=request.args.get('raw')=='1'
+            title=download_video(data['url'],dest,job,raw)
+            if raw:
+                # The browser engine reads and normalizes the download itself; no FFmpeg needed.
+                report(job,'Video downloaded',100)
+                return jsonify(id=key,title=title,prefix=slug(title),raw=True)
             # Normalize the editable timeline to constant frame rate.
             tmp=root/(key+'.cfr.mp4')
             try:
@@ -315,6 +335,7 @@ def archive():
 @functools.lru_cache(maxsize=1)
 def encoder():
     # A listed encoder is not proof that the driver/device is usable.
+    if not has_ffmpeg(): raise ValueError(NO_FFMPEG)
     for codec,opts in [('h264_nvenc',['-preset','p4','-rc','vbr','-cq','23','-b:v','0']),('libx264',CPU_OPTS)]:
         try:
             run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=320x240:rate=25','-frames:v','2','-c:v',codec,*opts,'-f','null','-'])
@@ -369,7 +390,7 @@ def output_dimensions(width, height, resolution):
 def mask_plan(masks, fps, count):
     """Converts masks in percent of the source frame and source seconds to cropped pixel boxes and frame ranges."""
     if masks is None: return ()
-    if not isinstance(masks,list) or len(masks)>20: raise ValueError('Use up to 20 masks')
+    if not isinstance(masks,list) or len(masks)>200: raise ValueError('Use up to 200 masks')
     plan=[]
     for m in masks:
         try: values=[float(m[k]) for k in ('x','y','w','h','start','end')]
@@ -517,7 +538,7 @@ def export():
     d=request.get_json()
     job=job_id(request.args.get('job'))
     report(job,'Waiting for renderer')
-    key,dimensions,cached,codec=render(d,job)
+    key,dimensions,cached,codec=render(d,job,d.get('masks'))
     if cached: return jsonify(id=key,url='/media/'+key,cached=True,width=dimensions[0],height=dimensions[1])
     report(job,'Export ready',100)
     return jsonify(id=key,url='/media/'+key,cached=False,encoder=codec,width=dimensions[0],height=dimensions[1])
@@ -582,7 +603,14 @@ def studio_pack(pack_id):
 @app.post('/quiz/studio/episodes')
 def studio_save():
     """Renders the redacted and original clips of one episode and saves it into a local pack."""
-    d=request.get_json(); job=job_id(request.args.get('job'))
+    job=job_id(request.args.get('job'))
+    uploads=None
+    if request.files:
+        # Clips rendered in the browser: save them as they are.
+        d=json.loads(request.form.get('data') or '{}')
+        uploads={k:request.files.get(k) for k in ('redacted','original')}
+        if not all(uploads.values()): raise ValueError('Send both the redacted and the original clip')
+    else: d=request.get_json()
     meta=d.get('pack') or {}; episode=d.get('episode'); r=d.get('render') or {}
     pack_id=str(meta.get('id') or '')
     if not PACK_ID.match(pack_id): raise ValueError('Pack id must be a lowercase slug')
@@ -600,19 +628,36 @@ def studio_save():
     problems=pack_problems(candidate)
     if problems: return jsonify(error='The episode is not valid yet: '+'; '.join(problems[:5]),problems=problems),400
     start,end=float(r['start']),float(r['end'])
+    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
     pad=float(d.get('originalPadding',2))
     if not math.isfinite(pad) or not 0<=pad<=10: raise ValueError('Invalid padding')
+    if d.get('check') is True and uploads is None: return jsonify(ok=True)
     settings={k:r[k] for k in ('id','crop','filter','hideCaptions','resolution') if k in r}
-    report(job,'Rendering redacted clip')
-    redacted,_,_,_=render({**settings,'start':start,'end':end},job,d.get('masks') or [])
-    cap=cv2.VideoCapture(str(source(r['id']))); total=cap.get(cv2.CAP_PROP_FRAME_COUNT)/cap.get(cv2.CAP_PROP_FPS); cap.release()
-    report(job,'Rendering original clip')
-    original,_,_,_=render({**settings,'filter':'none','start':max(0,start-pad),'end':min(total,end+pad)},job)
+    if uploads is None:
+        report(job,'Rendering redacted clip')
+        redacted,_,_,_=render({**settings,'start':start,'end':end},job,d.get('masks') or [])
+        cap=cv2.VideoCapture(str(source(r['id']))); total=cap.get(cv2.CAP_PROP_FRAME_COUNT)/cap.get(cv2.CAP_PROP_FPS); cap.release()
+        report(job,'Rendering original clip')
+        original,_,_,_=render({**settings,'filter':'none','start':max(0,start-pad),'end':min(total,end+pad)},job)
+        clips=((root/(redacted+'.mp4'),episode['media']['redacted']),(root/(original+'.mp4'),episode['media']['original']))
+    else:
+        clips=[]
+        try:
+            for kind in ('redacted','original'):
+                path=root/(str(uuid.uuid4())+'.mp4')
+                clips.append((path,episode['media'][kind]))
+                uploads[kind].save(path)
+                with open(path,'rb') as f: head=f.read(12)
+                if path.stat().st_size<16 or head[4:8]!=b'ftyp': raise ValueError('The '+kind+' clip is not an MP4 file')
+        except Exception:
+            for path,_ in clips: path.unlink(missing_ok=True)
+            raise
     report(job,'Saving to pack')
     with pack_lock:
         (folder/'media').mkdir(parents=True,exist_ok=True)
-        for key,name in ((redacted,episode['media']['redacted']),(original,episode['media']['original'])):
-            tmp=folder/(name+'.tmp'); shutil.copyfile(root/(key+'.mp4'),tmp); tmp.replace(folder/name)
+        for path,name in clips:
+            tmp=folder/(name+'.tmp'); shutil.copyfile(path,tmp); tmp.replace(folder/name)
+            if uploads is not None: path.unlink(missing_ok=True)
         current=read_json(folder/'pack.json',None) or candidate
         rest=[e for e in current.get('episodes',[]) if e.get('id')!=ep_id]
         at=next((i for i,e in enumerate(current.get('episodes',[])) if e.get('id')==ep_id),len(rest))
@@ -654,6 +699,20 @@ def studio_lookup():
     except catalog.Unreachable as e: return jsonify(error=str(e)),502
     return no_store(jsonify(entity=entity,added=added))
 
+def browser_frames(frames):
+    """JPEG frames the editor took from a source that lives only in the browser: [{t, data (base64)}]."""
+    import base64, binascii
+    if not isinstance(frames,list) or not 1<=len(frames)<=8: raise ValueError('Send 1–8 frames')
+    shots=[]
+    for f in frames:
+        try:
+            t=round(float(f['t']),2); data=str(f['data'])
+            raw=base64.b64decode(data,validate=True)
+        except (KeyError,TypeError,ValueError,binascii.Error): raise ValueError('Invalid frame') from None
+        if not math.isfinite(t) or len(raw)>2*1024*1024 or raw[:3]!=b'\xff\xd8\xff': raise ValueError('Frames must be JPEG images under 2 MB')
+        shots.append((t,data))
+    return shots
+
 @app.get('/quiz/studio/ai')
 def studio_ai_status(): return no_store(jsonify(ai_helper.status()))
 
@@ -663,7 +722,7 @@ def studio_ai_suggest():
     d=request.get_json() or {}
     start,end=float(d['start']),float(d['end'])
     if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
-    shots=ai_helper.frames(source(d['id']),start,end)
+    shots=browser_frames(d['frames']) if d.get('frames') is not None else ai_helper.frames(source(d['id']),start,end)
     if not shots: raise ValueError('Could not read frames from this episode')
     try: result,model=ai_helper.suggest({**d,'start':start,'end':end},shots)
     except ai_helper.Unavailable as e: return jsonify(error=str(e),retry=False),503

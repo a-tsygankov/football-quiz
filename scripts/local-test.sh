@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for cmd in python3 ffmpeg ffprobe; do command -v "$cmd" >/dev/null || { echo "$cmd required on PATH"; exit 1; }; done
+command -v python3 >/dev/null || { echo "python3 required on PATH"; exit 1; }
+command -v ffmpeg >/dev/null || echo "FFmpeg not found: the editor renders in the browser; FFmpeg is only needed for the service renderer (old browsers, non-MP4 files)."
 python3 -m venv .venv
 .venv/bin/python -m pip install -r clip-studio/requirements.txt
 cd clip-studio

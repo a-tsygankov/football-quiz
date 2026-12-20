@@ -62,7 +62,7 @@ try {
     return response.json();
   }
 
-  await page.goto('/');
+  await page.goto('/?engine=service');  // these checks cover the service renderer
   await importVideo();
   assert.equal(await byId('clipName').inputValue(), 'frame-sequence');
   assert.equal(await byId('finish').evaluate(details => details.open), false);

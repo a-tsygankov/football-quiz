@@ -1,10 +1,39 @@
-// Only handle navigation to the editor. Media and editing require the local service.
+// Clip Studio editor shell. The editor renders MP4 and MOV files in the browser, so once
+// installed it opens and edits even while the local service is stopped. Navigation and the
+// shell are network-first; the version check, media and every service API go to the network.
+const VERSION = '0.10.0';
+const CACHE = 'clip-studio-editor-' + VERSION;
+const MODULES = ['media.js', 'mp4.js', 'decode.js', 'gl.js', 'night.js', 'captions.js', 'mux.js', 'zip.js', 'preview.js'];
+const SHELL = [
+  '/', `/editor.css?v=${VERSION}`, `/editor.js?v=${VERSION}`, `/timeline.js?v=${VERSION}`,
+  '/editor.webmanifest', '/editor-192.png', '/editor-512.png',
+  `/browser/media.js?v=${VERSION}`, ...MODULES.map(name => '/browser/' + name),
+];
+const OFFLINE = '<!doctype html><title>Clip Studio offline</title><h1>Clip Studio is offline</h1><p>Start the local service and reload to edit video.</p>';
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('clip-studio-editor-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
 self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url);
-  if (event.request.mode === 'navigate' && url.origin === self.location.origin && url.pathname === '/') {
-    event.respondWith(fetch(event.request).catch(() => new Response(
-      '<!doctype html><title>Clip Studio offline</title><h1>Clip Studio is offline</h1><p>Start the local service and reload to edit video.</p>',
-      {headers: {'Content-Type': 'text/html; charset=utf-8'}}
-    )));
-  }
+  const request = event.request, url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const key = url.pathname + url.search;
+  const navigation = request.mode === 'navigate' && url.pathname === '/';
+  if (!navigation && !SHELL.includes(key)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const response = await fetch(request);
+      if (response.ok) await cache.put(navigation ? '/' : key, response.clone());
+      return response;
+    } catch {
+      return (await cache.match(navigation ? '/' : key)) ||
+        new Response(OFFLINE, {status: 503, headers: {'Content-Type': 'text/html; charset=utf-8'}});
+    }
+  })());
 });

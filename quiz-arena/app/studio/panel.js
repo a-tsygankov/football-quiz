@@ -60,6 +60,10 @@ function save(store) {
         delete store[k];
     localStorage.setItem(STORE, JSON.stringify(store));
 }
+bridge.masksFor = ranges => {
+    const title = bridge.state().sourceTitle, store = readStore();
+    return ranges.flatMap(r => store[`${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`]?.masks ?? []);
+};
 function update(change, rerender = false) {
     const s = bridge.state();
     const key = keyOf(s);
@@ -70,6 +74,7 @@ function update(change, rerender = false) {
     change(e);
     e.touched = Date.now();
     save(store);
+    document.dispatchEvent(new CustomEvent('clipstudio:masks'));
     if (rerender)
         render();
     else {
@@ -751,6 +756,9 @@ async function askAi() {
     ai = { state: 'running', controller };
     render();
     try {
+        const frames = bridge.frames ? await bridge.frames(s.active.start, s.active.end) : null;
+        if (ai.state !== 'running' || ai.controller !== controller)
+            return;
         const r = await fetch('/quiz/studio/ai/suggest', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
             body: JSON.stringify({
@@ -758,6 +766,7 @@ async function askAi() {
                 facts: e.draft.facts.filter(f => f.value.trim()).map(f => ({ kind: f.kind, value: f.value })),
                 questions: e.draft.questions.map(q => ({ kind: q.kind, prompt: q.prompt })),
                 pools: pools(e.draft),
+                ...(frames ? { frames } : {}),
             }),
         });
         const d = await r.json();

@@ -30,7 +30,7 @@ try {
     await byId('add').click();
   }
 
-  await page.goto('/');
+  await page.goto('/?engine=service');  // these checks cover the service renderer
   await byId('url').fill('https://example.com/video');
   assert.equal(await byId('load').isDisabled(), true);
   await byId('url').fill('https://www.youtube.com/watch?v=0mHZcc65iKc');
