@@ -131,7 +131,7 @@ if ($r.Status -ne 200) { Fail "Could not read the Worker '$Worker' (HTTP $($r.St
 Write-Host 'Setting Worker secrets...'
 foreach ($s in @(@{ name = 'STUDIO_TOKEN'; text = $Studio }, @{ name = 'MEDIA_SECRET'; text = $Media })) {
   $r = Invoke-Cf PUT "/accounts/$Account/workers/scripts/$Worker/secrets" @{ name = $s.name; text = $s.text; type = 'secret_text' }
-  if ($r.Status -ne 200) { Fail "Cloudflare refused the Worker secret $($s.name) (HTTP $($r.Status))." }
+  if ($r.Status -lt 200 -or $r.Status -ge 300) { Fail "Cloudflare refused the Worker secret $($s.name) (HTTP $($r.Status))." }
 }
 Write-Host '  STUDIO_TOKEN and MEDIA_SECRET are set.'
 

@@ -110,7 +110,7 @@ for pair in "STUDIO_TOKEN:$STUDIO" "MEDIA_SECRET:$MEDIA"; do
   name="${pair%%:*}"; value="${pair#*:}"
   cf PUT "/accounts/$ACCOUNT/workers/scripts/$WORKER/secrets" \
     "{\"name\":\"$name\",\"text\":\"$value\",\"type\":\"secret_text\"}"
-  [ "$CF_STATUS" = 200 ] || fail "Cloudflare refused the Worker secret $name (HTTP $CF_STATUS)."
+  case "$CF_STATUS" in 2??) ;; *) fail "Cloudflare refused the Worker secret $name (HTTP $CF_STATUS).";; esac
 done
 say "  STUDIO_TOKEN and MEDIA_SECRET are set."
 
