@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.8.0
+# Football Quiz cloud 0.9.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -29,6 +29,7 @@ A Cron Trigger (`17 3 * * *`, 03:17 UTC) runs [src/review.ts](src/review.ts) ove
 | `POST /api/rooms` | Host | Creates a room from a pack and rules (`{packId, rules}`); returns the code, the host token and the join link. Everyone in a room sees the same option order. |
 | `GET /api/rooms/<code>/ws` | Host, players | The room's WebSocket. The first message says hello as host (with the token) or as a player (name, or the token to rejoin). The host then sends `start`, `pause`, `resume`, `close`, `next`, `finish` or `kick`; players send `hint`, `lock`, `sips` or, after a reveal, `report`. A report is stored in `quiz_question_reports` at once, one per question for each player in the room. |
 | `GET /api/rooms/<code>/qr.svg` | Shared screen | QR code of the join link. |
+| `GET /quiz/qr.svg` | Quiz Arena home | QR code of this site's `/quiz/` address (only that address). |
 | `GET /api/rooms/recent` | Anyone | The last 20 finished rooms. |
 | `HEAD/PUT /api/studio/clips/<sha256>.<ext>` | Clip Studio | Checks or uploads one clip (at most 80 MB). The hash is verified. |
 | `GET /api/studio/packs/:id/stats` | Clip Studio | Answers and right answers per question of the published episode versions, for difficulty calibration, plus player reports per reason and the last nightly review (`review: {suggested, pulled, reviewedAt}`). |

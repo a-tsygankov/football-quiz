@@ -273,6 +273,10 @@ function hostScreen(token) {
         render(latest);
     else
         app.innerHTML = `<p class="warn" role="alert">${esc(message)}</p><p><a href="/quiz/party">Set up a new room</a></p>`; };
+    /** Players can join after the start, so the shared screen keeps a small QR code in view. */
+    const lateJoin = () => `<section class="join small" aria-label="Join this room">
+      <img src="/api/rooms/${code}/qr.svg" alt="QR code to join room ${code}">
+      <div><p><small>Join late: scan, or open ${esc(joinUrl.replace(/^https?:\/\//, '').replace(/\?.*$/, ''))} and enter</small></p><p class="code">${code}</p></div></section>`;
     render = ({ view: v, media }) => {
         const r = v.round;
         const head = `<div class="row"><h1 tabindex="-1">${esc(v.pack.title)}</h1><small>Room <strong>${code}</strong> · ${esc(describeRules(v.rules))}</small></div>
@@ -295,6 +299,7 @@ function hostScreen(token) {
           ${questionList(r.episode.questions)}
         </div><aside>
           <section><h2>${waiting ? `Waiting for ${waiting}` : 'Everyone is in'}</h2>${board(v, { status: true, kick: true })}</section>
+          ${lateJoin()}
           ${r.pausedAt !== undefined ? '<p class="lead" role="status">Paused. Phones cannot answer until you resume.</p><button id="resume">Resume</button>' : '<button id="pause" class="secondary">Pause</button>'}
           <button id="close" class="secondary">Close answers now</button> <button id="end" class="link">End the game</button>
         </aside></div>`;
@@ -316,6 +321,7 @@ function hostScreen(token) {
                 return `<tr><td>${esc(p.name)}${p.team !== null ? ` <small>${esc(teamOf(v, p.id))}</small>` : ''}${extra ? `<br><small>${esc(extra)}</small>` : ''}</td><td>${o.total >= 0 ? '+' : ''}${o.total}</td></tr>`;
             }).join('')}</table></section>
           <section><h2>Scores</h2>${board(v)}</section>
+          ${lateJoin()}
           <button id="next">${last ? 'See final scores' : 'Next episode'}</button>
         </aside></div>`;
             placeVideo(document.getElementById('videoSlot'), media?.original, 'Original clip');
