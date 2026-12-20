@@ -6,14 +6,16 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.4.1'
-EDITOR_VERSION = '0.4.1'
+SERVICE_VERSION = '0.5.0'
+EDITOR_VERSION = '0.5.0'
+RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
 app.config['MAX_CONTENT_LENGTH']=250*1024*1024
 workspace=tempfile.TemporaryDirectory()
 root=Path(workspace.name)
 lock=threading.Lock()
+filmstrip_lock=threading.Lock()
 render_cache={}
 CPU_OPTS=['-preset','veryfast','-crf','23','-threads',str(max(1,min(8,(os.cpu_count() or 2)//2)))]
 caption_cache={}
@@ -101,6 +103,9 @@ def editor_version():
     return response
 
 @app.get('/editor.webmanifest')
+@app.get('/editor.css')
+@app.get('/editor.js')
+@app.get('/timeline.js')
 @app.get('/editor-worker.js')
 @app.get('/editor-192.png')
 @app.get('/editor-512.png')
@@ -115,6 +120,51 @@ def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_V
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
+
+def build_filmstrip(path):
+    tiles, tile_w, tile_h = 16, 128, 72
+    sheet = np.zeros((tile_h, tiles * tile_w, 3), dtype=np.uint8)
+    cap = cv2.VideoCapture(str(path))
+    try:
+        count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if count < 1:
+            raise ValueError('Unable to read source frames')
+        for i in range(tiles):
+            frame_index = (2 * i + 1) * count // (2 * tiles)
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index):
+                raise ValueError('Cannot seek to thumbnail frame')
+            ok, frame = cap.read()
+            if not ok:
+                raise ValueError('Unable to read thumbnail frame')
+            h, w = frame.shape[:2]
+            scale = min(tile_w / w, tile_h / h)
+            tw, th = max(1, round(w * scale)), max(1, round(h * scale))
+            x, y = i * tile_w + (tile_w - tw) // 2, (tile_h - th) // 2
+            sheet[y:y+th, x:x+tw] = cv2.resize(frame, (tw, th), interpolation=cv2.INTER_AREA)
+    finally:
+        cap.release()
+    ok, encoded = cv2.imencode('.jpg', sheet, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    if not ok:
+        raise ValueError('Unable to encode thumbnails')
+    return encoded.tobytes()
+
+@app.get('/filmstrip/<uuid:key>')
+def filmstrip(key):
+    path = source(str(key))
+    cached = path.with_suffix('.jpg')
+    with filmstrip_lock:
+        if not cached.is_file():
+            temp = cached.with_suffix('.jpg.tmp')
+            try:
+                temp.write_bytes(build_filmstrip(path))
+                temp.replace(cached)
+            finally:
+                temp.unlink(missing_ok=True)
+    response = send_file(cached, mimetype='image/jpeg', max_age=31536000)
+    response.cache_control.public = False
+    response.cache_control.private = True
+    response.cache_control.immutable = True
+    return response
 
 @app.post('/import')
 def ingest():
@@ -149,10 +199,11 @@ def ingest():
         report(job,'Checking video preview')
         cap=cv2.VideoCapture(str(dest))
         fps=cap.get(cv2.CAP_PROP_FPS); count=cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        width=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); height=int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         cap.release()
-        if not math.isfinite(fps) or fps<=0 or count<=0: raise ValueError('Unable to read video')
+        if not math.isfinite(fps) or fps<=0 or count<=0 or min(width,height)<=0: raise ValueError('Unable to read video')
         report(job,'Video ready',100)
-        return jsonify(id=key,duration=count/fps,fps=fps,frames=int(count),title=title,prefix=slug(title))
+        return jsonify(id=key,duration=count/fps,fps=fps,frames=int(count),width=width,height=height,title=title,prefix=slug(title))
 
 def slug(value):
     value=unicodedata.normalize('NFKC',str(value or '')).lower()
@@ -235,8 +286,20 @@ def blend(a,b,kind,t):
 
 class EncoderError(ValueError): pass
 
-def encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,opts,job,fps,w,h):
+def output_dimensions(width, height, resolution):
+    if resolution == 'original':
+        return width, height
+    if type(resolution) is not int or resolution not in RESOLUTIONS:
+        raise ValueError('Invalid export resolution')
+    short_edge = min(width, height)
+    if resolution > short_edge:
+        raise ValueError('Export resolution exceeds the cropped source dimensions')
+    # Round each proportional dimension to the nearest even pixel, with ties rounding up.
+    return tuple(2 * ((size * resolution + short_edge) // (2 * short_edge)) for size in (width, height))
+
+def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,job,fps,w,h):
     x,y,cw,ch=geometry
+    output_w,output_h=dimensions
     hider=None
     if hide:
         stamp=(p.name,p.stat().st_mtime_ns,p.stat().st_size)
@@ -267,10 +330,12 @@ def encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,opts,job,fps,w,h):
         written=0
         report(job,'Rendering frames',0)
         with tempfile.TemporaryFile() as stderr:
-            proc=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','bgr24','-video_size',f'{cw}x{ch}','-framerate',str(fps),'-i','pipe:0','-an','-c:v',codec,*opts,'-pix_fmt','yuv420p','-movflags','+faststart',str(out)],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=stderr)
+            proc=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','bgr24','-video_size',f'{output_w}x{output_h}','-framerate',str(fps),'-i','pipe:0','-an','-c:v',codec,*opts,'-pix_fmt','yuv420p','-movflags','+faststart',str(out)],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=stderr)
             # The OS pipe overlaps filtering and encoding with bounded buffering.
             def write(frame):
                 nonlocal written
+                if dimensions != (cw,ch):
+                    frame=cv2.resize(frame,dimensions,interpolation=cv2.INTER_AREA)
                 proc.stdin.write(np.ascontiguousarray(frame).tobytes())
                 written+=1
                 if written%5==0 or written==total: report(job,'Rendering frames',round(100*written/total))
@@ -324,21 +389,22 @@ def export():
         cw=(int(w*(100-left-right)/100)//2)*2; ch=(int(h*(100-top-bottom)/100)//2)*2
         if cw<16 or ch<16: raise ValueError('Crop too small')
         geometry=(x,y,cw,ch)
+        dimensions=output_dimensions(cw,ch,d.get('resolution','original'))
         codec,opts=encoder()
-        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,filt,hide,codec,SERVICE_VERSION)
+        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,dimensions,filt,hide,codec,SERVICE_VERSION)
         cached=render_cache.get(cache_key)
         if cached and (root/(cached+'.mp4')).is_file():
             report(job,'Reused completed render',100)
-            return jsonify(id=cached,url='/media/'+cached,cached=True)
+            return jsonify(id=cached,url='/media/'+cached,cached=True,width=dimensions[0],height=dimensions[1])
         try:
             try:
-                encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,opts,job,fps,w,h)
+                encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,job,fps,w,h)
             except EncoderError:
                 if codec=='libx264': raise
                 out.unlink(missing_ok=True)
                 report(job,'GPU encoder failed; retrying on CPU')
                 codec='libx264'
-                encode_frames(p,out,ranges,joins,geometry,filt,hide,codec,CPU_OPTS,job,fps,w,h)
+                encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,CPU_OPTS,job,fps,w,h)
             if not out.is_file() or not out.stat().st_size: raise ValueError('Empty output')
         except Exception:
             out.unlink(missing_ok=True)
@@ -346,6 +412,6 @@ def export():
         outputs.add(key)
         render_cache[cache_key]=key
     report(job,'Export ready',100)
-    return jsonify(id=key,url='/media/'+key,cached=False,encoder=codec)
+    return jsonify(id=key,url='/media/'+key,cached=False,encoder=codec,width=dimensions[0],height=dimensions[1])
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)

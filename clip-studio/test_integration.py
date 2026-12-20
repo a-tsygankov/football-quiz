@@ -1,6 +1,8 @@
 import io, shutil, subprocess, tempfile, unittest, json, uuid, zipfile
 from pathlib import Path
 import unittest.mock
+import cv2
+import numpy as np
 from app import app, source, encoder
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
@@ -29,6 +31,30 @@ class IntegrationTest(unittest.TestCase):
                 self.assertEqual(result.get_json()['prefix'],'best-goals-2026')
                 self.assertAlmostEqual(result.get_json()['fps'],25)
                 self.assertEqual(result.get_json()['frames'],100)
+                self.assertEqual((result.json['width'],result.json['height']),(320,240))
+                with client.get('/filmstrip/'+key) as strip:
+                    self.assertEqual(strip.status_code,200)
+                    self.assertEqual(strip.mimetype,'image/jpeg')
+                    self.assertTrue(strip.cache_control.immutable)
+                    self.assertTrue(strip.cache_control.private)
+                    sheet=cv2.imdecode(np.frombuffer(strip.data,np.uint8),cv2.IMREAD_COLOR)
+                    self.assertEqual(sheet.shape,(72,2048,3))
+                    cap=cv2.VideoCapture(str(source(key)))
+                    try:
+                        for i in range(16):
+                            cap.set(cv2.CAP_PROP_POS_FRAMES,(2*i+1)*100//32)
+                            ok,frame=cap.read()
+                            self.assertTrue(ok)
+                            tile=sheet[:,i*128:(i+1)*128]
+                            self.assertLess(tile[:,:12].mean(),3)
+                            self.assertLess(tile[:,-12:].mean(),3)
+                            expected=cv2.resize(frame,(96,72),interpolation=cv2.INTER_AREA)
+                            self.assertLess(cv2.absdiff(expected,tile[:,16:112]).mean(),12)
+                    finally:
+                        cap.release()
+                    with unittest.mock.patch('app.build_filmstrip',side_effect=AssertionError('must reuse filmstrip')):
+                        with client.get('/filmstrip/'+key) as again:
+                            self.assertEqual(again.data,strip.data)
                 self.assertEqual(client.get('/progress/'+job).get_json()['percent'],100)
                 for kind in ('cut','dissolve','dip-black','wipe-left'):
                     job=str(uuid.uuid4())
@@ -56,8 +82,17 @@ class IntegrationTest(unittest.TestCase):
                 self.assertTrue(source(key).exists())
                 self.assertTrue(all(source(i).exists() for i in ids))
                 payload={'id':key,'segments':[{'start':0,'end':1.2}],'crop':[0,0,0,0],'filter':'none'}
+                reduced=client.post('/export',json={**payload,'resolution':144})
+                self.assertEqual(reduced.status_code,200,reduced.json)
+                self.assertFalse(reduced.json['cached'])
+                self.assertEqual((reduced.json['width'],reduced.json['height']),(192,144))
+                stream=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(source(reduced.json['id']))]))['streams'][0]
+                self.assertEqual((stream['width'],stream['height']),(192,144))
+                upscaled=client.post('/export',json={**payload,'crop':[0,5,0,5],'resolution':240})
+                self.assertEqual(upscaled.status_code,400)
                 with unittest.mock.patch('app.encode_frames',side_effect=AssertionError('cache hit must not encode')):
-                    cached=client.post('/export',json=payload)
+                    self.assertEqual(client.post('/export',json={**payload,'resolution':144}).json['id'],reduced.json['id'])
+                    cached=client.post('/export',json={**payload,'resolution':'original'})
                     self.assertEqual(cached.status_code,200,cached.get_json())
                     self.assertTrue(cached.get_json()['cached'])
                     self.assertIn(cached.get_json()['id'],ids)

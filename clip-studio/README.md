@@ -9,3 +9,13 @@ Export up to 60 seconds of retained footage with crop, transitions and night-pit
 The installable editor requires the local service for media. On startup, reconnect and return to the tab it checks the service for an editor update. An update notice leaves the timeline and downloads open. The service worker provides an offline startup message and stores no media.
 
 FFmpeg tests NVENC by encoding real frames. A compatible GPU, driver **and FFmpeg build** are required. On the validation laptop FFmpeg 8.0 worked with NVIDIA driver 597.16. FFmpeg 9.1 required a newer driver and fell back to libx264. See [the journal](JOURNAL.md) for timings, runtime versions and limitations.
+
+## Cutting episodes
+
+Import footage, mark the start and end, then choose **Keep as episode**. The bottom timeline shows source thumbnails and frame-aligned ranges. Select a range to inspect it, drag its handles to trim, or focus a handle and use the arrow keys. **Zoom to episode** enlarges the selected range. The **Episodes** drawer lists kept ranges and can play each through its final frame. **Undo** restores the previous timeline edit.
+
+Expand **Finish & export** for filters, crop, transitions, filename prefix, next MP4 index, selected episodes, and ZIP downloads. The resolution selector shows exact dimensions after crop. Original is the default. Lower presets preserve the aspect ratio to the nearest even pixel and apply to grouped and separate exports.
+
+## Windows 11 app
+
+With the service running, open <http://127.0.0.1:8765/> in Chrome or Edge. Choose **Install app** in the editor when available, or use the browser’s install command. The installed app can open in its own window from Start. The Python service must be running for editing and rendering. On an offline launch the app shows recovery instructions. Finish edits and download exports before a reload or a normal service shutdown.

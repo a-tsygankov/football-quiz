@@ -1,124 +1,244 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="manifest" href="/editor.webmanifest"><meta name="theme-color" content="#101a20"><title>Clip Studio</title><style>
-*{box-sizing:border-box}body{margin:0;background:#101a20;color:#eef6f4;font:15px system-ui}main{max-width:1100px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:30px;margin:8px 0}small,p{color:#a9bdbd}section{background:#19272e;border:1px solid #30434a;border-radius:14px;padding:18px;margin:14px 0}label{display:block;margin:10px 0}input,select,button,a.download{font:inherit;padding:10px;border:1px solid #506269;border-radius:8px;background:#101a20;color:#eef6f4}input[type=url]{width:100%}button,a.download{background:#a6e9c5;color:#10261c;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}video{width:100%;max-height:440px;background:#080d10;display:block}.preview{position:relative}.crop{position:absolute;pointer-events:none;border:2px dashed #a6e9c5;box-shadow:0 0 0 100vmax #0006}.frame{position:relative;overflow:hidden}.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}input[type=number]{width:100%}input[type=range]{width:100%;padding:0}a.download{display:inline-block;text-decoration:none}button:focus-visible,input:focus-visible{outline:3px solid #e0f8ea}@media(max-width:700px){.grid{grid-template-columns:1fr}main{padding:12px}}
-.segment{border:1px solid #506269;border-radius:8px;padding:10px;margin:8px 0}.segment input,.segment select{max-width:100%}.track{height:24px;background:#0b1318;position:relative;border-radius:5px;overflow:hidden;margin:12px 0}.kept{position:absolute;height:100%;background:#a6e9c5;border-right:2px solid #19272e}.edit-actions{display:flex;flex-wrap:wrap;gap:8px}.edit-actions button{font-size:13px}.join{display:grid;grid-template-columns:1fr 90px;gap:8px}[hidden]{display:none!important}.grid{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}section,fieldset{min-width:0}button{min-height:44px}button:active:not(:disabled){transform:translateY(1px)}button:disabled{cursor:not-allowed}input[type=file],select,input:not([type=checkbox]):not([type=range]){max-width:100%}.notice{padding:10px 12px;background:#101a20;border-radius:8px;margin:8px 0;overflow-wrap:anywhere}.notice[data-error=true]{color:#ffb2ac;border:1px solid #af625c}.notice[data-error=false]{color:#a6e9c5}progress{width:100%;height:12px;accent-color:#a6e9c5}.operation{position:sticky;top:0;z-index:5;background:#19272e;border:1px solid #506269;border-radius:10px;padding:12px;box-shadow:0 4px 14px #0005}.kept.unselected{background:#61777e}.segment:has(input[type=checkbox]:checked){border-color:#a6e9c5}.import-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.import-actions label{margin:0}.grid section{overflow-wrap:anywhere}.clip-result{display:flex;flex-wrap:wrap;align-items:center;gap:8px} @media(max-width:700px){.grid{grid-template-columns:minmax(0,1fr)}section{padding:12px}header{gap:8px;flex-wrap:wrap}.controls{gap:6px}.join{grid-template-columns:minmax(0,1fr) 85px}.import-actions{align-items:stretch;flex-direction:column}.import-actions button{width:100%}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}main{max-width:1500px}.workspace{min-width:0}.fine{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.fine button{padding:6px 10px;min-height:36px}.fine label{flex:1 1 100%;margin:4px 0}.fine output{font-variant-numeric:tabular-nums}.controls label{margin:4px 0}.source-import summary{cursor:pointer;font-weight:700}.source-import[open] summary{margin-bottom:8px}.primary h2{margin:0 0 8px}.primary .edit-actions{margin-top:8px}.primary .notice{padding:5px 8px;margin:4px 0}.primary .track{margin:6px 0}.primary #length{margin:4px 0}.primary video{max-height:clamp(140px,36vh,380px)}.primary{align-self:start}.grid{align-items:start}.primary .edit-actions button{min-height:36px;padding:6px}.primary .controls button{min-height:36px;padding:6px}@media(min-width:901px) and (min-height:620px){.primary{position:sticky;top:10px}.grid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}.primary video{max-height:clamp(125px,calc(100vh - 465px),400px)}body{font-size:14px}main{padding:12px}.primary{padding:12px}.primary h2{font-size:17px}}@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}.archive-actions{display:flex;gap:8px;flex-wrap:wrap}.fine button:disabled{opacity:.5}
-@media (min-width:901px) and (min-height:620px){
-  header>div{display:flex;align-items:baseline;gap:16px}
-  main>section:has(.source-import){padding:8px 12px;margin:6px 0}
-  .primary .controls{grid-template-columns:repeat(4,minmax(0,1fr));align-items:end}
-  .primary video{max-height:clamp(125px,calc(100vh - 515px),420px)}
-}
-</style><main><header><div><small>FOOTBALL QUIZ / CREATOR TOOLS</small><h1>Clip Studio</h1><a href="/quiz/" style="color:#a6e9c5">Open Quiz Arena</a></div><small>LOCAL · v<span id="editorVersion">0.4.1</span></small></header><p id="updateNotice" role="status" hidden>Editor update available. Finish editing and download your exports before reloading.</p><div id="operation" class="operation" role="status" aria-live="polite" hidden><strong id="phase">Ready</strong> <small id="elapsed"></small><progress id="progress" aria-label="Current operation progress"></progress></div><section><details id="importPanel" class="source-import" open><summary>Import source video</summary><label for="url">YouTube source (authorized footage, up to 5 minutes)</label><input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..."><label><input id="authorized" type="checkbox"> I have permission to download and edit this video.</label><p id="urlHint" class="notice" aria-live="polite">Paste a YouTube video link and confirm permission.</p><div class="import-actions"><button id="load">Import URL</button><label>Or open local video <input type="file" id="file" accept="video/*"></label></div><p id="importStatus" class="notice" role="status" hidden></p></details><small id="sourceTitle"></small></section><div class="grid"><section class="primary"><h2>Source preview</h2><div class="frame"><video id="video" controls playsinline></video><div id="crop" class="crop" hidden></div></div><p id="previewStatus" class="notice" role="status" hidden></p><div class="fine" aria-label="Precise paused scrubbing"><button id="backSec" title="Back one second">−1s</button><button id="backFrame" title="Previous frame (Left)">◀ Frame</button><button id="nextFrame" title="Next frame (Right)">Frame ▶</button><button id="nextSec" title="Forward one second">+1s</button><output id="position">0.000s</output><button id="centerFine">Center fine scrub</button><label>Fine scrub · ±1 second<input id="fineScrub" type="range" min="0" max="0" step="1" value="0"></label></div><div class="controls"><label>Start (seconds)<input id="start" type="number" min="0" step=".001" value="0"></label><label>End (seconds)<input id="end" type="number" min="0" step=".001" value="15"></label><button id="markStart">Set start at playhead</button><button id="markEnd">Set end at playhead</button></div><div class="edit-actions"><button id="whole" disabled>Keep entire source</button><button id="replace" disabled>Keep only range</button><button id="add" disabled>Add kept range</button><button id="cut" disabled>Remove range</button></div><div id="track" class="track" aria-label="Retained source ranges"></div><p id="length" role="status"></p></section><div class="workspace"><section><h2>Timeline parts</h2><div id="segments"></div></section><section><h2>Anonymize</h2><label>Filter<select id="filter"><option value="night" selected>Night pitch · dark grass, light players (default)</option><option value="neutral">Shaded neutral uniforms · experimental</option><option value="gray">Grayscale · fast</option><option value="none">Crop only</option></select></label><label><input id="hideCaptions" type="checkbox" checked> Hide burned-in name captions (night pitch)</label><p>Crop identifying text near edges. Moving shirt numbers and faces may remain.</p><div id="edges"></div><p>Audio removed from export.</p><button id="export" disabled>Render all as one MP4</button><fieldset style="margin-top:14px;border:1px solid #506269;border-radius:8px"><legend>Separate clips</legend><label>Filename / prefix <input id="clipName" maxlength="64" value="football-quiz"></label><p>Tick parts on the timeline. Export them individually or together as a named clip. Existing downloads remain available.</p><div class="edit-actions"><button id="selectAll" disabled>Select all</button><button id="selectNone" disabled>Clear selection</button><button id="exportGroup" disabled>Export selected as one</button><button id="exportSeparate" disabled>Export selected individually</button></div></fieldset><p id="status" role="status">Import footage to begin.</p></section></div></div><section id="result" hidden><h2>Result</h2><video id="output" controls playsinline></video><p><a class="download" id="download" download="football-quiz.mp4">Download MP4</a></p></section><section id="clipResults" hidden><h2>Saved exports</h2><p>Download each file before stopping the server.</p><div class="archive-actions"><button id="zip" disabled>Download all pieces as ZIP</button></div><p id="zipStatus" role="status"></p><div id="clipFiles"></div></section></main><script>
-window.addEventListener('error',e=>{const box=document.getElementById('importStatus');box.hidden=false;box.dataset.error='true';box.textContent='Editor error: '+(e.message||'Reload the page and try again.')});
-window.addEventListener('unhandledrejection',e=>{const box=document.getElementById('importStatus');box.hidden=false;box.dataset.error='true';box.textContent='Editor error: '+String(e.reason)});
-</script><script>
-const $=id=>document.getElementById(id);let source=null,busy=false,duration=0,segments=[],selected=new Set(),exportNumber=0,fps=25,frameCount=0,seekFrame=null,archiveNumber=0,batch=0,activePrefix='football-quiz',saved=[];const edgeNames=['Left','Top','Right','Bottom'];edgeNames.forEach((n,i)=>{let l=document.createElement('label');l.textContent=n+' (%) ';let r=document.createElement('input');r.type='range';r.min=0;r.max=45;r.value=0;r.id='edge'+i;let v=document.createElement('span');v.textContent='0';r.oninput=()=>{v.textContent=r.value;guide()};l.append(v,r);$('edges').append(l)});function crop(){return edgeNames.map((_,i)=>Number($('edge'+i).value))}function guide(){let [l,t,r,b]=crop();Object.assign($('crop').style,{left:l+'%',top:t+'%',right:r+'%',bottom:b+'%'});$('crop').hidden=!source||!crop().some(Boolean)}$('filter').onchange=()=>{$('hideCaptions').disabled=$('filter').value!=='night'};let started=0, clock=null;
-function notice(id,text,error=false){const el=$(id);el.hidden=false;el.dataset.error=String(error);el.textContent=text}
-function validateUrl(){let valid=false;try{const u=new URL($('url').value.trim());valid=u.protocol==='https:'&&['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname)&&!u.username&&!u.password&&u.pathname!=='/'}catch{}const allowed=$('authorized').checked;$('url').setAttribute('aria-invalid',String(!!$('url').value&&!valid));notice('urlHint',!valid?'Enter a valid HTTPS YouTube video URL.':!allowed?'Valid link. Confirm permission to import.':'Valid YouTube link · ready to import.',!!$('url').value&&!valid);$('load').disabled=busy||!valid||!allowed;return valid&&allowed}
-function setBusy(value){busy=value;['whole','replace','add','cut','markStart','markEnd'].forEach(id=>$(id).disabled=value||!source);$('file').disabled=value;$('url').disabled=value;$('authorized').disabled=value;$('filter').disabled=value;$('hideCaptions').disabled=value||$('filter').value!=='night';$('clipName').disabled=value;for(const id of ['start','end',...edgeNames.map((_,i)=>'edge'+i)])$(id).disabled=value;$('segments').querySelectorAll('button,select,input').forEach(el=>el.disabled=value||(el.type==='number'&&el.previousElementSibling?.value==='cut'));$('export').disabled=value||!source||!segments.length;validateUrl();updateSelection();updateZip();for(const id of ['backSec','backFrame','nextFrame','nextSec','centerFine','fineScrub'])$(id).disabled=value||!source;if(value){started=Date.now();$('operation').hidden=false;clearInterval(clock);clock=setInterval(()=>{$('elapsed').textContent=Math.floor((Date.now()-started)/1000)+'s elapsed'},500)}else{clearInterval(clock);$('operation').hidden=true}}
-function progress(phase,percent=null){$('phase').textContent=phase;const bar=$('progress');if(Number.isFinite(percent))bar.value=Math.max(0,Math.min(100,percent));else bar.removeAttribute('value');bar.max=100}
-async function call(path,body,json){
- const job=crypto.randomUUID(),url=path+'?job='+job;let stopped=false,polling=false;
- progress(path==='/import'?'Sending import request':'Sending render request');
- const poll=setInterval(async()=>{if(stopped||polling)return;polling=true;try{const r=await fetch('/progress/'+job,{cache:'no-store'});if(r.ok){const d=await r.json();if(!stopped&&d.phase!=='Waiting for server')progress(d.phase,d.percent)}}catch{}finally{polling=false}},400);
- try{let r;
- if(!json){r=await new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST',url);xhr.upload.onprogress=e=>{if(e.lengthComputable)progress('Uploading local file',100*e.loaded/e.total)};xhr.upload.onload=()=>progress('Preparing local video');xhr.onerror=()=>reject(Error('Cannot reach local server.'));xhr.onload=()=>resolve({ok:xhr.status>=200&&xhr.status<300,status:xhr.status,json:async()=>JSON.parse(xhr.responseText)});xhr.send(body)})}
- else r=await fetch(url,{method:'POST',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
- let d;try{d=await r.json()}catch{throw Error('Server returned an unexpected response (HTTP '+r.status+').')};if(!r.ok)throw Error(d.error||'Request failed');return d}
- catch(e){if(e instanceof TypeError)throw Error('Cannot reach local server. Check that Clip Studio is running.');throw e}
- finally{stopped=true;clearInterval(poll)}
-}
-async function load(body,json){if(busy)return;setBusy(true);notice('importStatus','Importing video…');$('status').textContent='Importing video…';try{const d=await call('/import',body,json);source=d.id;duration=d.duration;fps=d.fps||25;frameCount=d.frames||Math.round(duration*fps);seekFrame=null;$('clipName').value=d.prefix||'clip';syncPrefix(true);$('sourceTitle').textContent=d.title||'Imported video';$('importPanel').open=false;segments=[{start:0,end:Math.min(15,duration),transition:{kind:'cut',duration:0}}];selected=new Set(segments);renderSegments();$('video').src='/media/'+d.id;$('start').value=0;$('end').value=Math.min(15,d.duration).toFixed(6);$('end').max=d.duration;$('result').hidden=true;guide();$('status').textContent='Ready · '+d.duration.toFixed(1)+' seconds';notice('importStatus','Video imported · '+d.duration.toFixed(1)+' seconds')}catch(e){notice('importStatus',e.message,true);$('status').textContent=e.message}finally{setBusy(false)}}
-$('url').oninput=validateUrl;$('authorized').onchange=validateUrl;$('url').onkeydown=e=>{if(e.key==='Enter'&&!$('load').disabled)$('load').click()};$('load').onclick=()=>{if(validateUrl())load({url:$('url').value.trim(),authorized:true},true)};$('file').onchange=()=>{if(!$('file').files[0])return;const file=$('file').files[0];if(!file.size||file.size>250*1024*1024){notice('importStatus','Choose a nonempty video smaller than 250 MB.',true);$('file').value='';return}let f=new FormData();f.append('file',$('file').files[0]);$('file').value='';load(f,false)};$('markStart').onclick=()=>$('start').value=frameTime().toFixed(6);$('markEnd').onclick=()=>$('end').value=frameTime().toFixed(6);
-$('export').onclick=async()=>{if(busy||!source)return;setBusy(true);notice('status','Rendering locally…');try{let d=await call('/export',{id:source,segments:segments,crop:crop(),filter:$('filter').value,hideCaptions:$('hideCaptions').checked},true);$('output').src=d.url;const entry=addDownload(d);$('download').href=entry.href;$('download').download=entry.name;$('result').hidden=false;notice('status',d.cached?'Reused completed render.':'Export complete.')}catch(e){notice('status',e.message,true)}finally{setBusy(false)}};
-
-function item(start,end,transition={kind:'cut',duration:0}){return {start,end,transition:{...transition}}}
-function range(){let a=Number($('start').value),b=Number($('end').value);if(!source||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>duration+.001){notice('status','Choose a valid start and end within the source.',true);return null}return [Math.round(a*fps)/fps,Math.min(Math.round(b*fps)/fps,duration)]}
-function renderSegments(){
-  $('segments').replaceChildren();$('track').replaceChildren();
-  segments.forEach((seg,i)=>{
-    let bar=document.createElement('div');bar.className='kept'+(selected.has(seg)?'':' unselected');bar.style.left=100*seg.start/duration+'%';bar.style.width=100*(seg.end-seg.start)/duration+'%';$('track').append(bar);
-    let row=document.createElement('div');row.className='segment';
-    if(i){let join=document.createElement('div');join.className='join';let sel=document.createElement('select');sel.setAttribute('aria-label','Transition into segment '+(i+1));for(let [value,label] of [['cut','Hard cut'],['dissolve','Cross dissolve'],['dip-black','Dip to black'],['wipe-left','Wipe left to right']]){let o=document.createElement('option');o.value=value;o.textContent=label;sel.append(o)}sel.value=seg.transition.kind;let dur=document.createElement('input');dur.type='number';dur.min='.1';dur.max='2';dur.step='.1';dur.value=seg.transition.duration||.5;dur.setAttribute('aria-label','Transition seconds');dur.hidden=sel.value==='cut';dur.disabled=sel.value==='cut';sel.onchange=()=>{seg.transition.kind=sel.value;seg.transition.duration=sel.value==='cut'?0:Number(dur.value);dur.hidden=sel.value==='cut';dur.disabled=sel.value==='cut';updateLength()};dur.onchange=()=>{seg.transition.duration=Number(dur.value);updateLength()};join.append(sel,dur);row.append(join)}
-    let choice=document.createElement('label');let check=document.createElement('input');check.type='checkbox';check.checked=selected.has(seg);check.disabled=busy;check.onchange=()=>{if(check.checked)selected.add(seg);else selected.delete(seg);bar.classList.toggle('unselected',!check.checked);updateSelection()};choice.append(check,document.createTextNode(' Include part '+(i+1)+' in separate export'));row.append(choice);
-    let title=document.createElement('p');title.textContent='Part '+(i+1)+' · '+seg.start.toFixed(2)+' – '+seg.end.toFixed(2)+'s';let play=document.createElement('button');play.textContent='Seek to part';play.onclick=()=>{$('video').currentTime=seg.start};let del=document.createElement('button');del.textContent='Remove part';del.onclick=()=>{if(busy)return;segments.splice(i,1);renderSegments()};row.append(title,play,document.createTextNode(' '),del);$('segments').append(row);
-  });selected=new Set(segments.filter(s=>selected.has(s)));updateLength();updateSelection()
-}
-function updateLength(){let gross=segments.reduce((a,s)=>a+s.end-s.start,0),overlap=segments.slice(1).reduce((a,s)=>a+(s.transition.kind==='cut'?0:s.transition.duration),0);$('length').textContent=segments.length+' parts · '+gross.toFixed(2)+'s kept · '+(gross-overlap).toFixed(2)+'s estimated output (maximum 60s kept)';$('export').disabled=busy||!source||!segments.length;updateSelection()}
-$('whole').onclick=()=>{segments=[item(0,duration)];selected=new Set(segments);renderSegments()};
-$('replace').onclick=()=>{let r=range();if(r){segments=[item(...r)];selected=new Set(segments);renderSegments()}};
-$('add').onclick=()=>{let r=range();if(!r)return;if(segments.some(s=>r[0]<s.end&&r[1]>s.start)){notice('status','Kept ranges cannot overlap.',true);return}const added=item(...r);if(segments.length>=20){notice('status','Maximum 20 retained parts.',true);return}segments.push(added);selected.add(added);segments.sort((a,b)=>a.start-b.start);renderSegments()};
-$('cut').onclick=()=>{let r=range();if(!r)return;segments=segments.flatMap(s=>{if(r[1]<=s.start||r[0]>=s.end)return [s];let out=[];if(s.start<r[0])out.push(item(s.start,r[0],s.transition));if(s.end>r[1])out.push(item(r[1],s.end,out.length?undefined:s.transition));if(selected.has(s))out.forEach(part=>selected.add(part));return out});renderSegments()};
-
-function updateSelection(){
-  const n=segments.filter(s=>selected.has(s)).length;
-  for(const id of ['exportGroup','exportSeparate'])$(id).disabled=busy||!source||!n;
-  $('selectAll').disabled=busy||!source||!segments.length;
-  $('selectNone').disabled=busy||!n;
-  $('segments').querySelectorAll('input[type=checkbox]').forEach(c=>c.disabled=busy);
-}
-$('selectAll').onclick=()=>{selected=new Set(segments);renderSegments()};
-$('selectNone').onclick=()=>{selected.clear();renderSegments()};
-function selectedPlan(){
-  return segments.flatMap((s,i)=>selected.has(s)?[{...s,transition:i>0&&selected.has(segments[i-1])?{...s.transition}:{kind:'cut',duration:0}}]:[]);
-}
-function slug(value){return Array.from(value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')).slice(0,64).join('').replace(/-+$/,'')||'clip'}
-function syncPrefix(force=false){let next=slug($('clipName').value);if(force||next!==activePrefix){activePrefix=next;exportNumber=0;archiveNumber=0;batch++}return next}
-$('clipName').onchange=()=>{$('clipName').value=syncPrefix();updateZip()};
-function addDownload(d){
-  const prefix=syncPrefix();
-  const existing=saved.find(e=>e.id===d.id&&e.batch===batch);
-  if(existing)return existing;
-  let index=++exportNumber;
-  // Keep old downloads even when returning to a prefix used earlier.
-  const name=prefix+' -- '+String(index).padStart(2,'0')+'.mp4';
-  const href='/download/'+d.id+'?'+new URLSearchParams({prefix,index});
-  const entry={id:d.id,source,prefix,index,name,href,batch};saved.push(entry);
-  const row=document.createElement('p'),a=document.createElement('a');a.className='download';a.href=href;a.download=name;a.textContent='Download '+name;
-  const preview=document.createElement('button');preview.type='button';preview.textContent='Preview';preview.onclick=()=>{$('output').src=d.url;$('download').href=href;$('download').download=name;$('result').hidden=false;$('result').scrollIntoView({block:'nearest'})};
-  row.className='clip-result';row.append(a,document.createTextNode(' '),preview);$('clipFiles').append(row);$('clipResults').hidden=false;updateZip();return entry;
-}
-function currentEntries(){return saved.filter(e=>e.batch===batch)}
-function updateZip(){const n=currentEntries().length;$('zip').disabled=busy||!n;$('zip').textContent='Download current batch as ZIP ('+n+')'}
-
-$('zip').onclick=async()=>{if(busy)return;const items=currentEntries();if(!items.length)return;setBusy(true);progress('Packaging completed clips');try{const index=++archiveNumber;const res=await fetch('/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:activePrefix,index,items})});if(!res.ok){const d=await res.json();throw Error(d.error)}const blob=await res.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=activePrefix+' -- '+String(index).padStart(2,'0')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('zipStatus','ZIP ready · '+items.length+' clips')}catch(e){notice('zipStatus',e.message,true)}finally{setBusy(false)}};
-function frameTime(){return Math.min(duration,(seekFrame??Math.floor($('video').currentTime*fps+1e-6))/fps)}
-function updatePosition(){const n=Math.max(0,Math.min(frameCount-1,seekFrame??Math.floor($('video').currentTime*fps+1e-6)));$('position').textContent=(n/fps).toFixed(3)+'s · frame '+(n+1)+' / '+frameCount;const scrub=$('fineScrub');if(n>=Number(scrub.min)&&n<=Number(scrub.max))scrub.value=n}
-function centerFine(){const n=Math.max(0,Math.min(frameCount-1,seekFrame??Math.floor($('video').currentTime*fps+1e-6))),scrub=$('fineScrub');scrub.min=Math.max(0,n-Math.round(fps));scrub.max=Math.min(Math.max(0,frameCount-1),n+Math.round(fps));scrub.value=n;updatePosition()}
-function seekTo(n){if(!source||busy||!frameCount)return;const v=$('video');v.pause();seekFrame=Math.max(0,Math.min(frameCount-1,n));v.currentTime=Math.min(duration-.000001,(seekFrame+.1)/fps);updatePosition()}
-function stepFrames(n){seekTo((seekFrame??Math.floor($('video').currentTime*fps+1e-6))+n);centerFine()}
-$('backFrame').onclick=()=>stepFrames(-1);$('nextFrame').onclick=()=>stepFrames(1);$('backSec').onclick=()=>stepFrames(-Math.round(fps));$('nextSec').onclick=()=>stepFrames(Math.round(fps));$('centerFine').onclick=centerFine;$('fineScrub').oninput=()=>seekTo(Number($('fineScrub').value));
-$('video').addEventListener('seeked',()=>{seekFrame=null;updatePosition()});$('video').addEventListener('loadedmetadata',centerFine);$('video').addEventListener('timeupdate',updatePosition);
-document.addEventListener('keydown',e=>{if(!source||busy||e.ctrlKey||e.altKey||e.metaKey||e.target.closest('input,select,textarea,button,video,a,[contenteditable]'))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();stepFrames((e.key==='ArrowLeft'?-1:1)*(e.shiftKey?Math.round(fps):1))}});
-async function exportSelected(separate){
-  if(busy||!source)return;
-  const plan=selectedPlan();if(!plan.length)return;
-  syncPrefix();
-  const outputs=separate?plan.map(s=>[{...s,transition:{kind:'cut',duration:0}}]):[plan];
-  const settings={id:source,crop:crop(),filter:$('filter').value,hideCaptions:$('hideCaptions').checked};
-  setBusy(true);let completed=0;
-  try{for(const output of outputs){
-    $('status').textContent='Rendering file '+(completed+1)+' of '+outputs.length+'…';
-    const d=await call('/export',{...settings,segments:output},true);
-    addDownload(d);completed++;
-  }notice('status',completed+' separate file(s) ready to download.');
-  }catch(e){notice('status',completed+' file(s) completed. '+e.message,true)}finally{setBusy(false)}
-}
-$('exportGroup').onclick=()=>exportSelected(false);
-$('exportSeparate').onclick=()=>exportSelected(true);
-$('video').addEventListener('waiting',()=>notice('previewStatus','Loading video preview…'));
-$('video').addEventListener('loadeddata',()=>notice('previewStatus','Preview ready'));
-$('video').addEventListener('playing',()=>$('previewStatus').hidden=true);
-$('video').addEventListener('error',()=>notice('previewStatus','Preview could not play. Try importing again.',true));
-$('output').addEventListener('error',()=>notice('status','Rendered preview could not play; try downloading the file.',true));
-async function checkEditorVersion(){
-  try{
-    const response=await fetch('/editor-version.json',{cache:'no-store'});
-    if(response.ok) $('updateNotice').hidden=(await response.json()).ui===$('editorVersion').textContent;
-  }catch{/* The local service may be stopped. Keep the current edit open. */}
-}
-checkEditorVersion();
-window.addEventListener('online',checkEditorVersion);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkEditorVersion()});
-if('serviceWorker' in navigator) navigator.serviceWorker.register('/editor-worker.js').catch(()=>{});
-setBusy(false);
-</script></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#111921" />
+    <link rel="manifest" href="/editor.webmanifest" />
+    <link rel="icon" href="/editor-192.png" />
+    <link rel="stylesheet" href="/editor.css?v=0.5.0" />
+    <title>Clip Studio</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1><span class="brand-line"></span>Clip Studio</h1>
+        <span id="sourceTitle">No source loaded</span>
+        <div class="header-actions">
+          <button id="install" hidden>Install app</button
+          ><a href="/quiz/">Quiz Arena</a
+          ><small>v<span id="editorVersion">0.5.0</span></small>
+        </div>
+      </header>
+      <p id="updateNotice" role="status" hidden>
+        Editor update available. Finish editing and download your exports before
+        reloading.
+      </p>
+      <div id="operation" role="status" aria-live="polite" hidden>
+        <strong id="phase">Ready</strong> <small id="elapsed"></small
+        ><progress id="progress" aria-label="Current operation"></progress>
+      </div>
+      <details id="importPanel" class="fold" open>
+        <summary>Import source</summary>
+        <div class="fold-body import-body">
+          <label
+            >YouTube video URL<input
+              id="url"
+              type="url"
+              placeholder="https://www.youtube.com/watch?v=…"
+          /></label>
+          <label class="check"
+            ><input id="authorized" type="checkbox" /> I have permission to
+            download and edit this video.</label
+          >
+          <p id="urlHint" class="notice"></p>
+          <div class="buttons">
+            <button id="load">Import URL</button
+            ><label
+              >Open local video <input type="file" id="file" accept="video/*"
+            /></label>
+          </div>
+          <p id="importStatus" role="status" hidden></p>
+        </div>
+      </details>
+      <details id="finish" class="fold">
+        <summary>
+          Finish &amp; export <span id="length">0 episodes · 0.0 s total</span>
+        </summary>
+        <div class="fold-body">
+          <div class="settings">
+            <fieldset>
+              <legend>Picture</legend>
+              <label
+                >Filter<select id="filter">
+                  <option value="night">Night pitch</option>
+                  <option value="gray">Grayscale</option>
+                  <option value="neutral">Neutral uniforms</option>
+                  <option value="none">Crop only</option>
+                </select></label
+              >
+              <label class="check"
+                ><input id="hideCaptions" type="checkbox" checked /> Hide
+                burned-in captions</label
+              >
+              <div id="edges" aria-label="Crop edges in percent"></div>
+              <label
+                >Export resolution<select id="resolution">
+                  <option value="original">Original</option>
+                </select></label
+              >
+            </fieldset>
+            <fieldset>
+              <legend>Files</legend>
+              <label
+                >Filename prefix<input
+                  id="clipName"
+                  value="football-quiz"
+                  maxlength="64"
+              /></label>
+              <label
+                >Next MP4 index<input
+                  id="nextIndex"
+                  type="number"
+                  min="1"
+                  max="99999"
+                  value="1"
+              /></label>
+              <p>
+                Silent H.264 MP4 · up to 60 seconds of kept footage per render.
+              </p>
+              <div class="buttons">
+                <button id="export">Render all as one MP4</button
+                ><button id="exportGroup">Export selected as one</button
+                ><button id="exportSeparate" class="accent">
+                  Export selected individually
+                </button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Episodes &amp; transitions</legend>
+              <div class="buttons">
+                <button id="selectAll">Select all</button
+                ><button id="selectNone">Clear selection</button>
+              </div>
+              <div id="exportParts"></div>
+            </fieldset>
+          </div>
+          <p id="status" role="status">Import footage to begin.</p>
+          <section id="clipResults" hidden>
+            <h2>Saved exports</h2>
+            <button id="zip" disabled>Download batch as ZIP</button>
+            <p id="zipStatus" role="status"></p>
+            <div id="clipFiles"></div>
+          </section>
+          <section id="result" hidden>
+            <h2>Export preview</h2>
+            <video id="output" controls playsinline></video
+            ><a id="download" class="download" download>Download MP4</a>
+          </section>
+        </div>
+      </details>
+      <div class="stage">
+        <section class="picture" aria-label="Source preview">
+          <video id="video" controls playsinline></video>
+          <div id="crop" hidden></div>
+          <p id="previewStatus" role="status" hidden></p>
+        </section>
+        <aside id="drawer" aria-label="Episodes" hidden>
+          <h2>Episodes</h2>
+          <div id="segments"></div>
+        </aside>
+      </div>
+      <section class="timeline" aria-label="Editing timeline">
+        <div class="timeline-head">
+          <h2>Timeline</h2>
+          <output id="position">0.000 s</output>
+          <p id="timelineStatus" class="notice" role="status" hidden></p>
+          <div class="buttons">
+            <button id="zoom">Zoom to episode</button
+            ><button
+              id="episodesToggle"
+              aria-controls="drawer"
+              aria-expanded="false"
+            >
+              Episodes (0)
+            </button>
+          </div>
+        </div>
+        <div class="timeline-body">
+          <div id="ruler"></div>
+          <div id="lane" tabindex="0" aria-label="Timeline playhead">
+            <div id="strip"></div>
+            <div id="track"></div>
+            <div id="playhead"></div>
+          </div>
+        </div>
+        <div class="transport">
+          <div class="buttons">
+            <button id="backSec" title="Back one second">−1 s</button
+            ><button
+              id="backFrame"
+              title="Previous frame"
+              aria-label="Previous frame"
+            >
+              ◀│
+            </button>
+            <button id="play" title="Play or pause">Play</button
+            ><button id="nextFrame" title="Next frame" aria-label="Next frame">
+              │▶</button
+            ><button id="nextSec" title="Forward one second">+1 s</button>
+          </div>
+          <label class="fine"
+            >Fine scrub ±1 s<input
+              id="fineScrub"
+              type="range"
+              min="0"
+              max="0"
+              value="0"
+              step="1" /></label
+          ><button
+            id="centerFine"
+            title="Center the fine scrubber around this frame"
+          >
+            Center
+          </button>
+          <div class="marks">
+            <button id="markStart">Mark start</button
+            ><input
+              id="start"
+              aria-label="Start in seconds"
+              type="number"
+              min="0"
+              step="any"
+              value="0"
+            />
+            <button id="markEnd">Mark end</button
+            ><input
+              id="end"
+              aria-label="End in seconds"
+              type="number"
+              min="0"
+              step="any"
+              value="0"
+            />
+          </div>
+          <button id="add" class="accent">Keep as episode</button
+          ><button id="undo">Undo</button>
+          <details class="more">
+            <summary>More</summary>
+            <div>
+              <button id="whole">Keep entire source</button
+              ><button id="replace">Keep only range</button
+              ><button id="cut">Remove range</button>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+    <script src="/editor.js?v=0.5.0"></script>
+    <script src="/timeline.js?v=0.5.0"></script>
+    <script>
+      const player = document.getElementById("video"),
+        playButton = document.getElementById("play");
+      playButton.onclick = () => {
+        if (source && !busy) {
+          if (player.paused) player.play().catch(() => {});
+          else player.pause();
+        }
+      };
+      player.onplay = () => (playButton.textContent = "Pause");
+      player.onpause = () => (playButton.textContent = "Play");
+      setBusy(false);
+    </script>
+  </body>
+</html>
