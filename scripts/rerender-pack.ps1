@@ -20,6 +20,7 @@ $venvPython = if ($OnWindows) { '.venv/Scripts/python.exe' } else { '.venv/bin/p
 $py = if (Test-Path $venvPython) { (Resolve-Path $venvPython).Path } elseif ($OnWindows) { 'python' } else { 'python3' }
 $arguments = @('clip-studio/rerender_pack.py', $Pack)
 foreach ($s in $Source) { $arguments += @('--source', $s) }
-if ($Episodes) { $arguments += '--episodes'; $arguments += $Episodes }
+# 'powershell -File' passes -Episodes a,b as one string, so split it here.
+if ($Episodes) { $arguments += '--episodes'; $arguments += @($Episodes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 & $py @arguments
 exit $LASTEXITCODE
