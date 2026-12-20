@@ -189,3 +189,48 @@ def test_text_off_centre_in_the_middle_is_not_a_title_card():
             cv2.putText(frame, "ADVERT", (int(.05 * W), int(.3 * H)), cv2.FONT_HERSHEY_SIMPLEX, 1, (255,) * 3, 2)
         return frame
     assert c.find_captions([at(i) for i in range(60)]) == []
+
+
+def test_a_title_card_after_still_clutter_is_still_found():
+    # Van Basten's card: still ad boards and pitch lines are steady just before it.
+    def at(i):
+        frame = grass(i)
+        if i < 70:
+            for k in range(8):
+                cv2.rectangle(frame, (20 + 70 * k, int(.15 * H)), (70 + 70 * k, int(.19 * H)), (255,) * 3, 1)
+        if 30 <= i < 70:
+            frame = with_title(frame, ("Nr. 4 Marco", "Van Basten"))
+        return frame
+    events = c.find_captions([at(i) for i in range(80)])
+    assert [(e.title, abs(e.start - 30) <= 2) for e in events] == [(True, True)]
+
+
+def test_a_crowd_of_small_still_blobs_is_not_a_title_card():
+    rng = np.random.default_rng(1)
+    spots = [(int(x), int(y)) for x, y in zip(rng.integers(40, W - 40, 120), rng.integers(int(.12 * H), int(.7 * H), 120))]
+
+    def at(i):
+        frame = grass(i)
+        for x, y in spots:  # a still crowd shot: many light speckles everywhere
+            cv2.rectangle(frame, (x, y), (x + 2, y + rng.integers(6, 30)), (230,) * 3, -1)
+        return frame
+    assert [e for e in c.find_captions([at(i) for i in range(60)]) if e.title] == []
+
+
+def test_a_tinted_name_line_above_a_one_off_caption_is_hidden_too():
+    # "Clarence Seedorf" in pale gold above a white "Real Madrid": only the white line is found.
+    x = int(.3 * W)
+
+    def at(i):
+        frame = grass(i)
+        if 10 <= i < 50:
+            cv2.putText(frame, "Clarence Seedorf", (x, int(.80 * H)), cv2.FONT_HERSHEY_DUPLEX, .6, (90, 170, 200), 1, cv2.LINE_AA)
+            cv2.putText(frame, "Real Madrid", (x, int(.86 * H)), cv2.FONT_HERSHEY_DUPLEX, .6, (255,) * 3, 2, cv2.LINE_AA)
+        return frame
+    frames = [at(i) for i in range(60)]
+    events = c.find_captions(frames)
+    assert len(events) == 1 and events[0].box is not None
+    out = c.CaptionHider(events, W, H, fps=25)(frames[30], 30)
+    name = (slice(int(.75 * H), int(.81 * H)), slice(x, x + int(.3 * W)))
+    assert (np.abs(frames[30][name].astype(int) - grass(30)[name]).max(axis=2) > 40).sum() > 50
+    assert (np.abs(out[name].astype(int) - grass(30)[name]).max(axis=2) > 40).sum() < 10

@@ -57,7 +57,7 @@ export function strokes(zone, zw, zh, frameHeight, title = false) {
   return mask;
 }
 
-function captionLeft(steady, zw, zh, width, height, minShare = 0.0025, strayShare = 0.02) {
+function captionLeft(steady, zw, zh, width, height, minShare = 0.0015, strayShare = 0.02) {
   const x0 = zoneBox(width, height)[0];
   let total = 0;
   for (let i = 0; i < steady.length; i++) total += steady[i];
@@ -82,15 +82,22 @@ export function textLike(mask, w, h, frameHeight, minLetters = 5, minShare = 0.5
   for (let i = 0; i < mask.length; i++) total += mask[i] ? 1 : 0;
   if (!total) return false;
   const low = Math.max(3, 0.012 * frameHeight), high = 0.2 * frameHeight;
-  const seen = new Uint8Array(w * h), stack = new Int32Array(w * h);
   let letters = 0, letterArea = 0;
+  for (const c of components(mask, w, h))
+    if (c.height >= low && c.height <= high && c.width <= 3 * c.height) { letters++; letterArea += c.area; }
+  return letters >= minLetters && letterArea >= minShare * total;
+}
+
+/** 8-connected components of a binary w*h mask: {left, top, width, height, area, cy} each. */
+function components(mask, w, h) {
+  const seen = new Uint8Array(w * h), stack = new Int32Array(w * h), out = [];
   for (let start = 0; start < w * h; start++) {
     if (!mask[start] || seen[start]) continue;
-    let top = 0, area = 0, minX = w, maxX = 0, minY = h, maxY = 0;
+    let top = 0, area = 0, sumY = 0, minX = w, maxX = 0, minY = h, maxY = 0;
     stack[top++] = start; seen[start] = 1;
     while (top) {
       const p = stack[--top], x = p % w, y = (p - x) / w;
-      area++;
+      area++; sumY += y;
       if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, ny = y + dy;
@@ -99,37 +106,54 @@ export function textLike(mask, w, h, frameHeight, minLetters = 5, minShare = 0.5
         if (mask[q] && !seen[q]) { seen[q] = 1; stack[top++] = q; }
       }
     }
-    const bh = maxY - minY + 1, bw = maxX - minX + 1;
-    if (bh >= low && bh <= high && bw <= 3 * bh) { letters++; letterArea += area; }
+    out.push({ left: minX, top: minY, width: maxX - minX + 1, height: maxY - minY + 1, area, cy: sumY / area });
   }
-  return letters >= minLetters && letterArea >= minShare * total;
+  return out;
 }
 
-/** Index range holding the middle 1 - 2*share of `counts` (captions._trimmed_extent). */
-function trimmedExtent(counts, share = 0.02) {
+const medianOf = (values) => {
+  const s = [...values].sort((a, b) => a - b), k = s.length;
+  return k % 2 ? s[k >> 1] : (s[k / 2 - 1] + s[k / 2]) / 2;
+};
+
+/**
+ * captions.title_box: [x0, y0, x1, y1] (zone pixels) of a centred title card in steady TITLE_ZONE
+ * strokes, or null. At least `minLetters` letter-sized pieces of even height on 1-3 rows, holding
+ * most of the letter-sized pieces, in a compact block whose left and right margins match.
+ */
+export function titleBox(steady, zw, zh, width, height, { minShare = 0.002, minLetters = 6, letterHeight = [0.035, 0.16],
+  maxHeight = 0.35, minWidth = 0.2, symmetry = 0.08 } = {}) {
   let total = 0;
-  for (const c of counts) total += c;
-  let left = 0, right = 0, acc = 0;
-  for (; left < counts.length; left++) { acc += counts[left]; if (acc > share * total) break; }
-  acc = 0;
-  for (right = 0; right < counts.length; right++) { acc += counts[right]; if (acc >= (1 - share) * total) break; }
-  return [left, right];
+  for (let i = 0; i < steady.length; i++) total += steady[i] ? 1 : 0;
+  if (total < minShare * width * height) return null;
+  const low = letterHeight[0] * height, high = letterHeight[1] * height;
+  let pieces = components(steady, zw, zh).filter((c) => c.height >= low && c.height <= high && c.width <= 3 * c.height);
+  if (pieces.length < minLetters) return null;
+  const median = medianOf(pieces.map((c) => c.height));
+  pieces = pieces.filter((c) => c.height >= 0.6 * median && c.height <= 1.6 * median);
+  let rows = [];
+  for (const c of [...pieces].sort((a, b) => a.cy - b.cy)) {
+    const row = rows[rows.length - 1];
+    if (row && c.cy - row[0].cy <= 0.5 * median) row.push(c); else rows.push([c]);
+  }
+  rows = rows.filter((row) => row.length >= 3);
+  const letters = rows.flat();
+  if (rows.length < 1 || rows.length > 3 || letters.length < Math.max(minLetters, 0.6 * pieces.length)) return null;
+  const x0 = Math.min(...letters.map((c) => c.left)), y0 = Math.min(...letters.map((c) => c.top));
+  const x1 = Math.max(...letters.map((c) => c.left + c.width)), y1 = Math.max(...letters.map((c) => c.top + c.height));
+  const zx = zoneBox(width, height, TITLE_ZONE)[0], left = zx + x0, right = width - (zx + x1);
+  if (y1 - y0 > maxHeight * height || x1 - x0 < minWidth * width || Math.abs(left - right) > symmetry * width) return null;
+  return [x0, y0, x1, y1];
 }
 
-/** captions.centred: numerous steady strokes in TITLE_ZONE, centred horizontally. */
-export function centred(steady, zw, zh, width, height, minShare = 0.004, tolerance = 0.1) {
-  const counts = new Uint32Array(zw);
-  let total = 0;
-  for (let y = 0; y < zh; y++) for (let x = 0; x < zw; x++) { const v = steady[y * zw + x] ? 1 : 0; counts[x] += v; total += v; }
-  if (total < minShare * width * height) return false;
-  const x0 = zoneBox(width, height, TITLE_ZONE)[0], [left, right] = trimmedExtent(counts);
-  return Math.abs((x0 + (left + right) / 2) / width - 0.5) <= tolerance && right - left >= 0.15 * width;
-}
-
-/** Incremental captions.TitleFinder: push one TITLE_ZONE stroke mask per frame, then call events(). */
+/**
+ * Incremental captions.TitleFinder: push one TITLE_ZONE stroke mask per frame, then call events().
+ * Frames holding a title card whose boxes overlap, at most `maxGap` apart, form a run; the mask is
+ * every stroke seen steady inside the card's box in any frame of the run.
+ */
 export class TitleFinder {
-  constructor(width, height, { steadyFrames = 8, maxGap = 6, minFrames = 8, minShare = 1 / 3 } = {}) {
-    Object.assign(this, { width, height, steadyFrames, maxGap, minFrames, minShare });
+  constructor(width, height, { steadyFrames = 8, maxGap = 6, minFrames = 15 } = {}) {
+    Object.assign(this, { width, height, steadyFrames, maxGap, minFrames });
     const [x0, y0, x1, y1] = zoneBox(width, height, TITLE_ZONE);
     this.zw = x1 - x0; this.zh = y1 - y0;
     this.recent = []; this.runs = []; this.run = null; this.index = -1;
@@ -142,27 +166,36 @@ export class TitleFinder {
     if (this.recent.length < this.steadyFrames) return;
     const steady = new Uint8Array(mask.length);
     for (let i = 0; i < mask.length; i++) { let v = 1; for (const m of this.recent) v &= m[i]; steady[i] = v; }
-    if (!centred(steady, this.zw, this.zh, this.width, this.height)) return;
-    const first = index - this.steadyFrames + 1;
-    if (!this.run || first - this.run.end > this.maxGap) {
-      this.run = { start: first, end: first, hits: new Uint16Array(mask.length), count: 0 };
+    const box = titleBox(steady, this.zw, this.zh, this.width, this.height);
+    if (!box) return;
+    const first = index - this.steadyFrames + 1, r = this.run;
+    const overlaps = r && Math.min(r.box[2], box[2]) > Math.max(r.box[0], box[0]) && Math.min(r.box[3], box[3]) > Math.max(r.box[1], box[1]);
+    if (!r || first - r.end > this.maxGap || !overlaps) {
+      this.run = { start: first, end: first, hits: new Uint8Array(mask.length), box: null };
       this.runs.push(this.run);
     }
-    this.run.end = index; this.run.count++;
-    for (let i = 0; i < steady.length; i++) this.run.hits[i] += steady[i];
+    const run = this.run, [x0, y0, x1, y1] = box;
+    run.end = index;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) run.hits[y * this.zw + x] |= steady[y * this.zw + x];
+    run.box = run.box ? [Math.min(run.box[0], x0), Math.min(run.box[1], y0), Math.max(run.box[2], x1), Math.max(run.box[3], y1)] : box;
   }
 
   events() {
-    const events = [];
-    for (const r of this.runs) {
-      if (r.end - r.start + 1 < this.minFrames) continue;
-      const need = Math.max(1, this.minShare * r.count), mask = new Uint8Array(r.hits.length);
-      for (let i = 0; i < mask.length; i++) mask[i] = r.hits[i] >= need ? 1 : 0;
-      if (textLike(mask, this.zw, this.zh, this.height) && centred(mask, this.zw, this.zh, this.width, this.height, 0.002))
-        events.push({ start: r.start, end: r.end, mask, title: true });
-    }
-    return events;
+    return this.runs.filter((r) => r.end - r.start + 1 >= this.minFrames)
+      .map((r) => ({ start: r.start, end: r.end, mask: r.hits, title: true, box: r.box }));
   }
+}
+
+/**
+ * captions.one_off_box: zone-pixel box filled for a one-off caption, reaching `up` times its white
+ * text's height above it and `right` of its width further right, for a tinted name line.
+ */
+function oneOffBox(mask, zw, zh, up = 2.5, right = 0.6) {
+  let x0 = zw, y0 = zh, x1 = 0, y1 = 0;
+  for (let y = 0; y < zh; y++) for (let x = 0; x < zw; x++) if (mask[y * zw + x]) {
+    if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1; if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1;
+  }
+  return [x0, Math.trunc(Math.max(0, y0 - up * (y1 - y0))), Math.trunc(Math.min(zw, x1 + right * (x1 - x0))), y1];
 }
 
 /** Incremental caption_events: push one stroke mask per frame, then call events(). */
@@ -205,8 +238,9 @@ export class CaptionFinder {
     runs.forEach((r, i) => {
       const mask = maskOf(r);
       if ((lefts[i] >= LEFT_MARGIN[0] && lefts[i] <= LEFT_MARGIN[1]) ||
-        lefts.filter((l) => Math.abs(l - lefts[i]) <= MARGIN_TOLERANCE).length >= this.minRepeats ||
-        textLike(mask, this.zw, this.zh, this.height)) events.push({ start: r.start, end: r.end, mask });
+        lefts.filter((l) => Math.abs(l - lefts[i]) <= MARGIN_TOLERANCE).length >= this.minRepeats) events.push({ start: r.start, end: r.end, mask });
+      else if (textLike(mask, this.zw, this.zh, this.height))
+        events.push({ start: r.start, end: r.end, mask, box: oneOffBox(mask, this.zw, this.zh) });
     });
     return events.sort((a, b) => a.start - b.start);
   }
@@ -242,6 +276,7 @@ export class CaptionHider {
     [this.before, this.after, this.blur, this.titleMargin] = [before, after, blur, titleMargin].map((s) => roundEven(s * fps));
     const scale = ah / 1080;
     this.tight = Math.floor(14 * scale); this.wide = Math.floor(36 * scale); this.ring = Math.floor(10 * scale);
+    this.title = Math.floor(24 * scale);
     this.sigma = 12 * scale;
     this.cache = new Map();
   }
@@ -250,7 +285,8 @@ export class CaptionHider {
   plan(index) {
     const active = [];
     this.events.forEach((e, n) => {
-      if (e.title) { if (e.start - this.titleMargin <= index && index <= e.end + this.titleMargin) active.push([n, false]); }
+      // A title card outside its steady part may move with a wipe, so its whole box is filled.
+      if (e.title) { if (e.start - this.titleMargin <= index && index <= e.end + this.titleMargin) active.push([n, index < e.start || index > e.end]); }
       else if (e.start - this.before <= index && index <= e.end + this.after) active.push([n, index >= e.end - this.blur]);
     });
     if (!active.length) return null;
@@ -263,7 +299,13 @@ export class CaptionHider {
     const w = px1 - px0, h = py1 - py0, region = new Uint8Array(w * h);
     active.forEach(([n, fading], i) => {
       const [x0, y0, x1, y1] = boxes[i], zw = x1 - x0, zh = y1 - y0;
-      const grown = dilateEllipse(this.events[n].mask, zw, zh, fading ? this.wide : this.tight);
+      const e = this.events[n];
+      let grown;
+      if (e.box && (fading || !e.title)) {
+        const rect = new Uint8Array(zw * zh), [bx0, by0, bx1, by1] = e.box;
+        for (let y = by0; y < by1; y++) rect.fill(1, y * zw + bx0, y * zw + bx1);
+        grown = dilateEllipse(rect, zw, zh, this.tight);
+      } else grown = dilateEllipse(e.mask, zw, zh, e.title ? this.title : fading ? this.wide : this.tight);
       for (let y = 0; y < zh; y++) for (let x = 0; x < zw; x++) if (grown[y * zw + x]) region[(y + y0 - py0) * w + x + x0 - px0] = 1;
     });
     const ring = dilateEllipse(region, w, h, this.ring);

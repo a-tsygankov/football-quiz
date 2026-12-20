@@ -194,3 +194,49 @@ test('still shapes in the middle are not title cards', () => {
   }
   assert.deepEqual(finder.events(), []);
 });
+
+test('a title card after still clutter is still found (Van Basten)', () => {
+  const aw = 640, ah = 480, [x0, y0, x1, y1] = zoneBox(aw, ah, TITLE_ZONE), zw = x1 - x0, zh = y1 - y0;
+  const finder = new TitleFinder(aw, ah);
+  const cardWidth = 12 * (20 + 8), left = Math.round((aw - cardWidth) / 2) - x0;
+  for (let n = 0; n < 90; n++) {
+    const mask = new Uint8Array(zw * zh);
+    if (n < 70) for (let x = 10; x < zw - 10; x += 3) mask[20 * zw + x] = mask[21 * zw + x] = 1; // still ad board edge
+    if (n >= 30 && n < 70) { letters(mask, zw, left, 100, 12, 20, 40, 8); letters(mask, zw, left + 60, 160, 8, 20, 40, 8); }
+    finder.push(mask);
+  }
+  const events = finder.events();
+  assert.equal(events.length, 1);
+  assert.ok(Math.abs(events[0].start - 30) <= 2);
+  assert.ok(events[0].box[1] >= 90, 'the box holds the letters, not the ad board');
+});
+
+test('a still crowd of light speckles is not a title card', () => {
+  const aw = 640, ah = 480, [x0, y0, x1, y1] = zoneBox(aw, ah, TITLE_ZONE), zw = x1 - x0, zh = y1 - y0;
+  const finder = new TitleFinder(aw, ah);
+  let seed = 3;
+  const rand = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const spots = Array.from({ length: 150 }, () => [10 + rand(zw - 20), 5 + rand(zh - 50), 18 + rand(12)]);
+  for (let n = 0; n < 60; n++) {
+    const mask = new Uint8Array(zw * zh);
+    for (const [x, y, len] of spots) for (let dy = 0; dy < len; dy++) mask[(y + dy) * zw + x] = mask[(y + dy) * zw + x + 1] = 1;
+    finder.push(mask);
+  }
+  assert.deepEqual(finder.events(), []);
+});
+
+test('a one-off caption is filled as a box reaching above its white line', () => {
+  const aw = 640, ah = 480, [x0, y0, x1, y1] = zoneBox(aw, ah), zw = x1 - x0, zh = y1 - y0;
+  const finder = new CaptionFinder(aw, ah);
+  for (let n = 0; n < 60; n++) {
+    const mask = new Uint8Array(zw * zh);
+    if (n >= 10 && n < 50) letters(mask, zw, 150, 60, 14, 8, 12, 3); // "Real Madrid" at x 0.3; its tinted name line above is not found
+    finder.push(mask);
+  }
+  const events = finder.events();
+  assert.equal(events.length, 1);
+  assert.ok(events[0].box && events[0].box[1] < 60 - 12, 'the box reaches above the found line');
+  const plan = new CaptionHider(events, aw, ah, 25).plan(30);
+  const at = (x, y) => plan.mask[2 * ((y - plan.origin[1]) * plan.w + (x - plan.origin[0]))];
+  assert.equal(at(x0 + 160, y0 + 45), 255); // where the name line would be
+});
