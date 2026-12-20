@@ -182,4 +182,6 @@ Verified on macOS (Apple M4 Max) with no FFmpeg installed:
 - Offline: after one visit, the editor reloads from the service worker with the network off and the browser engine ready.
 - Speed on a synthetic 1920 × 1080, 25 fps, 20 s clip in Chrome on the M4 Max GPU: open 67 ms; caption scan of all 500 frames 1.5 s; 10 s night pitch with caption hiding at 1080p 1.1 s after the scan, at 720p 0.8 s. In SwiftShader (no GPU) the same render takes 28 s.
 
-Not checked: Safari and Firefox, Windows (NVIDIA or Intel GPUs), and real broadcast footage side by side with the service renderer. Pixels are close to the service's but not identical: browser YUV to RGB conversion, a floating-point luma blur and a different H.264 encoder and bitrate.
+Firefox 162.0.1 checked by hand: works. In CI the `browser` job runs `test-browser-render` in Linux headless Chrome, so H.264 encoding and WebGL2 work there.
+
+Not checked: Safari, Windows (NVIDIA or Intel GPUs), and real broadcast footage side by side with the service renderer. Pixels are close to the service's but not identical: browser YUV to RGB conversion, a floating-point luma blur and a different H.264 encoder and bitrate.
