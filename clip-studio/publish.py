@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 
 MEDIA_TYPES={'.mp4':'video/mp4','.webm':'video/webm','.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp'}
 MAX_CLIP=80*1024*1024
+# Cloudflare's edge answers 403 (error 1010) to Python's default User-Agent, so name the tool.
+USER_AGENT='ClipStudio/0.13 (local football quiz authoring tool)'
 
 class NotConfigured(Exception): pass
 class Failed(Exception): pass
@@ -35,7 +37,7 @@ def status(packs_dir):
     except NotConfigured as e: return {'configured':False,'error':str(e)}
 
 def request(c, method, path, body=None, content_type=None):
-    req=urllib.request.Request(c['url']+path,data=body,method=method,headers={'Authorization':'Bearer '+c['token']})
+    req=urllib.request.Request(c['url']+path,data=body,method=method,headers={'Authorization':'Bearer '+c['token'],'User-Agent':USER_AGENT})
     if content_type: req.add_header('Content-Type',content_type)
     try:
         with urllib.request.urlopen(req,timeout=300) as r: return r.status, r.read()
@@ -45,6 +47,9 @@ def request(c, method, path, body=None, content_type=None):
         try: message=json.loads(data).get('error')
         except ValueError: message=None
         if e.code==401: raise Failed('The cloud refused the studio token. Check QUIZ_CLOUD_TOKEN.')
+        if e.code==403 and not message:
+            text=data[:120].decode('utf-8','replace').strip()
+            raise Failed(f'Cloudflare blocked {method} {path} before it reached the quiz server (403{": " + text if text else ""}).')
         raise Failed(message or f'The cloud answered {e.code} for {method} {path}')
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise Failed(f'Could not reach {c["url"]}: {getattr(e,"reason",e)}')

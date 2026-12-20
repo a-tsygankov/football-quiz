@@ -5,7 +5,7 @@
 | Component | Released version | Open locally |
 | --- | --- | --- |
 | Clip Studio editor | 0.9.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
-| Local service | 0.13.0 | [Check running versions](http://127.0.0.1:8765/health) |
+| Local service | 0.13.1 | [Check running versions](http://127.0.0.1:8765/health) |
 | Quiz Arena | 0.5.1 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
 | Cloud Worker (API) | 0.3.0 | Public URL after the first deploy; see [cloud/README.md](cloud/README.md) |
 
