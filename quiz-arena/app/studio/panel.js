@@ -295,7 +295,9 @@ function hintLine(q, i) {
 /** How players did online, and the difficulty that matches, once enough answers are in. */
 function calibrationLine(draft, q, i) {
     const stats = calibration[draft.id]?.questions[q.kind];
-    const reports = reportLine(stats?.reports);
+    const reports = (stats?.review?.pulled
+        ? '<p class="quiz-note" data-pulled>Pulled from online play: enough players say the answer is wrong. Check the facts, fix the question and publish again; the new version goes back into play.</p>'
+        : '') + reportLine(stats?.reports);
     if (!stats?.answered)
         return reports;
     const rate = Math.round((100 * stats.correct) / stats.answered);

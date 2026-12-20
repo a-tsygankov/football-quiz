@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Clip Studio editor | 0.11.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
 | Local service | 0.15.0 | [Check running versions](http://127.0.0.1:8765/health) |
-| Quiz Arena | 0.10.0 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
+| Quiz Arena | 0.11.0 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
 | Cloud Worker (API) | 0.3.0 | Public URL after the first deploy; see [cloud/README.md](cloud/README.md) |
 
 On the configured Windows laptop, open **Clip Studio** from Start or the desktop while the service is running. For a fresh checkout, install Python 3.10+, then run the appropriate launcher from the repository root. The editor imports, filters and encodes MP4 and MOV files in Chrome, Edge or Safari with WebCodecs and WebGL2, so FFmpeg is optional; it is only needed for other file types or older browsers.

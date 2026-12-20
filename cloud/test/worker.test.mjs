@@ -44,7 +44,7 @@ before(async () => {
     serviceBindings: {ASSETS: () => new Response('static asset', {headers: {'content-type': 'text/plain'}})},
   });
   const db = await mf.getD1Database('DB');
-  for (const file of ['0001_init.sql', '0002_rooms.sql', '0003_reports.sql']) {
+  for (const file of ['0001_init.sql', '0002_rooms.sql', '0003_reports.sql', '0004_reviews.sql']) {
     const sql = readFileSync(new URL(`migrations/${file}`, root), 'utf8').replace(/--.*$/gm, '');
     for (const stmt of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
   }
@@ -56,7 +56,7 @@ test('version manifest, health and static assets', async () => {
   const ui = JSON.parse(readFileSync(new URL('../../quiz-arena/package.json', import.meta.url), 'utf8')).version;
   assert.equal(v.ui, ui);
   assert.match(v.api, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 3, applied: 3});
+  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 4, applied: 4});
   assert.equal((await call('/quiz/version.json')).headers.get('cache-control'), 'no-store');
   assert.equal((await call('/', {redirect: 'manual'})).headers.get('location'), 'https://quiz.test/quiz/');
   assert.equal(await (await call('/quiz/app/main.js')).text(), 'static asset');
@@ -165,6 +165,48 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   const db = await mf.getD1Database('DB');
   const stats = await db.prepare('SELECT SUM(answered) AS n, SUM(correct) AS c FROM quiz_question_stats WHERE pack_id = ?').bind('server-game').first();
   assert.deepEqual([stats.n, stats.c], [full.questions.length, full.questions.length]);
+});
+
+test('the nightly review pulls a question three players call wrong; running games keep it', async () => {
+  const pack = await uploadSample('review-pack');
+  assert.equal((await studio('/api/studio/packs/review-pack', {method: 'PUT', body: JSON.stringify(pack)})).status, 200);
+  const ep = pack.episodes[0];
+  const answers = Object.fromEntries(ep.questions.filter(q => !q.optional).map(q => [q.id, {optionId: q.options.find(o => o.correct).id}]));
+  const early = await (await post('/api/games', {packId: 'review-pack', player: 'Early'})).json();
+  for (let i = 0; i < 3; i++) {
+    const g = await (await post('/api/games', {packId: 'review-pack', player: `P${i}`})).json();
+    const base = `/api/games/${g.gameId}/episodes/${ep.id}`;
+    assert.equal((await post(`${base}/lock`, {answers})).status, 200);
+    assert.equal((await post(`${base}/report`, {questionId: 'scorer', reason: 'wrong'})).status, 200);
+  }
+  assert.equal((await post('/api/studio/review', {})).status, 401);
+  const run = await (await studio('/api/studio/review', {method: 'POST'})).json();
+  assert.ok(run.pulled >= 1 && run.questions >= ep.questions.length, JSON.stringify(run));
+  const stats = await (await studio('/api/studio/packs/review-pack/stats')).json();
+  assert.equal(stats.episodes[ep.id].questions.scorer.review.pulled, true);
+  assert.equal(stats.episodes[ep.id].questions.scorer.answered, 3);
+  assert.equal(stats.episodes[ep.id].questions.teams.review.pulled, false);
+  // New games skip the pulled question; a game started earlier keeps it to the end.
+  const later = await (await post('/api/games', {packId: 'review-pack', player: 'Later'})).json();
+  assert.deepEqual(later.pack.episodes[0].questions.map(q => q.id), ep.questions.filter(q => q.id !== 'scorer').map(q => q.id));
+  const {scorer, ...rest} = answers;
+  const laterLock = await (await post(`/api/games/${later.gameId}/episodes/${ep.id}/lock`, {answers: rest})).json();
+  assert.deepEqual(laterLock.result.questions.map(q => q.questionId).includes('scorer'), false);
+  assert.ok(early.pack.episodes[0].questions.some(q => q.id === 'scorer'));
+  const earlyLock = await (await post(`/api/games/${early.gameId}/episodes/${ep.id}/lock`, {answers})).json();
+  assert.ok(earlyLock.result.questions.some(q => q.questionId === 'scorer'));
+  // Publishing a fixed episode makes a new version, which is back in play.
+  const fixed = structuredClone(pack);
+  fixed.episodes[0].reveal += ' (checked)';
+  assert.equal((await studio('/api/studio/packs/review-pack', {method: 'PUT', body: JSON.stringify(fixed)})).status, 200);
+  const after = await (await post('/api/games', {packId: 'review-pack', player: 'After'})).json();
+  assert.ok(after.pack.episodes[0].questions.some(q => q.id === 'scorer'));
+  // The Cron Trigger runs the same review: the new version gets its own rows.
+  const worker = await mf.getWorker();
+  await worker.scheduled({cron: '17 3 * * *'});
+  const db = await mf.getD1Database('DB');
+  const {n} = await db.prepare('SELECT COUNT(*) AS n FROM quiz_question_reviews WHERE pack_id = ? AND version = 2').bind('review-pack').first();
+  assert.equal(n, ep.questions.length);
 });
 
 test('unknown games and packs give plain errors', async () => {

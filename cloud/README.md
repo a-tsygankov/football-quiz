@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.6.0
+# Football Quiz cloud 0.7.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -6,9 +6,13 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | --- | --- |
 | Worker (`src/index.ts`) | The API, signed clip URLs and server-side scoring. Scoring reuses `quiz-arena/src/scoring.ts`, so online and local points match. |
 | Static assets (`public/`, built) | Quiz Arena, copied from `quiz-arena/` by `npm run assets`. Assets and code go live together in one `wrangler deploy`. |
-| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts and player reports (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 3). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
+| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts, player reports and the nightly question review (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 4). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
 | R2 `football-quiz-clips` | Clips, stored once as `clips/<sha256>.<ext>`. |
 | Durable Object `Room` (`src/room.ts`) | One live party room: WebSockets to the shared screen and the phones, the rules from `quiz-arena/src/room.ts`, timers as alarms. SQLite-backed, which the free plan allows. A room is deleted 12 hours after it was created or finished. |
+
+## Nightly question review
+
+A Cron Trigger (`17 3 * * *`, 03:17 UTC) runs [src/review.ts](src/review.ts) over every published pack's live episode versions. For each question it stores the answer counts, the difficulty the answers suggest (the same rule as Clip Studio's calibration) and the reports in `quiz_question_reviews`. A question with at least 3 "the answer is wrong" reports is **pulled**: new solo games and party rooms leave it out, while games already running keep it (`quiz_games.pulled` freezes the list at game start). An episode always keeps one required question. Publishing a fixed episode makes a new version, which starts with a clean review. The rules live in [quiz-arena/src/review.ts](../quiz-arena/src/review.ts).
 
 ## API
 
@@ -27,7 +31,8 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | `GET /api/rooms/<code>/qr.svg` | Shared screen | QR code of the join link. |
 | `GET /api/rooms/recent` | Anyone | The last 20 finished rooms. |
 | `HEAD/PUT /api/studio/clips/<sha256>.<ext>` | Clip Studio | Checks or uploads one clip (at most 80 MB). The hash is verified. |
-| `GET /api/studio/packs/:id/stats` | Clip Studio | Answers and right answers per question of the published episode versions, for difficulty calibration, plus player reports per reason. |
+| `GET /api/studio/packs/:id/stats` | Clip Studio | Answers and right answers per question of the published episode versions, for difficulty calibration, plus player reports per reason and the last nightly review (`review: {suggested, pulled, reviewedAt}`). |
+| `POST /api/studio/review` | Clip Studio, tests | Runs the nightly question review now and returns `{packs, questions, pulled, reviewedAt}`. |
 | `PUT /api/studio/packs/:id` | Clip Studio | Publishes a pack whose clips are uploaded. Only changed episodes get a new version; games keep the versions they started with. |
 
 Studio routes need `Authorization: Bearer <STUDIO_TOKEN>`.

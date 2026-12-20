@@ -11,11 +11,12 @@ import {
 import qrcode from 'qrcode-generator';
 import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
 import { UI_VERSION, BUILD } from './generated/ui-version.js';
+import { nightlyReview, pulledQuestions, withoutPulled } from './review.js';
 import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.6.0';
+const API_VERSION = '0.7.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -27,6 +28,10 @@ export default {
       console.error(e);
       return json({ error: 'Something went wrong on the server. Try again.' }, 500);
     }
+  },
+  /** The nightly question review (Cron Trigger in wrangler.jsonc). */
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(nightlyReview(env).then(r => console.log('question review', JSON.stringify(r))));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -71,6 +76,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (method === 'HEAD' || method === 'GET') return new Response(null, { status: (await env.CLIPS.head(key)) ? 200 : 404 });
       if (method === 'PUT') return json(await putClip(request, env, key, m[1]!, m[2]!));
     }
+    if (path === '/api/studio/review' && method === 'POST') return json(await nightlyReview(env));
     if ((m = path.match(/^\/api\/studio\/packs\/([a-z0-9][a-z0-9-]{0,63})\/stats$/)) && method === 'GET') {
       return json(await packStats(env, m[1]!));
     }
@@ -118,23 +124,26 @@ async function startGame(env: Env, data: { packId?: unknown; player?: unknown },
   const player = String(data.player ?? '').trim().slice(0, 30) || 'Guest';
   const gameId = randomId();
   const refs = JSON.parse(pack.episodes) as [string, number][];
-  await env.DB.prepare('INSERT INTO quiz_games (id, pack_id, player, episodes, created_at) VALUES (?, ?, ?, ?, ?)').bind(gameId, packId, player, pack.episodes, now()).run();
-  const episodes = await loadEpisodes(env, packId, refs);
+  const pulled = await pulledQuestions(env, packId, refs);
+  await env.DB.prepare('INSERT INTO quiz_games (id, pack_id, player, episodes, pulled, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(gameId, packId, player, pack.episodes, JSON.stringify(pulled), now()).run();
+  const episodes = (await loadEpisodes(env, packId, refs)).map(ep => withoutPulled(ep, pulled[ep.id]));
   return { gameId, pack: { id: pack.id, title: pack.title, episodes: await Promise.all(episodes.map(ep => publicEpisode(env, gameId, ep, url))) } };
 }
 
-interface GameRow { id: string; pack_id: string; episodes: string; total: number; streak: number; best_streak: number }
+interface GameRow { id: string; pack_id: string; episodes: string; pulled: string; total: number; streak: number; best_streak: number }
 interface PlayRow { hints: string; answers: string | null; result: string | null; version: number }
 interface Hints { fiftyFifty?: Record<string, string[]>; era?: boolean; competition?: boolean }
 
 async function gameEpisode(env: Env, gameId: string, episodeId: string) {
-  const game = await env.DB.prepare('SELECT id, pack_id, episodes, total, streak, best_streak FROM quiz_games WHERE id = ?').bind(gameId).first<GameRow>();
+  const game = await env.DB.prepare('SELECT id, pack_id, episodes, pulled, total, streak, best_streak FROM quiz_games WHERE id = ?').bind(gameId).first<GameRow>();
   if (!game) throw new HttpError(404, 'This game has expired. Start the pack again.');
   const ref = (JSON.parse(game.episodes) as [string, number][]).find(([id]) => id === episodeId);
   if (!ref) throw new HttpError(404, 'This episode is not part of the game.');
-  const [episode] = await loadEpisodes(env, game.pack_id, [ref]);
+  // The questions pulled when the game started stay out for the whole game.
+  const episode = withoutPulled((await loadEpisodes(env, game.pack_id, [ref]))[0]!, (JSON.parse(game.pulled) as Record<string, string[]>)[episodeId]);
   const play = await env.DB.prepare('SELECT hints, answers, result, version FROM quiz_plays WHERE game_id = ? AND episode_id = ?').bind(gameId, episodeId).first<PlayRow>();
-  return { game, episode: episode!, version: ref[1], play, hints: JSON.parse(play?.hints ?? '{}') as Hints };
+  return { game, episode, version: ref[1], play, hints: JSON.parse(play?.hints ?? '{}') as Hints };
 }
 
 async function saveHints(env: Env, gameId: string, episodeId: string, version: number, hints: Hints) {
@@ -231,13 +240,23 @@ async function packStats(env: Env, packId: string) {
   const reportStmt = env.DB.prepare(`SELECT question_id, reason, COUNT(*) AS n FROM quiz_question_reports
     WHERE pack_id = ? AND episode_id = ? AND version = ? GROUP BY question_id, reason`);
   const reported = refs.length ? await env.DB.batch<{ question_id: string; reason: ReportReason; n: number }>(refs.map(([id, v]) => reportStmt.bind(packId, id, v))) : [];
+  const reviewStmt = env.DB.prepare('SELECT question_id, suggested, pulled, reviewed_at FROM quiz_question_reviews WHERE pack_id = ? AND episode_id = ? AND version = ?');
+  const reviews = refs.length ? await env.DB.batch<{ question_id: string; suggested: number | null; pulled: number; reviewed_at: string }>(refs.map(([id, v]) => reviewStmt.bind(packId, id, v))) : [];
   return {
     episodes: Object.fromEntries(refs.map(([id, version], i) => {
-      const questions: Record<string, { answered: number; correct: number; reports?: Partial<Record<ReportReason, number>> }> =
+      const questions: Record<string, {
+        answered: number; correct: number; reports?: Partial<Record<ReportReason, number>>;
+        /** The last nightly review of this version. */
+        review?: { suggested: number | null; pulled: boolean; reviewedAt: string };
+      }> =
         Object.fromEntries(rows[i]!.results.map(r => [r.question_id, { answered: r.answered, correct: r.correct }]));
       for (const r of reported[i]!.results) {
         const q = (questions[r.question_id] ??= { answered: 0, correct: 0 });
         (q.reports ??= {})[r.reason] = r.n;
+      }
+      for (const r of reviews[i]!.results) {
+        const q = (questions[r.question_id] ??= { answered: 0, correct: 0 });
+        q.review = { suggested: r.suggested, pulled: r.pulled === 1, reviewedAt: r.reviewed_at };
       }
       return [id, { version, questions }];
     })),
@@ -264,7 +283,8 @@ async function createRoom(env: Env, data: { packId?: unknown; rules?: unknown },
   let rules;
   try { rules = rulesFrom(data.rules); } catch (e) { if (e instanceof RoomError) throw new HttpError(400, e.message); throw e; }
   const refs = JSON.parse(pack.episodes) as [string, number][];
-  const episodes = await loadEpisodes(env, packId, refs);
+  const pulled = await pulledQuestions(env, packId, refs);
+  const episodes = (await loadEpisodes(env, packId, refs)).map(ep => withoutPulled(ep, pulled[ep.id]));
   const hostToken = randomId();
   for (let attempt = 0; attempt < 8; attempt++) {
     const letters = crypto.getRandomValues(new Uint8Array(4));
