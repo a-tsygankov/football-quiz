@@ -190,3 +190,12 @@ Verified on macOS (Apple M4 Max) with no FFmpeg installed:
 Firefox 162.0.1 checked by hand: works. In CI the `browser` job runs `test-browser-render` in Linux headless Chrome, so H.264 encoding and WebGL2 work there.
 
 Not checked: Safari, Windows (NVIDIA or Intel GPUs), and real broadcast footage side by side with the service renderer. Pixels are close to the service's but not identical: browser YUV to RGB conversion, a floating-point luma blur and a different H.264 encoder and bitrate.
+
+## Editor 0.11.0 and service 0.15.0 · title cards, one-off captions, pack re-render
+
+Redacted clips of "Top 5 Football Goals!" (YouTube Fk1YTBFFftM, 640 × 480, 25 fps) still showed the big centred title cards ("Nr. 5 / Roberto Carlos") and, in one episode, the broadcaster's own "Clarence Seedorf / Real Madrid" lower third. Measured on the real video: six cards, two centred light-grey lines (grey 231-234, saturation 15-19) between 29% and 56% of the height, no outline, fading in and out over about 0.6 s around a steady part of about 0.5 s, with the footage moving behind. Hiding now also covers:
+
+- Title cards: steady white strokes centred horizontally in a middle zone (5-95% wide, 10-74% high, 41 px top-hat at 1080p), kept when the run's mask is text-like and centred, and hidden from 0.7 s before to 0.7 s after the steady part with the tight mask.
+- One-off captions in the bottom zone (now down to 97% of the height) when their mask is text-like: many letter-sized pieces holding most of the strokes. Still pitch lines, badges and centre circles are not text-like.
+
+Both the service (`video-filters/captions.py`) and the in-browser engine (`browser/captions.js`) changed. `rerender_pack.py`, with `scripts/rerender-pack.ps1` and `.sh`, re-renders a saved pack from its source and `studio.json` settings through the running service and leaves pack content alone.

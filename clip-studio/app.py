@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.14.0'
-EDITOR_VERSION = '0.10.0'
+SERVICE_VERSION = '0.15.0'
+EDITOR_VERSION = '0.11.0'
 QUIZ_VERSION = '0.5.3'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 

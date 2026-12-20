@@ -6,7 +6,7 @@ import { demux } from './mp4.js';
 import { FrameReader, decoderSupported } from './decode.js';
 import { Renderer, maskBoxes } from './gl.js';
 import { NightPitch, defaultSigma, ANALYSIS_W, ANALYSIS_H } from './night.js';
-import { CaptionFinder, CaptionHider, analysisScale, strokes, zoneBox } from './captions.js';
+import { CaptionFinder, CaptionHider, TITLE_ZONE, TitleFinder, analysisScale, strokes, zoneBox } from './captions.js';
 import { muxMp4 } from './mux.js';
 import { zipStored } from './zip.js';
 
@@ -188,19 +188,21 @@ async function captionHider(s, progress) {
   if (s.captions) return s.captions;
   const scale = analysisScale(s.height);
   const aw = Math.max(2, Math.round(s.width * scale)), ah = Math.max(2, Math.round(s.height * scale));
-  const [x0, y0, x1, y1] = zoneBox(aw, ah);
+  const [x0, y0, x1, y1] = zoneBox(aw, ah), [t0, u0, t1, u1] = zoneBox(aw, ah, TITLE_ZONE);
   const gl = new Renderer(1, 1);
   try {
     const input = gl.input(), small = gl.target(aw, ah);
-    const finder = new CaptionFinder(aw, ah);
+    const finder = new CaptionFinder(aw, ah), titles = new TitleFinder(aw, ah);
     let done = 0;
     for await (const { frame } of s.reader.read(0, s.frames)) {
       try { await gl.upload(input, frame); } finally { frame.close(); }
       gl.resample(input, input.w, input.h, [0, 0, input.w, input.h], small, 1);
       finder.push(strokes(gl.read(small, x0, y0, x1 - x0, y1 - y0), x1 - x0, y1 - y0, ah));
-      if (++done % 10 === 0) progress('Scanning source for captions', (100 * done) / s.frames);
+      titles.push(strokes(gl.read(small, t0, u0, t1 - t0, u1 - u0), t1 - t0, u1 - u0, ah, true));
+      if (++done % 10 === 0) progress('Scanning source for captions and title cards', (100 * done) / s.frames);
     }
-    s.captions = { hider: new CaptionHider(finder.events(), aw, ah, s.fps), scale: [s.width / aw, s.height / ah] };
+    const events = [...finder.events(), ...titles.events()].sort((a, b) => a.start - b.start);
+    s.captions = { hider: new CaptionHider(events, aw, ah, s.fps), scale: [s.width / aw, s.height / ah] };
     return s.captions;
   } finally { gl.destroy(); }
 }

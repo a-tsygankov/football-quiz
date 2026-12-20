@@ -6,7 +6,7 @@ import { demux } from '../browser/mp4.js';
 import { muxMp4 } from '../browser/mux.js';
 import { zipStored, crc32 } from '../browser/zip.js';
 import { editPlan, outputDimensions } from '../browser/media.js';
-import { CaptionFinder, CaptionHider, dilateEllipse, zoneBox } from '../browser/captions.js';
+import { CaptionFinder, CaptionHider, TITLE_ZONE, TitleFinder, dilateEllipse, textLike, zoneBox } from '../browser/captions.js';
 import { gaussianWeights } from '../browser/gl.js';
 
 test('the tone curve matches solarize.curve_lut', () => {
@@ -142,4 +142,55 @@ test('fast caption strokes equal a naive white top-hat', async () => {
   const opened = filter(filter(gray, false), true);
   const want = gray.map((g, i) => (g - opened[i] > 60 && g > 170 && zone[4 * i + 1] < 60 ? 1 : 0));
   assert.deepEqual([...strokes(zone, zw, zh, 540)], [...want]); // 540 lines: an 11 px structuring element
+});
+
+/** Letter-like blocks: `count` glyphs of `gh` x `gw` pixels with 1 px holes, `gap` apart, from (x, y). */
+function letters(mask, zw, x, y, count, gw, gh, gap) {
+  for (let k = 0; k < count; k++) for (let dy = 0; dy < gh; dy++) for (let dx = 0; dx < gw; dx++) {
+    const px = x + k * (gw + gap) + dx, py = y + dy;
+    if (dx === 0 || dx === gw - 1 || dy === 0 || dy === gh - 1 || dy === gh >> 1) mask[py * zw + px] = 1;
+  }
+}
+
+test('text is told apart from still lines and blobs', () => {
+  const w = 300, h = 80, text = new Uint8Array(w * h), line = new Uint8Array(w * h);
+  letters(text, w, 10, 10, 10, 12, 20, 6);
+  for (let x = 0; x < w; x++) line[40 * w + x] = line[41 * w + x] = 1;
+  assert.equal(textLike(text, w, h, 540), true);
+  assert.equal(textLike(line, w, h, 540), false);
+});
+
+test('a centred title card is found and hidden through its fades', () => {
+  const aw = 640, ah = 480, [x0, y0, x1, y1] = zoneBox(aw, ah, TITLE_ZONE), zw = x1 - x0, zh = y1 - y0;
+  const finder = new TitleFinder(aw, ah);
+  const cardWidth = 12 * (20 + 8), left = Math.round((aw - cardWidth) / 2) - x0;
+  for (let n = 0; n < 80; n++) {
+    const mask = new Uint8Array(zw * zh);
+    if (n >= 30 && n < 50) { letters(mask, zw, left, 100, 12, 20, 40, 8); letters(mask, zw, left + 60, 160, 8, 20, 40, 8); }
+    mask[(n % zh) * zw + ((n * 37) % zw)] = 1;
+    finder.push(mask);
+  }
+  const events = finder.events();
+  assert.equal(events.length, 1);
+  assert.ok(events[0].title);
+  const hider = new CaptionHider(events, aw, ah, 25);
+  assert.equal(hider.plan(5), null);
+  assert.ok(hider.plan(events[0].start - 15) && hider.plan(events[0].end + 15), 'fades either side are covered');
+  const plan = hider.plan(40);
+  const at = (x, y) => plan.mask[2 * ((y - plan.origin[1]) * plan.w + (x - plan.origin[0]))];
+  assert.equal(at(x0 + left + 10, y0 + 120), 255);
+});
+
+test('still shapes in the middle are not title cards', () => {
+  const aw = 640, ah = 480, [x0, y0, x1, y1] = zoneBox(aw, ah, TITLE_ZONE), zw = x1 - x0, zh = y1 - y0;
+  const finder = new TitleFinder(aw, ah);
+  for (let n = 0; n < 60; n++) {
+    const mask = new Uint8Array(zw * zh);
+    for (let a = 0; a < 2000; a++) { // a centre circle under a still camera
+      const x = Math.round(aw / 2 - x0 + 80 * Math.cos(a)), y = Math.round(ah / 2 - y0 + 80 * Math.sin(a));
+      mask[y * zw + x] = mask[y * zw + x + 1] = 1;
+    }
+    finder.push(mask);
+  }
+  assert.deepEqual(finder.events(), []);
 });
