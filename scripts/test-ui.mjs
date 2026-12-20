@@ -107,13 +107,11 @@ try {
   await page.getByRole('link', {name: 'Download other-title -- 08.mp4', exact: true}).waitFor();
   assert.equal(await byId('nextIndex').inputValue(), '9');
 
+  // Quiz Arena gameplay is covered by scripts/test-quiz.mjs; check here that it opens from the editor's origin.
   await page.goto('/quiz/');
-  await byId('start').click();
-  await page.locator('input[name=a0]').fill('Ronaldinho');
-  await page.getByRole('button', {name: 'Lock answers'}).click();
-  await byId('result').filter({hasText: '4 / 10'}).waitFor();
+  await page.locator('button[data-pack="sample-classics"]').waitFor();
   assert.deepEqual(errors, []);
-  console.log('Import recovery, mobile and desktop layout, episode selection, accessible controls, and quiz passed');
+  console.log('Import recovery, mobile and desktop layout, episode selection, accessible controls, and quiz start passed');
 } finally {
   await browser.close();
 }

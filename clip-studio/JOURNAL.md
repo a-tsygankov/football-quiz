@@ -58,3 +58,11 @@ After the isolated-profile tests, installed Clip Studio in the laptop’s regula
 ## Service 0.5.1 · captions on new compilation templates
 
 Captions in FIFA's 2026 "Best Goals" video (125.9 s) stayed visible with "Hide burned-in captions" on. The detector only accepted captions starting at 9.5–11.5% of the frame width, the 1974–2014 compilation's margin; the 2026 captions start at about 15.5%. `video-filters/captions.py` now groups steady white text by its left edge and keeps a run when it starts at the old margin or when its edge recurs in another run, so each compilation's margin is learned from the clip. The caption zone now starts at 4% of the width. Service 0.5.1 so earlier renders are not reused; restart the service to load it.
+
+## Quiz Arena 0.2.0, service 0.6.0 (pack format 1)
+Quiz Arena now plays packs: a redacted clip, four-option questions with difficulty points, 50/50, an era hint, double or nothing and a streak bonus, then a reveal of the original clip. The player is TypeScript (`quiz-arena/src`). Compiled `app/` is committed so the laptop needs no Node. Pack format 1 is defined in `src/pack.ts` and `schema/pack-v1.schema.json`. The service lists the bundled sample pack and `quiz-packs/` (or `QUIZ_PACKS_DIR`) and serves pack files, using range requests for clips. The PWA follows the tools repo's default update mechanism. Verified in a Linux container (Node 22, Python 3.13, FFmpeg 6.1, Chromium 158):
+- `npm test` in quiz-arena: 24 passed.
+- `python -m unittest discover` in clip-studio: 18 OK.
+- `node scripts/test-quiz.mjs`, `test-ui.mjs` and `test-scrub.mjs` all passed.
+
+Sample clips are generated placeholders. Not yet checked: iOS Safari, the installed Windows app, and the first real pack built from Clip Studio exports.

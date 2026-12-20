@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.5.0, service 0.5.1 and Quiz Arena 0.1.1 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.5.0, service 0.6.0 and Quiz Arena 0.2.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -11,7 +11,7 @@ Install Python 3.10+, FFmpeg and ffprobe on PATH. Run from the repository root. 
 | Windows PowerShell | `./scripts/local-test.ps1` | `./scripts/local-test.ps1 -TestOnly` |
 | macOS or Linux | `bash scripts/local-test.sh` | `bash scripts/local-test.sh --test-only` |
 
-Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765/quiz/). Keep the service loopback-only. For the filter suite, use the project Python environment with pytest installed and run `python -m pytest -q tests` from `video-filters/`.
+Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765/quiz/). Keep the service loopback-only. For Quiz Arena logic, run `npm test` in `quiz-arena/`. For the browser check, run `node scripts/test-quiz.mjs` with the service running. For the filter suite, use the project Python environment with pytest installed and run `python -m pytest -q tests` from `video-filters/`.
 
 With Playwright and Chromium installed and the service running, run `node scripts/test-ui.mjs` and `node scripts/test-scrub.mjs` from the repository root. Set `CLIP_BASE_URL` to point them at a separate candidate service and `CLIP_BROWSER_CHANNEL` to select an installed browser such as `msedge`. The [CI workflow](.github/workflows/local-tests.yml) gives the dependency installation commands.
 
@@ -21,6 +21,6 @@ With Playwright and Chromium installed and the service running, run `node script
 2. **Check the workspace.** At the actual display scale, open the Episodes drawer. Check that the full picture, timeline and primary cutting controls fit without page scrolling.
 3. **Export and inspect.** Expand Finish & export. Check original and lower dimensions after crop, including a portrait source. Export selected episodes individually and together. Check the MP4 dimensions and absence of audio with ffprobe. Open the ZIP and compare names and contents with the individual downloads. Changing the source or prefix starts a new numbering batch.
 4. **Check reuse and appearance.** Repeat an identical export and check reuse. Render a second night-pitch range with captions enabled and verify the source scan is reused. Inspect grass, player outlines and caption masking on real footage. Moving faces and shirt numbers can remain visible.
-5. **Windows and quiz.** Launch Clip Studio from Start, check the standalone window and confirm an editor update notice preserves an open cut. Exercise Quiz Arena scoring, hints and restart in the browser. Use a separate browser profile for offline or installation tests.
+5. **Windows and quiz.** Launch Clip Studio from Start, check the standalone window and confirm an editor update notice preserves an open cut. Play the Quiz Arena sample pack. Check that the redacted clip replays, that 50/50, the era hint and double or nothing change the potential points, and that locking shows the original clip and the score. Then check the final summary and Play again. Use a separate browser profile for offline or installation tests.
 
 Render jobs are serialized. Project edits are held in the page, and the service keeps media and caches for the current session. Download exports before stopping the service and finish edits before reloading the page. The [journal](clip-studio/JOURNAL.md) records tested hardware, encoder compatibility, measurements and physical-device coverage.

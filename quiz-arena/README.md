@@ -1,0 +1,53 @@
+# Quiz Arena 0.2.0
+
+Quiz Arena plays quiz packs solo in the browser. Each episode shows a redacted clip that can be replayed freely, a set of multiple-choice questions and hints. Locking the answers reveals the original clip, the correct answers and the points.
+
+Open <http://127.0.0.1:8765/quiz/> while the Clip Studio service is running. The service lists the bundled sample pack and every pack in `quiz-packs/` at the repository root. Set `QUIZ_PACKS_DIR` to use another folder. A local pack with the same id as a sample replaces it. `quiz-packs/` is ignored by git, so footage stays on your computer.
+
+## Rules
+
+| Difficulty | Label | Points |
+| --- | --- | --- |
+| 1 | Easy | 100 |
+| 2 | Fair | 200 |
+| 3 | Hard | 300 |
+| 4 | Expert | 500 |
+| 5 | Legend | 800 |
+
+- **50/50** removes two wrong options and halves that question's points.
+- **Era hint** shows the decade. It costs 25% on year, team, winner and competition questions in that episode.
+- **Double or nothing** doubles a right answer. A wrong answer loses the question's points.
+- Wrong answers otherwise score zero. Optional questions can be skipped.
+- **Streak bonus:** each perfect episode in a row adds 10% of that episode's points, up to 50%.
+
+## Making a pack
+
+Create a folder `quiz-packs/<pack-id>/` with a `pack.json` file and a `media/` folder. Export the redacted episode from Clip Studio and put it in `media/`. Export the same range again without filters as the original. Copy [the sample pack](packs/sample-classics/pack.json) as a starting point.
+
+The format is defined in [src/pack.ts](src/pack.ts) and [schema/pack-v1.schema.json](schema/pack-v1.schema.json). Key rules:
+
+- Ids are lowercase slugs. The pack id must match its folder name.
+- Each episode has `media.redacted` and `media.original` paths inside the pack folder, its facts, a one-line `reveal`, and at least one required question.
+- Every fact needs `"verified": true`. The player refuses packs with unchecked facts.
+- Each question has exactly four options and exactly one correct option. `source` records who wrote the option: `designer`, `studio` or `server`. `locked: true` keeps an option when options are regenerated later.
+
+The player checks a pack when it opens and lists the first problems it finds.
+
+## Installing and updates
+
+Quiz Arena installs as its own app (scope `/quiz/`) from Chrome or Edge. Its service worker precaches only the player shell for this release. Packs, clips and `version.json` always come from the local service. On every start, on return to the tab and on reconnect, the player compares its bundled version with `/quiz/version.json`. It also asks the worker to check for an update. A different version, newer or rolled back, shows a banner with Reload and Dismiss. During a game, Reload asks once before ending it. The new release activates only after Reload, following the default update mechanism in the shared `pwa-reference` (a-tsygankov/tools).
+
+The version lives in `src/version.ts`, `package.json`, `package-lock.json`, `quiz-worker.js` and `QUIZ_VERSION` in `clip-studio/app.py`. `clip-studio/test_quiz.py` fails if they differ. See [DESIGN.md](DESIGN.md) for the UI contract.
+
+## Development
+
+The player is written in TypeScript in `src/`. The compiled ES modules in `app/` are committed, so the Windows laptop needs only Python to play. After changing `src/`, run the following from `quiz-arena/`:
+
+```
+npm install
+npm test        # compiles src/ to app/, then runs the schema and scoring tests
+```
+
+Commit `app/` with the source. CI fails when they differ. The browser test `scripts/test-quiz.mjs` plays the sample pack against a running service.
+
+The bundled sample clips are placeholders. Its facts and options describe real matches. Each fact links to its source.
