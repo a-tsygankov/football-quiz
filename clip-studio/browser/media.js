@@ -4,7 +4,7 @@
 
 import { demux } from './mp4.js';
 import { FrameReader, decoderSupported } from './decode.js';
-import { Renderer } from './gl.js';
+import { Renderer, maskBoxes } from './gl.js';
 import { NightPitch, defaultSigma, ANALYSIS_W, ANALYSIS_H } from './night.js';
 import { CaptionFinder, CaptionHider, analysisScale, strokes, zoneBox } from './captions.js';
 import { muxMp4 } from './mux.js';
@@ -128,22 +128,6 @@ export function outputDimensions(width, height, resolution) {
   const short = Math.min(width, height);
   if (resolution > short) throw Error('Export resolution exceeds the cropped source dimensions');
   return [width, height].map((size) => 2 * Math.floor((size * resolution + short) / (2 * short)));
-}
-
-function maskBoxes(masks, fps, count, [x, y, cw, ch], w, h) {
-  if (masks == null) return [];
-  if (!Array.isArray(masks) || masks.length > 20) throw Error('Use up to 20 masks');
-  const boxes = [];
-  for (const m of masks) {
-    const v = ['x', 'y', 'w', 'h', 'start', 'end'].map((k) => Number(m?.[k]));
-    const [mx, my, mw, mh, start, end] = v;
-    if (!v.every(Number.isFinite) || !(mx >= 0 && mx <= 100 && my >= 0 && my <= 100 && mw > 0 && mw <= 100 && mh > 0 && mh <= 100 && start >= 0 && start < end)) throw Error('Invalid mask');
-    const lo = Math.max(0, Math.round(start * fps)), hi = Math.min(count, Math.round(end * fps));
-    const x0 = Math.max(0, Math.round((w * mx) / 100) - x), y0 = Math.max(0, Math.round((h * my) / 100) - y);
-    const x1 = Math.min(cw, Math.round((w * (mx + mw)) / 100) - x), y1 = Math.min(ch, Math.round((h * (my + mh)) / 100) - y);
-    if (x1 > x0 && y1 > y0 && hi > lo) boxes.push([x0, y0, x1, y1, lo, hi]);
-  }
-  return boxes;
 }
 
 // ---------- Encoder ----------

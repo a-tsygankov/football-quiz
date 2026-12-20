@@ -130,9 +130,24 @@ const lookReady = import(
 )
   .then((m) => new m.FilterPreview($("video"), $("look")))
   .catch(() => null);
-function syncLook() {
-  lookReady.then((look) => look?.set(source ? $("filter").value : "none"));
+/** The quiz panel's masks of these episodes (source seconds, percent of the frame). */
+function episodeMasks(list) {
+  return window.clipStudio?.masksFor?.(list) ?? [];
 }
+function syncLook() {
+  lookReady.then((look) => {
+    if (!look) return;
+    look.setMasks(source ? episodeMasks(segments) : [], fps);
+    look.set(source ? $("filter").value : "none");
+  });
+}
+function syncMasks() {
+  lookReady.then((look) =>
+    look?.setMasks(source ? episodeMasks(segments) : [], fps),
+  );
+}
+document.addEventListener("clipstudio:masks", syncMasks);
+document.addEventListener("clipstudio:change", syncMasks);
 $("filter").onchange = () => {
   $("hideCaptions").disabled = $("filter").value !== "night";
   syncLook();
@@ -410,7 +425,8 @@ $("file").onchange = () => {
 };
 /** Renders in the browser for browser sources, otherwise in the local service. */
 async function renderEdit(body, masks) {
-  if (sourceEngine !== "browser") return call("/export", body, true);
+  if (sourceEngine !== "browser")
+    return call("/export", masks ? { ...body, masks } : body, true);
   progress("Preparing the renderer");
   return engine.render(body, progress, masks);
 }
@@ -464,7 +480,7 @@ $("export").onclick = async () => {
       resolution: exportResolution(),
       filter: $("filter").value,
       hideCaptions: $("hideCaptions").checked,
-    });
+    }, episodeMasks(segments));
     $("output").src = d.url;
     const entry = addDownload(d);
     $("download").href = entry.href;
@@ -777,7 +793,10 @@ async function exportSelected(separate) {
     for (const output of outputs) {
       $("status").textContent =
         "Rendering file " + (completed + 1) + " of " + outputs.length + "…";
-      const d = await renderEdit({ ...settings, segments: output });
+      const d = await renderEdit(
+        { ...settings, segments: output },
+        episodeMasks(output),
+      );
       addDownload(d);
       completed++;
     }

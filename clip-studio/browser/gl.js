@@ -80,6 +80,26 @@ export function gaussianWeights(sigma, tapsPerSigma = 3) {
   return { weights, radius };
 }
 
+/**
+ * Mask rectangles (percent of the source frame, source seconds) as boxes in a crop of the frame:
+ * [x0, y0, x1, y1, firstFrame, endFrame]. Follows the service's mask_plan and mask_boxes.
+ */
+export function maskBoxes(masks, fps, count, [x, y, cw, ch], w, h) {
+  if (masks == null) return [];
+  if (!Array.isArray(masks) || masks.length > 200) throw Error('Use up to 200 masks');
+  const boxes = [];
+  for (const m of masks) {
+    const v = ['x', 'y', 'w', 'h', 'start', 'end'].map((k) => Number(m?.[k]));
+    const [mx, my, mw, mh, start, end] = v;
+    if (!v.every(Number.isFinite) || !(mx >= 0 && mx <= 100 && my >= 0 && my <= 100 && mw > 0 && mw <= 100 && mh > 0 && mh <= 100 && start >= 0 && start < end)) throw Error('Invalid mask');
+    const lo = Math.max(0, Math.round(start * fps)), hi = Math.min(count, Math.round(end * fps));
+    const x0 = Math.max(0, Math.round((w * mx) / 100) - x), y0 = Math.max(0, Math.round((h * my) / 100) - y);
+    const x1 = Math.min(cw, Math.round((w * (mx + mw)) / 100) - x), y1 = Math.min(ch, Math.round((h * (my + mh)) / 100) - y);
+    if (x1 > x0 && y1 > y0 && hi > lo) boxes.push([x0, y0, x1, y1, lo, hi]);
+  }
+  return boxes;
+}
+
 export class Renderer {
   constructor(width, height) {
     this.canvas = new OffscreenCanvas(width, height);

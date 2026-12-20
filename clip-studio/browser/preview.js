@@ -1,7 +1,8 @@
 // Live filter preview: draws each frame of the source <video> through the export's WebGL filters
 // into a canvas laid over the player, so the chosen look shows while scrubbing and playing.
-// Captions are not hidden here: that needs a scan of the whole source and happens at export.
-import { Renderer } from './gl.js';
+// Episode masks are filled like the export fills them. Captions are not hidden here: that needs a
+// scan of the whole source and happens at export.
+import { Renderer, maskBoxes } from './gl.js';
 import { NightPitch, defaultSigma, ANALYSIS_W, ANALYSIS_H } from './night.js';
 
 const MAX_WIDTH = 1280;
@@ -13,6 +14,10 @@ export class FilterPreview {
     this.canvas = canvas;
     this.ctx = canvas.getContext('bitmaprenderer');
     this.filter = 'none';
+    this.masks = [];
+    this.maskKey = '[]';
+    this.fps = 0;
+    this.time = 0;
     this.look = new NightPitch();
     this.gl = null;
     this.size = '';
@@ -28,13 +33,24 @@ export class FilterPreview {
   }
 
   get active() {
-    return this.filter !== 'none' && !this.failed && this.video.videoWidth > 0;
+    return (this.filter !== 'none' || this.masks.length > 0) && !this.failed && this.video.videoWidth > 0;
   }
 
   /** Chooses the filter to show: night, gray, neutral or none (none hides the preview). */
   set(filter) {
     this.filter = filter;
     this.look.seek();
+    this.sync();
+    this.draw();
+  }
+
+  /** Masks in percent of the source frame and source seconds, as the export takes them. */
+  setMasks(masks, fps) {
+    const key = JSON.stringify([masks, fps]);
+    if (key === this.maskKey) return;
+    this.maskKey = key;
+    this.masks = masks.slice(0, 200);
+    this.fps = fps;
     this.sync();
     this.draw();
   }
@@ -64,8 +80,9 @@ export class FilterPreview {
   watch() {
     const v = this.video;
     if (this.callback || !this.active || !v.requestVideoFrameCallback) return;
-    this.callback = v.requestVideoFrameCallback(() => {
+    this.callback = v.requestVideoFrameCallback((_, meta) => {
       this.callback = 0;
+      this.time = meta.mediaTime;
       this.draw();
       if (!v.paused) this.watch();
     });
@@ -122,6 +139,11 @@ export class FilterPreview {
       this.look.observe(gl.read(this.analysis));
     }
     gl.filter(this.input, this.out, { x: 0, y: 0, w, h }, this.filter, this.look.lut, this.sigma);
+    if (this.masks.length && this.fps) {
+      const count = Math.round(v.duration * this.fps) || 1;
+      const time = v.paused ? v.currentTime : this.time || v.currentTime;
+      gl.masks(this.out, maskBoxes(this.masks, this.fps, count, [0, 0, w, h], w, h), Math.floor(time * this.fps + 1e-3));
+    }
     gl.resample(this.out, w, h, [0, 0, w, h], null);
     this.ctx.transferFromImageBitmap(gl.canvas.transferToImageBitmap());
   }

@@ -85,6 +85,26 @@ try {
   assert.ok(preview.gray <= 3, 'gray preview has no colour: ' + preview.gray);
   assert.deepEqual([preview.controls, preview.hiddenAtNone, preview.controlsAtNone], [false, true, true]);
 
+  // Episode masks from the quiz panel fill the preview too, even with no filter.
+  const maskPreview = await page.evaluate(async () => {
+    const own = window.clipStudio.masksFor, filter = document.querySelector('#filter'), look = document.querySelector('#look');
+    window.clipStudio.masksFor = () => [{x: 0, y: 0, w: 50, h: 50, start: 0, end: 3}];
+    filter.value = 'none'; filter.dispatchEvent(new Event('change'));
+    await new Promise(r => setTimeout(r, 500));
+    const c = new OffscreenCanvas(32, 24), x = c.getContext('2d');
+    x.drawImage(look, 0, 0, 32, 24);
+    const d = x.getImageData(2, 2, 12, 8).data;
+    let spread = 0;
+    for (let i = 4; i < d.length; i += 4) for (let k = 0; k < 3; k++) spread = Math.max(spread, Math.abs(d[i + k] - d[k]));
+    const shown = !look.hidden;
+    window.clipStudio.masksFor = own;
+    filter.value = 'night'; filter.dispatchEvent(new Event('change'));
+    document.dispatchEvent(new CustomEvent('clipstudio:masks'));
+    return {shown, spread};
+  });
+  assert.ok(maskPreview.shown, 'masks show the preview with no filter');
+  assert.ok(maskPreview.spread <= 2, 'masked preview area is one colour: ' + maskPreview.spread);
+
   // Reads an export back with the engine: size, frame count, and RGB at points of chosen frames.
   async function inspect(href, frames, points) {
     return page.evaluate(async ({href, frames, points}) => {

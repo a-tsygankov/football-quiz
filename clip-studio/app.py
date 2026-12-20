@@ -390,7 +390,7 @@ def output_dimensions(width, height, resolution):
 def mask_plan(masks, fps, count):
     """Converts masks in percent of the source frame and source seconds to cropped pixel boxes and frame ranges."""
     if masks is None: return ()
-    if not isinstance(masks,list) or len(masks)>20: raise ValueError('Use up to 20 masks')
+    if not isinstance(masks,list) or len(masks)>200: raise ValueError('Use up to 200 masks')
     plan=[]
     for m in masks:
         try: values=[float(m[k]) for k in ('x','y','w','h','start','end')]
@@ -538,7 +538,7 @@ def export():
     d=request.get_json()
     job=job_id(request.args.get('job'))
     report(job,'Waiting for renderer')
-    key,dimensions,cached,codec=render(d,job)
+    key,dimensions,cached,codec=render(d,job,d.get('masks'))
     if cached: return jsonify(id=key,url='/media/'+key,cached=True,width=dimensions[0],height=dimensions[1])
     report(job,'Export ready',100)
     return jsonify(id=key,url='/media/'+key,cached=False,encoder=codec,width=dimensions[0],height=dimensions[1])

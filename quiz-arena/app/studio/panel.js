@@ -60,6 +60,10 @@ function save(store) {
         delete store[k];
     localStorage.setItem(STORE, JSON.stringify(store));
 }
+bridge.masksFor = ranges => {
+    const title = bridge.state().sourceTitle, store = readStore();
+    return ranges.flatMap(r => store[`${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`]?.masks ?? []);
+};
 function update(change, rerender = false) {
     const s = bridge.state();
     const key = keyOf(s);
@@ -70,6 +74,7 @@ function update(change, rerender = false) {
     change(e);
     e.touched = Date.now();
     save(store);
+    document.dispatchEvent(new CustomEvent('clipstudio:masks'));
     if (rerender)
         render();
     else {
