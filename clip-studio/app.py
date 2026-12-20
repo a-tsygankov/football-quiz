@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.7.0'
-EDITOR_VERSION = '0.6.0'
+SERVICE_VERSION = '0.8.0'
+EDITOR_VERSION = '0.7.0'
 QUIZ_VERSION = '0.2.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
@@ -114,7 +114,7 @@ def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
 
 QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
-QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/authoring.js','app/studio/panel.js'}
+QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
 PACK_ID=re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 
 def pack_dirs():
@@ -606,5 +606,49 @@ def studio_save():
         write_json(folder/'studio.json',studio)
     report(job,'Episode saved',100)
     return jsonify(pack=pack_id,episode=ep_id,episodes=len(saved['episodes']),redacted=f'/quiz/packs/{pack_id}/{episode["media"]["redacted"]}',original=f'/quiz/packs/{pack_id}/{episode["media"]["original"]}')
+
+# ---------- Wrong-option catalog and the AI helper ----------
+
+import catalog, ai_helper
+
+@app.get('/quiz/studio/catalog')
+def studio_catalog():
+    rules,origin=catalog.rules()
+    return no_store(jsonify(entities=catalog.entities(),rules=rules,rulesOrigin=origin,cache=str(catalog.cache_path())))
+
+@app.post('/quiz/studio/catalog/lookup')
+def studio_lookup():
+    """Finds one player or team on Wikidata, caches it, and with expand=true caches teammates too."""
+    d=request.get_json() or {}
+    name=str(d.get('name') or '').strip()[:120]; kind=d.get('type')
+    if not name or kind not in ('player','team',None): raise ValueError('Give a player or team name')
+    wiki=catalog.Wikidata()
+    try:
+        entity=catalog.find(name,kind)
+        fetched=False
+        if entity is None or (d.get('expand') and not entity.get('wikidata')):
+            entity=wiki.lookup(name,kind); fetched=True
+        found=[entity] if fetched else []
+        if d.get('expand') and entity['type']=='player': found+=wiki.teammates(entity)
+        added=catalog.remember(found) if found else 0
+    except catalog.LookupError_ as e: return jsonify(error=str(e)),404
+    except catalog.Unreachable as e: return jsonify(error=str(e)),502
+    return no_store(jsonify(entity=entity,added=added))
+
+@app.get('/quiz/studio/ai')
+def studio_ai_status(): return no_store(jsonify(ai_helper.status()))
+
+@app.post('/quiz/studio/ai/suggest')
+def studio_ai_suggest():
+    """Frames from the episode plus the title go to Claude; suggestions come back for review."""
+    d=request.get_json() or {}
+    start,end=float(d['start']),float(d['end'])
+    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
+    shots=ai_helper.frames(source(d['id']),start,end)
+    if not shots: raise ValueError('Could not read frames from this episode')
+    try: result,model=ai_helper.suggest({**d,'start':start,'end':end},shots)
+    except ai_helper.Unavailable as e: return jsonify(error=str(e),retry=False),503
+    except ai_helper.Failed as e: return jsonify(error=str(e),retry=True),502
+    return no_store(jsonify(**result,model=model,frames=[t for t,_ in shots]))
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)

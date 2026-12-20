@@ -1,0 +1,18 @@
+{
+  "format": "football-quiz/distractor-rules",
+  "formatVersion": 1,
+  "note": "Rules Clip Studio uses to rank wrong options for player and team questions. Edit weights, switch rules off with \"enabled\": false, or copy this file to quiz-packs/distractors.json to override it locally. A candidate's score is the sum of the weights of the rules it matches.",
+  "minScore": 3,
+  "rules": [
+    { "id": "same-position", "entity": "player", "weight": 3, "requireFor": ["goalkeeper"], "label": "Same position", "description": "Plays the same position as the correct player. Goalkeeper questions only offer goalkeepers." },
+    { "id": "same-era", "entity": "player", "weight": 3, "required": true, "label": "Same era", "description": "Was playing in the episode's year, or, without a year, overlapped the correct player's career. Required, because a player from another era is easy to rule out." },
+    { "id": "match-team", "entity": "player", "weight": 4, "maxPicks": 1, "label": "Played for a team in this match", "description": "Played for one of the two teams. At most one such option, so the options do not give the teams away." },
+    { "id": "teammate", "entity": "player", "weight": 2, "label": "Teammate", "description": "Shared a club or national team with the correct player." },
+    { "id": "same-nationality", "entity": "player", "weight": 2, "label": "Same nationality", "description": "Same country as the correct player." },
+    { "id": "similar-fame", "entity": "player", "weight": 1, "label": "Similar fame", "description": "About as well known as the correct player, so no option stands out as obscure." },
+    { "id": "same-kind", "entity": "team", "weight": 0, "required": true, "label": "Club or national team", "description": "Clubs are swapped for clubs and national teams for national teams." },
+    { "id": "same-country", "entity": "team", "weight": 3, "label": "Same country", "description": "A club from the same country." },
+    { "id": "same-confederation", "entity": "team", "weight": 3, "label": "Same confederation", "description": "A national team from the same confederation." },
+    { "id": "similar-fame", "entity": "team", "weight": 1, "label": "Well known", "description": "Prefers teams that appear often in the catalog." }
+  ]
+}

@@ -4,8 +4,12 @@
 
 import {
   FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
-  generateQuestions, slug, toEpisode, type EpisodeDraft, type QuestionDraft,
+  generateQuestions, leakWarnings, slug, toEpisode, type EpisodeDraft, type OptionDraft, type QuestionDraft,
 } from '../authoring.js';
+import {
+  Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities,
+  type Entity, type Pick, type RuleSet,
+} from '../distractors.js';
 import { EVENT_TYPES, OPTIONS_PER_QUESTION, type Difficulty, type EventType, type FactKind, type Pack } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS } from '../scoring.js';
 
@@ -44,6 +48,24 @@ let drawing = false;
 let message: { text: string; error: boolean; links?: [string, string][] } | null = null;
 let lastKey = '';
 
+// Wrong-option engine state: the catalog and rules come from the service.
+let catalog: Catalog | null = null;
+let rules: RuleSet | null = null;
+/** Per question kind: a problem from the last suggestion, or a difficulty hint. */
+const notes = new Map<string, { problem?: string; hint?: { difficulty: Difficulty; reasons: string[] } }>();
+const busyKinds = new Set<string>();
+
+interface AiFact { kind: FactKind; value: string; confidence: 'low' | 'medium' | 'high'; evidence: string }
+interface AiResult {
+  facts: AiFact[]; intro: string; reveal: string; prompts: { kind: FactKind; prompt: string }[];
+  picks: { kind: FactKind; labels: string[]; reason: string }[]; notes: string; model: string;
+}
+/** The AI helper's states, as the ui-ai skill lists them. */
+type AiState = { state: 'idle' } | { state: 'running'; controller: AbortController } | { state: 'done'; result: AiResult; at: Date }
+  | { state: 'cancelled' } | { state: 'failed'; error: string; retry: boolean };
+let ai: AiState = { state: 'idle' };
+let aiAvailable: { available: boolean; reason?: string; model?: string } = { available: false };
+
 // ---------- Drafts, kept in localStorage so a reload or an update never loses them ----------
 
 function readStore(): Record<string, Entry & { touched: number }> {
@@ -81,6 +103,18 @@ function update(change: (e: Entry) => void, rerender = false) {
 }
 
 // ---------- Packs ----------
+
+async function loadCatalog() {
+  try {
+    const r = await fetch('/quiz/studio/catalog', { cache: 'no-store' });
+    const d = (await r.json()) as { entities: Entity[]; rules: RuleSet };
+    catalog = new Catalog(d.entities);
+    rules = d.rules;
+  } catch { catalog = null; rules = null; }
+  try {
+    aiAvailable = await (await fetch('/quiz/studio/ai', { cache: 'no-store' })).json();
+  } catch { aiAvailable = { available: false, reason: 'The local service is not running.' }; }
+}
 
 async function loadPacks() {
   try {
@@ -159,6 +193,7 @@ function render() {
         <label class="inline">Add a fact<select id="qAddFact"><option value="">Choose…</option>${factKindsFor(draft.eventType).filter(k => !draft.facts.some(f => f.kind === k)).map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
       </fieldset>
     </div>
+    ${aiSection()}
     <fieldset class="quiz-questions"><legend>Questions</legend>
       <div class="buttons"><button id="qBuild" class="accent">Build questions from facts</button><small>Each filled fact with a template becomes a question. Your edits are kept.</small></div>
       ${draft.questions.map((q, i) => questionCard(draft, q, i)).join('')}
@@ -176,6 +211,7 @@ function render() {
     </fieldset>
     <div class="quiz-save">
       <ul id="qProblems" aria-live="polite"></ul>
+      <ul id="qLeaks" aria-live="polite"></ul>
       <button id="qSave" class="accent">Render and save episode</button>
       <p id="qMessage" role="status"></p>
     </div>`;
@@ -196,16 +232,44 @@ function questionCard(draft: EpisodeDraft, q: QuestionDraft, i: number) {
       <label class="check"><input type="checkbox" data-q="${i}" data-key="optional" ${q.optional ? 'checked' : ''}> Optional</label>
       <button data-remove-q="${i}" aria-label="Remove question ${i + 1}">Remove</button>
     </div>
+    ${hintLine(q, i)}
     <ol class="quiz-options">
       <li class="correct"><span>✓ ${esc(correct || `fill in ${FACT_LABELS[q.kind]}`)}</span><small>from the ${esc(FACT_LABELS[q.kind].toLowerCase())} fact</small></li>
       ${wrong.map((o, j) => `<li>
         <input data-q="${i}" data-wrong="${j}" value="${esc(o.label)}" aria-label="Wrong option ${j + 1} for ${esc(q.prompt)}" placeholder="Wrong option ${j + 1}">
-        <small class="badge">${o.label ? esc(o.source === 'studio' ? `suggested: ${(o.rules ?? []).join(', ')}` : o.source) : ''}</small>
+        <small class="badge" title="${esc(ruleTitles(o, q.kind))}">${o.label ? esc(badge(o, q.kind)) : ''}</small>
         <label class="check"><input type="checkbox" data-q="${i}" data-lock="${j}" ${o.locked ? 'checked' : ''}> Lock</label>
       </li>`).join('')}
     </ol>
-    <button data-suggest="${i}">Suggest missing options</button>
+    <div class="buttons">
+      <button data-suggest="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>${busyKinds.has(q.kind) ? 'Looking up…' : 'Suggest missing options'}</button>
+      ${PLAYER_KINDS.includes(q.kind) ? `<button data-expand="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>Find more on Wikidata</button>` : ''}
+      ${notes.get(q.kind)?.problem ? `<small class="quiz-note">${esc(notes.get(q.kind)!.problem)}</small>` : ''}
+    </div>
   </div>`;
+}
+
+/** Labels for the rules authoring.ts applies to years, winners and scores. */
+const BUILT_IN_RULES: Record<string, string> = {
+  'ai-pick': 'AI pick', 'tournament-cycle': 'Tournament cycle', 'same-era': 'Nearby year', 'match-teams': 'From this match', 'near-score': 'Close score',
+};
+/** Badge text: who made the option, and for suggestions the rules it matched. */
+function badge(o: OptionDraft, kind: FactKind) {
+  if (o.source !== 'studio') return o.source;
+  const engine = ENTITY_KINDS.includes(kind);
+  const labels = (o.rules ?? []).map(id => (engine ? rules?.rules.find(r => r.id === id)?.label : undefined) ?? BUILT_IN_RULES[id] ?? id);
+  return labels.length ? `suggested: ${labels.join(' · ')}` : 'suggested';
+}
+function ruleTitles(o: OptionDraft, kind: FactKind) {
+  if (!ENTITY_KINDS.includes(kind)) return '';
+  return (o.rules ?? []).map(id => (id === 'ai-pick' ? 'Picked by the AI helper from the catalog candidates.' : rules?.rules.find(r => r.id === id)?.description ?? '')).filter(Boolean).join(' ');
+}
+
+function hintLine(q: QuestionDraft, i: number) {
+  const hint = notes.get(q.kind)?.hint;
+  if (!hint || hint.difficulty === q.difficulty) return '';
+  return `<p class="quiz-hint">Suggested difficulty: <strong>${DIFFICULTY_LABELS[hint.difficulty]} · ${BASE_POINTS[hint.difficulty]}</strong>${hint.reasons.length ? ` (${esc(hint.reasons.join('; '))})` : ''}
+    <button data-apply-hint="${i}">Use it</button></p>`;
 }
 
 function renderProblems() {
@@ -217,6 +281,8 @@ function renderProblems() {
   const meta = packMeta();
   if (!meta.title) problems.unshift('Give the new pack a title.');
   list.innerHTML = problems.map(p => `<li>${esc(p)}</li>`).join('');
+  const leaks = document.getElementById('qLeaks');
+  if (leaks) leaks.innerHTML = leakWarnings(e.draft).map(w => `<li>Possible giveaway: ${esc(w)}</li>`).join('');
   const s = bridge.state();
   saveButton.disabled = s.busy || problems.length > 0;
   const status = document.getElementById('qMessage')!;
@@ -284,7 +350,11 @@ function wireEpisode() {
     });
     el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', handler);
   });
-  $('qBuild').onclick = () => update(e => { e.draft = generateQuestions(e.draft); }, true);
+  $('qBuild').onclick = () => {
+    update(e => { e.draft = generateQuestions(e.draft); }, true);
+    const e = entry();
+    e?.draft.questions.forEach((q, i) => { if (usesEngine(e.draft, q.kind)) void suggestOptions(i, false); });
+  };
 
   body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-q][data-key]').forEach(el => {
     const handler = () => update(e => {
@@ -314,11 +384,19 @@ function wireEpisode() {
     });
   });
   body.querySelectorAll<HTMLButtonElement>('[data-suggest]').forEach(b => {
+    b.onclick = () => void suggestOptions(Number(b.dataset.suggest), false);
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-expand]').forEach(b => {
+    b.onclick = () => void suggestOptions(Number(b.dataset.expand), true);
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-apply-hint]').forEach(b => {
     b.onclick = () => update(e => {
-      const i = Number(b.dataset.suggest);
-      e.draft.questions[i] = fillSuggestions(e.draft, e.draft.questions[i]!);
+      const q = e.draft.questions[Number(b.dataset.applyHint)]!;
+      const hint = notes.get(q.kind)?.hint;
+      if (hint) q.difficulty = hint.difficulty;
     }, true);
   });
+  wireAi();
   body.querySelectorAll<HTMLButtonElement>('[data-remove-q]').forEach(b => {
     b.onclick = () => update(e => { e.draft.questions.splice(Number(b.dataset.removeQ), 1); }, true);
   });
@@ -431,12 +509,196 @@ async function saveEpisode() {
   }
 }
 
+// ---------- Smart wrong options ----------
+
+const factOf = (d: EpisodeDraft, kind: FactKind) => d.facts.find(f => f.kind === kind)?.value.trim() ?? '';
+
+/**
+ * Players and teams come from the catalog engine. A winner question uses it only when
+ * the episode also asks for the teams: offering both teams as options would give them away.
+ */
+function usesEngine(d: EpisodeDraft, kind: FactKind) {
+  if (kind === 'winner') return d.questions.some(q => q.kind === 'teams');
+  return ENTITY_KINDS.includes(kind);
+}
+
+function contextFor(d: EpisodeDraft, q: QuestionDraft, exclude: string[]) {
+  const year = Number(factOf(d, 'year')) || Number(factOf(d, 'date').slice(0, 4)) || undefined;
+  const teams = splitTeams(factOf(d, 'teams'));
+  return { correct: factOf(d, q.kind), kind: q.kind, year, matchTeams: teams.length === 2 ? teams : undefined, exclude };
+}
+
+async function lookup(name: string, type: 'player' | 'team', expand: boolean) {
+  const r = await fetch('/quiz/studio/catalog/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, type, expand }) });
+  const d = await r.json() as { error?: string };
+  if (!r.ok) throw new Error(d.error || 'Lookup failed');
+  await loadCatalog();
+}
+
+/** Fills the empty and unlocked suggested slots of one question from the engine. */
+async function suggestOptions(i: number, expand: boolean) {
+  const e = entry();
+  const q = e?.draft.questions[i];
+  if (!e || !q) return;
+  if (!usesEngine(e.draft, q.kind)) { update(x => { x.draft.questions[i] = fillSuggestions(x.draft, x.draft.questions[i]!); }, true); return; }
+  if (!catalog || !rules) await loadCatalog();
+  if (!catalog || !rules) { notes.set(q.kind, { problem: 'The catalog is not available. Is the local service running?' }); render(); return; }
+  notes.set(q.kind, {});
+  const correct = factOf(e.draft, q.kind);
+  if (!correct) { notes.set(q.kind, { problem: `Fill in ${FACT_LABELS[q.kind]} first.` }); render(); return; }
+  const names = q.kind === 'teams' ? splitTeams(correct) : [correct];
+  const type = PLAYER_KINDS.includes(q.kind) ? 'player' : 'team';
+  const missing = names.filter(n => !catalog!.find(n, type));
+  if (missing.length || expand) {
+    busyKinds.add(q.kind); render();
+    try {
+      for (const n of expand ? names : missing) await lookup(n, type, expand);
+    } catch (err) {
+      notes.set(q.kind, { problem: (err as Error).message });
+    } finally { busyKinds.delete(q.kind); }
+  }
+  update(x => {
+    const question = x.draft.questions[i];
+    if (!question || question.kind !== q.kind) return;
+    const keep = question.wrong.filter(o => o.label.trim() && (o.locked || o.source === 'designer'));
+    const ctx = contextFor(x.draft, question, keep.map(o => o.label));
+    const result = suggestEntities(catalog!, rules!, ctx, 3 - keep.length);
+    const picks: OptionDraft[] = result.picks.map((p: Pick) => ({ label: p.label, source: 'studio', rules: p.rules }));
+    question.wrong = [...keep, ...picks];
+    const base = TEMPLATES[x.draft.eventType].find(t => t.kind === question.kind)?.difficulty ?? question.difficulty;
+    const lookupProblem = notes.get(question.kind)?.problem;
+    notes.set(question.kind, {
+      problem: lookupProblem ?? result.problem ?? (picks.length < 3 - keep.length ? 'The catalog had too few close matches. Try "Find more on Wikidata" or type the rest.' : undefined),
+      hint: estimateDifficulty(base, result.correct, result.picks, catalog!),
+    });
+  }, true);
+}
+
+// ---------- AI helper ----------
+
+function aiSection() {
+  const body = (() => {
+    if (!aiAvailable.available) return `<p><small>${esc(aiAvailable.reason ?? 'The AI helper is not available.')}</small></p>`;
+    switch (ai.state) {
+      case 'running': return `<p class="quiz-ai-status" role="status"><span class="spinner" aria-hidden="true"></span>Looking at four frames and the title… This usually takes under a minute.</p><div class="buttons"><button id="qAiCancel">Cancel</button></div>`;
+      case 'failed': return `<p class="quiz-ai-status" role="alert" data-error="true">${esc(ai.error)}</p>${ai.retry ? '<div class="buttons"><button id="qAi">Try again</button></div>' : ''}`;
+      case 'cancelled': return `<p class="quiz-ai-status" role="status">Cancelled. Nothing was changed.</p><div class="buttons"><button id="qAi">Suggest facts and wording</button></div>`;
+      case 'done': return aiReview(ai.result, ai.at);
+      default: return `<div class="buttons"><button id="qAi">Suggest facts and wording</button></div>`;
+    }
+  })();
+  return `<fieldset class="quiz-ai"><legend>AI helper</legend>
+    <p><small>Claude looks at frames from this episode and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
+    ${body}
+  </fieldset>`;
+}
+
+function aiReview(r: AiResult, at: Date) {
+  const e = entry()!;
+  const row = (label: string, value: string, detail: string, attr: string) =>
+    `<li><span><strong>${esc(label)}</strong> ${esc(value)}${detail ? ` <small>${esc(detail)}</small>` : ''}</span><button ${attr}>Use</button></li>`;
+  const items = [
+    ...r.facts.map((f, j) => row(FACT_LABELS[f.kind], f.value, `${f.confidence} confidence · ${f.evidence}${factOf(e.draft, f.kind) && factOf(e.draft, f.kind) !== f.value ? ` · you have ${factOf(e.draft, f.kind)}` : ''}`, `data-ai-fact="${j}"`)),
+    ...(r.intro ? [row('Intro', r.intro, '', 'data-ai-text="intro"')] : []),
+    ...(r.reveal ? [row('Reveal', r.reveal, '', 'data-ai-text="reveal"')] : []),
+    ...r.prompts.map((p, j) => row(`Question (${FACT_LABELS[p.kind]})`, p.prompt, '', `data-ai-prompt="${j}"`)),
+    ...r.picks.map((p, j) => row(`Wrong options (${FACT_LABELS[p.kind]})`, p.labels.join(', '), p.reason, `data-ai-pick="${j}"`)),
+  ];
+  return `<p class="quiz-ai-status" role="status">Suggestions from ${esc(r.model)} at ${at.toLocaleTimeString()}. Check each one before you use it.</p>
+    ${items.length ? `<ul class="quiz-ai-list">${items.join('')}</ul>` : '<p>No suggestions for this episode.</p>'}
+    ${r.notes ? `<p><small>${esc(r.notes)}</small></p>` : ''}
+    <div class="buttons"><button id="qAi">Ask again</button></div>`;
+}
+
+/** Candidate pools the AI may pick wrong options from: the engine's top ten per question. */
+function pools(d: EpisodeDraft) {
+  const out: Record<string, string[]> = {};
+  if (!catalog || !rules) return out;
+  for (const q of d.questions) {
+    if (!usesEngine(d, q.kind) || !factOf(d, q.kind)) continue;
+    const picks = suggestEntities(catalog, { ...rules, rules: rules.rules.map(r => ({ ...r, maxPicks: undefined })) }, contextFor(d, q, []), 10).picks;
+    if (picks.length) out[q.kind] = picks.map(p => p.label);
+  }
+  return out;
+}
+
+async function askAi() {
+  const s = bridge.state();
+  const e = entry();
+  if (!e || !s.source || !s.active || ai.state === 'running') return;
+  const controller = new AbortController();
+  ai = { state: 'running', controller };
+  render();
+  try {
+    const r = await fetch('/quiz/studio/ai/suggest', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+      body: JSON.stringify({
+        id: s.source, start: s.active.start, end: s.active.end, sourceTitle: s.sourceTitle, eventType: e.draft.eventType,
+        facts: e.draft.facts.filter(f => f.value.trim()).map(f => ({ kind: f.kind, value: f.value })),
+        questions: e.draft.questions.map(q => ({ kind: q.kind, prompt: q.prompt })),
+        pools: pools(e.draft),
+      }),
+    });
+    const d = await r.json();
+    if (ai.state !== 'running' || ai.controller !== controller) return;
+    ai = r.ok ? { state: 'done', result: d as AiResult, at: new Date() } : { state: 'failed', error: d.error || 'The AI helper failed.', retry: d.retry !== false };
+  } catch (err) {
+    if (ai.state !== 'running' || ai.controller !== controller) return;
+    ai = (err as Error).name === 'AbortError' ? { state: 'cancelled' } : { state: 'failed', error: 'The local service could not be reached.', retry: true };
+  }
+  render();
+}
+
+function wireAi() {
+  const ask = document.getElementById('qAi');
+  if (ask) ask.onclick = () => void askAi();
+  const cancel = document.getElementById('qAiCancel');
+  if (cancel && ai.state === 'running') { const c = ai.controller; cancel.onclick = () => c.abort(); }
+  if (ai.state !== 'done') return;
+  const r = ai.result;
+  body.querySelectorAll<HTMLButtonElement>('[data-ai-fact]').forEach(b => {
+    b.onclick = () => update(e => {
+      const f = r.facts[Number(b.dataset.aiFact)]!;
+      const fact = e.draft.facts.find(x => x.kind === f.kind);
+      // Suggested facts are never verified: the designer checks a source first.
+      if (fact) Object.assign(fact, { value: f.value, verified: false });
+      else e.draft.facts.push({ kind: f.kind, value: f.value, source: '', verified: false });
+    }, true);
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-ai-text]').forEach(b => {
+    b.onclick = () => update(e => { if (b.dataset.aiText === 'intro') e.draft.intro = r.intro; else e.draft.reveal = r.reveal; }, true);
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-ai-prompt]').forEach(b => {
+    b.onclick = () => update(e => {
+      const p = r.prompts[Number(b.dataset.aiPrompt)]!;
+      const q = e.draft.questions.find(x => x.kind === p.kind);
+      if (q) q.prompt = p.prompt;
+    }, true);
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-ai-pick]').forEach(b => {
+    b.onclick = () => update(e => {
+      const p = r.picks[Number(b.dataset.aiPick)]!;
+      const q = e.draft.questions.find(x => x.kind === p.kind);
+      if (!q) return;
+      const keep = q.wrong.filter(o => o.label.trim() && (o.locked || o.source === 'designer'));
+      const taken = new Set([factOf(e.draft, q.kind), ...keep.map(o => o.label)].map(l => l.toLowerCase()));
+      const picks = p.labels.filter(l => !taken.has(l.toLowerCase())).slice(0, 3 - keep.length).map(label => ({ label, source: 'studio' as const, rules: ['ai-pick'] }));
+      q.wrong = [...keep, ...picks];
+    }, true);
+  });
+}
+
 // ---------- Follow the editor ----------
 
 document.addEventListener('clipstudio:change', () => {
   const key = keyOf(bridge.state());
-  if (key !== lastKey) { lastKey = key; message = null; drawing = false; render(); }
+  if (key !== lastKey) {
+    lastKey = key; message = null; drawing = false; notes.clear();
+    if (ai.state === 'running') ai.controller.abort();
+    ai = { state: 'idle' };
+    render();
+  }
   else { renderProblems(); summary(); }
 });
 panel.addEventListener('toggle', drawMasks);
-void loadPacks();
+void loadCatalog().then(loadPacks);

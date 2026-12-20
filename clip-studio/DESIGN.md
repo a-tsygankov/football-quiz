@@ -10,4 +10,8 @@
 
 **Masks.** While drawing, the picture gets an amber dashed outline and a crosshair, and Esc cancels. Saved masks show as amber boxes numbered in drawing order. They dim outside their time range. Masks are optional and only hide what gives an answer away.
 
+**Wrong options.** Suggested options show their rules as readable labels joined by a middle dot (for example "suggested: Same position · Same era"). Hovering shows each rule's description. A question's note line explains a failed lookup in plain words. While a lookup runs, the suggest buttons read "Looking up…" and are disabled. The difficulty hint appears only when it differs from the chosen difficulty. Giveaway warnings are muted text under the amber problems list, because they inform rather than block.
+
+**AI helper.** It follows the ui-ai skill's states. **Idle** shows one button. **Running** shows an indeterminate spinner (static under reduced motion) with a plain estimate and a Cancel button. **Cancelled** says nothing changed. **Failed** shows the service's message, with Try again only when a retry can help; missing sign-in is permanent until the designer acts. **Done** shows a review list with the model and time: each suggestion with its confidence and evidence, and a Use button. No model reasoning or credentials are shown. Status lines use role=status and errors role=alert, so screen readers hear each change once.
+
 **States.** No source, no active episode, a draft, ready to save, saving with progress, saved (with links to both clips and Quiz Arena), and a save error (the server's message). Drafts survive reloads.
