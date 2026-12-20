@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Football Quiz Party</title>
+  <meta name="theme-color" content="#101d18">
+  <link rel="manifest" href="/quiz/quiz.webmanifest">
+  <link rel="icon" href="/quiz/quiz-192.png">
+  <link rel="stylesheet" href="/quiz/quiz.css">
+</head>
+<body class="party">
+  <main>
+    <header class="row">
+      <small>FOOTBALL QUIZ / PARTY · <a href="/quiz/">Solo play</a></small>
+      <small><span id="connection" role="status"></span> v<span id="quizVersion"></span> <button id="install" class="link" hidden>Install app</button></small>
+    </header>
+    <div id="app"></div>
+    <div id="updateNotice" class="notice" role="status" hidden>
+      <span id="updateText">A new version of Quiz Arena is available.</span>
+      <span class="row"><button id="reload" class="secondary">Reload</button><button id="dismiss" class="link">Dismiss</button></span>
+    </div>
+  </main>
+  <script type="module" src="/quiz/app/party.js"></script>
+</body>
+</html>

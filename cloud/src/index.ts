@@ -7,26 +7,15 @@ import { scoreEpisode, shuffle, fiftyFiftyRemovals, type Answers } from '../../q
 import {
   publicFromEpisode, type GameStart, type HintRequest, type LockRequest, type LockResponse, type PublicEpisode,
 } from '../../quiz-arena/src/protocol.js';
+import qrcode from 'qrcode-generator';
+import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
 import { UI_VERSION, BUILD } from './generated/ui-version.js';
+import { type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
+export { Room } from './room.js';
+export type { Env } from './lib.js';
 
-const API_VERSION = '0.1.0';
-const MEDIA_TTL = 6 * 60 * 60; // seconds a signed clip URL stays valid
+const API_VERSION = '0.2.0';
 const MAX_CLIP = 80 * 1024 * 1024;
-
-export interface Env {
-  DB: D1Database;
-  CLIPS: R2Bucket;
-  ASSETS: Fetcher;
-  STUDIO_TOKEN?: string;
-  MEDIA_SECRET?: string;
-}
-
-class HttpError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
-}
-
-const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -60,6 +49,15 @@ async function route(request: Request, env: Env): Promise<Response> {
   if ((m = path.match(/^\/media\/(clips\/[a-f0-9]{64}\.(?:mp4|webm|jpg|png|webp))$/)) && (method === 'GET' || method === 'HEAD')) {
     return media(request, env, m[1]!, url);
   }
+  if (path === '/api/rooms' && method === 'POST') return json(await createRoom(env, await body(request), url));
+  if (path === '/api/rooms/recent' && method === 'GET') return json({ rooms: await recentRooms(env) });
+  if ((m = path.match(/^\/api\/rooms\/([A-Za-z]{4})\/(ws|qr\.svg)$/)) && method === 'GET') {
+    const code = m[1]!.toUpperCase();
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+    if (m[2] === 'ws') return stub.fetch(request);
+    if (!(await stub.exists())) throw new HttpError(404, 'This room does not exist.');
+    return new Response(qrSvg(joinUrl(url, code)), { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=3600' } });
+  }
   if (path.startsWith('/api/studio/')) {
     await authorize(request, env);
     if ((m = path.match(/^\/api\/studio\/clips\/([a-f0-9]{64})\.(mp4|webm|jpg|png|webp)$/))) {
@@ -80,14 +78,6 @@ async function body(request: Request): Promise<any> {
   try { return await request.json(); } catch { throw new HttpError(400, 'Send a JSON body.'); }
 }
 
-const now = () => new Date().toISOString();
-const randomId = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-};
-const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-const sha256 = async (data: ArrayBuffer | string) => hex(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data));
-
 // ---------- Packs and games ----------
 
 interface PackRow { id: string; title: string; description: string; episodes: string }
@@ -101,28 +91,6 @@ async function listPacks(env: Env) {
     out.push({ id: p.id, title: p.title, description: p.description, episodes: eps.length, questions: eps.reduce((n, e) => n + e.questions.length, 0), origin: 'cloud', mode: 'server' });
   }
   return out;
-}
-
-async function loadEpisodes(env: Env, packId: string, refs: [string, number][]): Promise<Episode[]> {
-  if (!refs.length) return [];
-  const stmt = env.DB.prepare('SELECT data FROM episodes WHERE pack_id = ? AND id = ? AND version = ?');
-  const rows = await env.DB.batch<{ data: string }>(refs.map(([id, v]) => stmt.bind(packId, id, v)));
-  return rows.map((r, i) => {
-    const row = r.results[0];
-    if (!row) throw new Error(`Missing episode ${refs[i]![0]} v${refs[i]![1]}`);
-    return JSON.parse(row.data) as Episode;
-  });
-}
-
-/** A deterministic random source per game and question, so a reload shows the same order. */
-async function seeded(...parts: string[]) {
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(parts.join('|'))));
-  let i = 0;
-  return () => {
-    const v = ((bytes[i % 32]! << 16) | (bytes[(i + 1) % 32]! << 8) | bytes[(i + 2) % 32]!) / 0x1000000;
-    i += 3;
-    return v;
-  };
 }
 
 async function publicEpisode(env: Env, gameId: string, ep: Episode, url: URL): Promise<PublicEpisode> {
@@ -224,22 +192,50 @@ async function lock(env: Env, gameId: string, episodeId: string, req: LockReques
   return { result, correct, reveal: episode.reveal, original, total, streak: result.streak, bestStreak: best };
 }
 
+// ---------- Party rooms ----------
+
+/** Room codes skip letters that are easy to confuse (I, O). */
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const joinUrl = (url: URL, code: string) => new URL(`/quiz/party?code=${code}`, url).href;
+
+function qrSvg(text: string) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  return qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+}
+
+async function createRoom(env: Env, data: { packId?: unknown; rules?: unknown }, url: URL) {
+  const packId = String(data.packId ?? '');
+  const pack = await env.DB.prepare('SELECT id, title, description, episodes FROM packs WHERE id = ?').bind(packId).first<PackRow>();
+  if (!pack) throw new HttpError(404, 'This pack is not published.');
+  let rules;
+  try { rules = rulesFrom(data.rules); } catch (e) { if (e instanceof RoomError) throw new HttpError(400, e.message); throw e; }
+  const refs = JSON.parse(pack.episodes) as [string, number][];
+  const episodes = await loadEpisodes(env, packId, refs);
+  const hostToken = randomId();
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const letters = crypto.getRandomValues(new Uint8Array(4));
+    const code = [...letters].map(b => CODE_LETTERS[b % CODE_LETTERS.length]).join('');
+    // Everyone in the room sees the same option order, so the shared screen matches the phones.
+    const shuffled = await Promise.all(episodes.map(async ep => ({
+      ...ep, questions: await Promise.all(ep.questions.map(async q => ({ ...q, options: shuffle(q.options, await seeded(code, ep.id, q.id)) }))),
+    })));
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+    if (await stub.init({ code, pack: { id: pack.id, title: pack.title }, episodes: shuffled, refs, rules, hostToken })) {
+      return { code, hostToken, joinUrl: joinUrl(url, code), qr: `/api/rooms/${code}/qr.svg`, rules };
+    }
+  }
+  throw new HttpError(503, 'Could not find a free room code. Try again.');
+}
+
+async function recentRooms(env: Env) {
+  const { results } = await env.DB.prepare('SELECT code, pack_id, preset, players, episodes, finished_at FROM room_results ORDER BY finished_at DESC LIMIT 20')
+    .all<{ code: string; pack_id: string; preset: string; players: string; episodes: number; finished_at: string }>();
+  return results.map(r => ({ code: r.code, packId: r.pack_id, preset: r.preset, players: JSON.parse(r.players), episodes: r.episodes, finishedAt: r.finished_at }));
+}
+
 // ---------- Media ----------
-
-async function hmac(env: Env, message: string) {
-  if (!env.MEDIA_SECRET) throw new HttpError(503, 'The server is missing MEDIA_SECRET.');
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.MEDIA_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
-  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-async function signedUrl(env: Env, key: string, base: URL) {
-  const exp = Math.floor(Date.now() / 1000) + MEDIA_TTL;
-  const target = new URL(`/media/${key}`, base);
-  target.searchParams.set('exp', String(exp));
-  target.searchParams.set('sig', await hmac(env, `${key}|${exp}`));
-  return target.pathname + target.search;
-}
 
 async function media(request: Request, env: Env, key: string, url: URL) {
   const exp = Number(url.searchParams.get('exp'));

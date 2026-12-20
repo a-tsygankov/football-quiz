@@ -6,7 +6,7 @@ import {
 import {
   publicFromEpisode, type GameStart, type HintResponse, type LockResponse, type PublicEpisode, type PublicQuestion,
 } from './protocol.js';
-import { QUIZ_VERSION, checkUiVersion } from './version.js';
+import { wireShell } from './shell.js';
 
 interface PackSummary {
   id: string;
@@ -440,95 +440,7 @@ function finish() {
 }
 
 // ---------- Updates and install ----------
-// Follows skills/release-engineering and pwa-reference/UPDATE.md in a-tsygankov/tools.
-
-const banner = document.querySelector<HTMLElement>('#updateNotice')!;
-const bannerText = document.querySelector<HTMLElement>('#updateText')!;
-let waitingWorker: ServiceWorker | undefined;
-let reloading = false;
-let registration: ServiceWorkerRegistration | undefined;
 
 /** A game counts as unsaved once a pack is open and not finished. */
-const gameInProgress = () => !!session && session.index < session.game.episodes.length;
-
-function showBanner() {
-  bannerText.textContent = 'A new version of Quiz Arena is available.';
-  document.querySelector<HTMLButtonElement>('#reload')!.textContent = 'Reload';
-  banner.dataset.confirm = '';
-  banner.hidden = false;
-}
-
-function reloadToUpdate() {
-  if (gameInProgress() && banner.dataset.confirm !== 'yes') {
-    bannerText.textContent = 'Reloading ends the current game and its score.';
-    document.querySelector<HTMLButtonElement>('#reload')!.textContent = 'Reload anyway';
-    banner.dataset.confirm = 'yes';
-    return;
-  }
-  reloading = true;
-  if (waitingWorker && waitingWorker.state === 'installed') waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-  else location.reload();
-}
-
-async function checkVersion() {
-  if (document.visibilityState !== 'visible') return;
-  const result = await checkUiVersion({ ui: QUIZ_VERSION }, '/quiz/version.json');
-  if (result.status === 'update') {
-    showBanner();
-    registration?.update().catch(() => {});
-  }
-}
-
-function wireShell() {
-  document.querySelector('#quizVersion')!.textContent = QUIZ_VERSION;
-  document.querySelector<HTMLButtonElement>('#reload')!.onclick = reloadToUpdate;
-  document.querySelector<HTMLButtonElement>('#dismiss')!.onclick = () => { banner.hidden = true; };
-  void checkVersion();
-  window.addEventListener('online', () => void checkVersion());
-  window.addEventListener('pageshow', () => void checkVersion());
-  document.addEventListener('visibilitychange', () => void checkVersion());
-
-  if ('serviceWorker' in navigator) {
-    const sw = navigator.serviceWorker;
-    sw.addEventListener('controllerchange', () => {
-      if (reloading) location.reload();
-      else showBanner(); // another tab activated the release; let this player choose
-    });
-    const offer = (worker: ServiceWorker) => { waitingWorker = worker; showBanner(); };
-    sw.register('/quiz/quiz-worker.js', { scope: '/quiz/', updateViaCache: 'none' }).then(reg => {
-      registration = reg;
-      const watch = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', () => {
-        if (worker.state === 'installed' && sw.controller) offer(worker);
-      });
-      if (reg.waiting && sw.controller) offer(reg.waiting);
-      watch(reg.installing);
-      reg.addEventListener('updatefound', () => watch(reg.installing));
-      const check = () => {
-        if (document.visibilityState === 'visible' && navigator.onLine) reg.update().catch(() => {});
-      };
-      check();
-      document.addEventListener('visibilitychange', check);
-      window.addEventListener('online', check);
-      window.addEventListener('pageshow', check);
-      setInterval(check, 15 * 60 * 1000);
-    }).catch(error => console.warn('Service worker unavailable', error));
-  }
-
-  let pending: (Event & { prompt: () => Promise<void> }) | null = null;
-  const install = document.querySelector<HTMLButtonElement>('#install')!;
-  window.addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    pending = event as Event & { prompt: () => Promise<void> };
-    install.hidden = false;
-  });
-  install.onclick = async () => {
-    const prompt = pending;
-    pending = null;
-    install.hidden = true;
-    await prompt?.prompt();
-  };
-  window.addEventListener('appinstalled', () => { pending = null; install.hidden = true; });
-}
-
-wireShell();
+wireShell(() => !!session && session.index < session.game.episodes.length, 'Reloading ends the current game and its score.');
 void home();

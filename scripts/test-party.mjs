@@ -1,0 +1,118 @@
+// Phase 5 gate: a 4-player party game runs a full pack without a reload.
+// Needs the cloud Worker (cd cloud && npm run dev) with the sample pack published (test-cloud.mjs does that).
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {chromium, devices} from 'playwright';
+
+const root = new URL('..', import.meta.url).pathname;
+const baseURL = process.env.CLOUD_BASE_URL || 'http://127.0.0.1:8787';
+const pack = JSON.parse(readFileSync(join(root, 'quiz-arena/packs/sample-classics/pack.json'), 'utf8'));
+const label = (q, right) => q.options.find(o => o.correct === right).label;
+
+const browser = await chromium.launch();
+const errors = [];
+const watch = (page, who) => {
+  page.on('pageerror', e => errors.push(`${who}: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') errors.push(`${who}: ${m.text()}`); });
+};
+try {
+  // The shared screen sets up a room.
+  const hostContext = await browser.newContext({baseURL, viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
+  const host = await hostContext.newPage();
+  watch(host, 'host');
+  await host.goto('/quiz/party');
+  await host.getByLabel('Pack').selectOption('sample-classics');
+  // Pub rules ask for an 18+ confirmation.
+  await host.getByRole('radio', {name: /^Pub rules/}).check();
+  await host.getByRole('button', {name: 'Create room'}).click();
+  await host.getByRole('alert').filter({hasText: '18 or older'}).waitFor();
+  await host.getByRole('radio', {name: /^Classic/}).check();
+  await host.getByRole('button', {name: 'Create room'}).click();
+  await host.waitForURL(/\/quiz\/party\?code=[A-Z]{4}&host=1$/);
+  const code = new URL(host.url()).searchParams.get('code');
+  assert.equal(await host.locator('.code').textContent(), code);
+  await host.waitForFunction(() => document.querySelector('.join img')?.naturalWidth > 0);
+  await host.evaluate(() => { window.__sameDocument = true; });
+
+  // Four phones join with the room link.
+  const names = ['Ann', 'Ben', 'Cy', 'Dee'];
+  const phones = [];
+  for (const name of names) {
+    const context = await browser.newContext({...devices['iPhone 13'], baseURL, reducedMotion: 'reduce'});
+    const page = await context.newPage();
+    watch(page, name);
+    await page.goto(`/quiz/party?code=${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.getByRole('button', {name: 'Join'}).click();
+    await page.getByText(`You're in room ${code}`).waitFor();
+    phones.push({name, context, page});
+  }
+  // A taken name is refused with a plain message.
+  const dupe = await (await browser.newContext({...devices['iPhone 13'], baseURL})).newPage();
+  await dupe.goto(`/quiz/party?code=${code}`);
+  await dupe.getByLabel('Your name').fill('ann');
+  await dupe.getByRole('button', {name: 'Join'}).click();
+  await dupe.getByRole('alert').filter({hasText: 'already playing'}).waitFor();
+  await dupe.context().close();
+
+  await host.getByRole('heading', {name: '4 players'}).waitFor();
+  await host.getByRole('button', {name: 'Start the game'}).click();
+
+  for (const [i, ep] of pack.episodes.entries()) {
+    await host.getByRole('heading', {name: `Episode ${i + 1} of ${pack.episodes.length}`}).waitFor();
+    await host.waitForFunction(() => document.querySelector('#clip')?.readyState >= 2);
+    assert.match(await host.locator('#clip').getAttribute('src'), /\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=/);
+    for (const [p, phone] of phones.entries()) {
+      const page = phone.page;
+      // Episode 2: Cy's phone reloads mid-answer and rejoins with the same seat.
+      if (i === 1 && phone.name === 'Cy') {
+        await page.reload();
+        await page.getByText(`Episode 2 of ${pack.episodes.length}`).waitFor();
+      }
+      await page.getByText(`Episode ${i + 1} of ${pack.episodes.length}`).waitFor();
+      for (const q of ep.questions.filter(q => !q.optional)) {
+        // Ann is always right; the others get the first question wrong.
+        const right = p === 0 || q !== ep.questions[0];
+        await page.locator(`#card-${q.id}`).getByLabel(label(q, right), {exact: true}).check();
+      }
+      if (i === 0 && p === 0) {
+        await page.locator('#card-scorer').getByRole('button', {name: /50\/50/}).click();
+        await page.waitForFunction(() => document.querySelectorAll('#card-scorer .option.removed').length === 2);
+        // The chosen answer survives the re-render that the hint causes.
+        assert.equal(await page.locator('#card-scorer input:checked').count(), 1);
+      }
+      await page.getByRole('button', {name: 'Lock in answers'}).click();
+      await page.getByText(/Locked in|Revealing|\+\d+ pts|pts/).first().waitFor();
+    }
+    await host.getByRole('heading', {name: `Episode ${i + 1} of ${pack.episodes.length}: the answers`}).waitFor();
+    await host.getByText(ep.reveal).waitFor();
+    await host.waitForFunction(() => /\/media\/clips\//.test(document.querySelector('#clip')?.src ?? ''));
+    for (const phone of phones) await phone.page.getByText(ep.reveal).waitFor();
+    if (i === 0) {
+      // 150 (50/50) + 200 + 200 = 550, +10% perfect = 605.
+      await phones[0].page.locator('.points').filter({hasText: '+605 pts'}).waitFor();
+    }
+    await host.getByRole('button', {name: i + 1 < pack.episodes.length ? 'Next episode' : 'See final scores'}).click();
+  }
+
+  await host.getByRole('heading', {name: 'Final whistle: Ann wins'}).waitFor();
+  assert.equal(await host.evaluate(() => window.__sameDocument), true, 'the shared screen never reloaded');
+  assert.equal(await host.locator('table.results tr').count(), names.length + 1);
+  for (const phone of phones) await phone.page.getByRole('heading', {name: 'Final whistle'}).waitFor();
+  // The service worker's first install is not reported as an update.
+  for (const page of [host, ...phones.map(p => p.page)]) assert.equal(await page.locator('#updateNotice').isHidden(), true);
+  await phones[0].page.getByText(`You finished 1 of ${names.length}`).waitFor();
+  const size = await phones[1].page.evaluate(() => ({width: innerWidth, content: document.documentElement.scrollWidth}));
+  assert.ok(size.content <= size.width, JSON.stringify(size));
+
+  // The finished game shows up in the results history.
+  await host.goto('/quiz/party');
+  await host.getByRole('heading', {name: 'Recent games'}).waitFor();
+  await host.getByText(/Classic · Ann \d+/).first().waitFor();
+  // The only expected error: the refused Pub rules room (no 18+ confirmation).
+  assert.deepEqual(errors, ['host: Failed to load resource: the server responded with a status of 400 (Bad Request)']);
+  console.log(`A ${names.length}-player party game ran all ${pack.episodes.length} episodes in room ${code} without a reload`);
+} finally {
+  await browser.close();
+}

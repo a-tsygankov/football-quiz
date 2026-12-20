@@ -1,10 +1,23 @@
-# Quiz Arena 0.3.0
+# Quiz Arena 0.4.0
 
 Quiz Arena plays quiz packs solo in the browser. Each episode shows a redacted clip that can be replayed freely, a set of multiple-choice questions and hints. Locking the answers reveals the original clip, the correct answers and the points.
 
 Open <http://127.0.0.1:8765/quiz/> while the Clip Studio service is running. The service lists the bundled sample pack and every pack in `quiz-packs/` at the repository root. Set `QUIZ_PACKS_DIR` to use another folder. A local pack with the same id as a sample replaces it. `quiz-packs/` is ignored by git, so footage stays on your computer.
 
 The same app is also served by the cloud Worker (see [cloud/README.md](../cloud/README.md)). There, packs are listed with `"mode": "server"`: the browser gets questions without the answers, hints and lock-in go to `/api/games/…`, and the server scores with this same `scoring.ts`. Clip URLs are signed and expire after six hours; the original clip's URL is only sent after lock-in. Local packs keep scoring in the browser.
+
+## Party rooms
+
+`/quiz/party` on the online version runs a party game. The host picks a published pack and a rule preset, then puts the page on a TV or laptop: it shows a QR code and a four-letter room code. Players join on their phones with their name. For each episode the shared screen plays the redacted clip and shows the questions; phones show the same questions (also with the clip, to rewatch) with 50/50, the era hint and double or nothing. The reveal waits until every connected player has locked in, or the timer ends, or the host closes answers; then everyone sees the original clip, the right answers, how many picked each option, and the points. A phone that drops or reloads rejoins with its seat and score, and so does anyone who types the name of an offline player.
+
+| Preset | Rules (every number can be changed) |
+| --- | --- |
+| Classic | Standard points, hints allowed, no timer. |
+| Blitz | 45 seconds per episode, a speed bonus of up to 20% of the episode's points, one hint per game. |
+| Sudden death | Get no question right in an episode and you are out; the game ends when one player is left. |
+| Pub rules | The lowest score of each episode drinks a sip; a perfect episode hands out two. Needs an 18+ confirmation, or the soft-drink variant. A player can skip their sips for 100 points each. |
+
+The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the shared screen and phones are `src/party.ts`. Finished games appear under **Recent games**, and every answer counts towards per-question statistics for difficulty calibration. Teams are not built yet.
 
 ## Rules
 

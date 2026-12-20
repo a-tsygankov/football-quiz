@@ -39,12 +39,15 @@ before(async () => {
     compatibilityDate: '2026-08-01',
     d1Databases: {DB: 'test-db'},
     r2Buckets: ['CLIPS'],
+    durableObjects: {ROOMS: {className: 'Room', useSQLite: true}},
     bindings: {STUDIO_TOKEN: TOKEN, MEDIA_SECRET: 'media-secret-for-tests'},
     serviceBindings: {ASSETS: () => new Response('static asset', {headers: {'content-type': 'text/plain'}})},
   });
   const db = await mf.getD1Database('DB');
-  const sql = readFileSync(new URL('migrations/0001_init.sql', root), 'utf8').replace(/--.*$/gm, '');
-  for (const stmt of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
+  for (const file of ['0001_init.sql', '0002_rooms.sql']) {
+    const sql = readFileSync(new URL(`migrations/${file}`, root), 'utf8').replace(/--.*$/gm, '');
+    for (const stmt of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
+  }
 });
 after(() => mf?.dispose());
 
@@ -156,4 +159,118 @@ test('unknown games and packs give plain errors', async () => {
   const r = await post('/api/games/aaaaaaaaaaaaaaaaaaaaaa/episodes/x/lock', {answers: {}});
   assert.equal(r.status, 404);
   assert.match((await r.json()).error, /expired/);
+});
+
+/** A WebSocket client for a room that collects the server's messages. */
+async function connect(code, hello) {
+  const res = await call(`/api/rooms/${code}/ws`, {headers: {Upgrade: 'websocket'}});
+  assert.equal(res.status, 101);
+  const ws = res.webSocket;
+  const inbox = [];
+  const waiters = [];
+  ws.accept();
+  ws.addEventListener('message', e => {
+    const m = JSON.parse(e.data);
+    inbox.push(m);
+    for (const w of [...waiters]) if (w.test(m)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
+  });
+  const client = {
+    ws, inbox,
+    send: m => ws.send(JSON.stringify(m)),
+    next: (test = () => true) => {
+      const hit = inbox.find(test);
+      if (hit) { inbox.splice(inbox.indexOf(hit), 1); return Promise.resolve(hit); }
+      return new Promise((resolve, reject) => {
+        const w = {test: m => { if (test(m)) { inbox.splice(inbox.indexOf(m), 1); return true; } return false; }, resolve};
+        waiters.push(w);
+        setTimeout(() => reject(new Error('timed out waiting for a room message')), 5000);
+      });
+    },
+    state: test => client.next(m => m.type === 'state' && (!test || test(m.view, m))),
+  };
+  client.send(hello);
+  return client;
+}
+
+test('a party room: join by code, wait for everyone, reveal together, record the result', async () => {
+  const pack = await uploadSample('party-pack');
+  assert.equal((await studio('/api/studio/packs/party-pack', {method: 'PUT', body: JSON.stringify(pack)})).status, 200);
+  assert.equal((await post('/api/rooms', {packId: 'party-pack', rules: {preset: 'pub'}})).status, 400); // 18+ not confirmed
+  const created = await (await post('/api/rooms', {packId: 'party-pack', rules: {preset: 'classic'}})).json();
+  assert.match(created.code, /^[A-HJ-NP-Z]{4}$/);
+  assert.equal(created.joinUrl, `https://quiz.test/quiz/party?code=${created.code}`);
+  const qr = await call(created.qr);
+  assert.equal(qr.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await qr.text(), /<svg/);
+  assert.equal((await call('/api/rooms/ZZZZ/qr.svg')).status, 404);
+
+  const code = created.code;
+  const bad = await connect(code, {type: 'hello', role: 'host', token: 'wrong'});
+  assert.match((await bad.next(m => m.type === 'error')).message, /not the host/);
+  const host = await connect(code, {type: 'hello', role: 'host', token: created.hostToken});
+  await host.state(v => v.host && v.phase === 'lobby');
+  const ann = await connect(code, {type: 'hello', role: 'player', name: 'Ann'});
+  const annView = (await ann.state(v => v.you)).view;
+  const ben = await connect(code, {type: 'hello', role: 'player', name: 'Ben'});
+  await host.state(v => v.players.length === 2);
+
+  host.send({type: 'start'});
+  const {view: playing, media} = await ann.state(v => v.phase === 'answering');
+  assert.match(media.redacted, /^\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=\d+&sig=/);
+  assert.equal(media.original, undefined);
+  assert.doesNotMatch(JSON.stringify(playing), /"correct"|"facts"|bergkamp-1998.*reveal/);
+  const ep = sample.episodes[0];
+  const qs = playing.round.episode.questions;
+  assert.deepEqual(qs.map(q => q.id), ep.questions.map(q => q.id));
+  const right = Object.fromEntries(ep.questions.filter(q => !q.optional).map(q => [q.id, {optionId: q.options.find(o => o.correct).id}]));
+  const wrongA = Object.fromEntries(ep.questions.filter(q => !q.optional).map(q => [q.id, {optionId: q.options.find(o => !o.correct).id}]));
+
+  ann.send({type: 'hint', request: {type: 'fiftyFifty', questionId: 'scorer'}});
+  const hinted = await ann.state(v => v.you.entry?.removed?.scorer);
+  assert.equal(hinted.view.you.entry.removed.scorer.length, 2);
+  ann.send({type: 'lock', answers: right});
+  await host.state(v => v.players.find(p => p.name === 'Ann').locked && v.phase === 'answering');
+  ben.send({type: 'lock', answers: wrongA});
+  const revealed = await host.state(v => v.phase === 'reveal');
+  assert.match(revealed.media.original, /^\/media\/clips\//);
+  const out = revealed.view.round.reveal;
+  assert.equal(out.correct.scorer, 'dennis-bergkamp');
+  const annId = annView.you.id;
+  // 150 (50/50 on a 300 question) + 200 + 200 = 550, +10% for a perfect episode = 605.
+  assert.equal(out.outcomes[annId].total, 605);
+  assert.equal(out.picks.scorer['dennis-bergkamp'], 1);
+
+  // Ben's phone drops and comes back with the same name; his seat and score are kept.
+  const benId = (await ben.state()).view.you?.id ?? revealed.view.players.find(p => p.name === 'Ben').id;
+  ben.ws.close();
+  await host.state(v => v.players.find(p => p.name === 'Ben' && !p.connected));
+  const ben2 = await connect(code, {type: 'hello', role: 'player', name: 'Ben'});
+  assert.equal((await ben2.state(v => v.you)).view.you.id, benId);
+
+  // The rest of the pack: the host closes answers early on one episode.
+  for (let i = 1; i < sample.episodes.length; i++) {
+    host.send({type: 'next'});
+    await host.state(v => v.phase === 'answering' && v.round.index === i);
+    const e = sample.episodes[i];
+    ann.send({type: 'lock', answers: Object.fromEntries(e.questions.filter(q => !q.optional).map(q => [q.id, {optionId: q.options.find(o => o.correct).id}]))});
+    if (i === 2) {
+      await host.state(v => v.players.find(p => p.name === 'Ann').locked);
+      host.send({type: 'close'});
+    } else ben2.send({type: 'lock', answers: Object.fromEntries(e.questions.filter(q => !q.optional).map(q => [q.id, {optionId: q.options.find(o => !o.correct).id}]))});
+    await host.state(v => v.phase === 'reveal' && v.round.index === i);
+  }
+  host.send({type: 'next'});
+  const final = await host.state(v => v.phase === 'final');
+  assert.deepEqual(final.view.players.map(p => p.name), ['Ann', 'Ben']);
+  assert.equal(final.view.history.length, sample.episodes.length);
+
+  const recent = await (await call('/api/rooms/recent')).json();
+  assert.equal(recent.rooms[0].code, code);
+  assert.deepEqual(recent.rooms[0].players.map(p => p.name), ['Ann', 'Ben']);
+  const stats = await (await mf.getD1Database('DB')).prepare("SELECT answered, correct FROM question_stats WHERE pack_id = 'party-pack' AND episode_id = 'bergkamp-1998' AND question_id = 'scorer'").first();
+  assert.deepEqual(stats, {answered: 2, correct: 1});
+  // A finished room takes no new players.
+  const late = await connect(code, {type: 'hello', role: 'player', name: 'Late'});
+  assert.match((await late.next(m => m.type === 'error')).message, /finished/);
+  for (const c of [host, ann, ben2, bad, late]) try { c.ws.close(); } catch {}
 });

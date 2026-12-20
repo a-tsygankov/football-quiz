@@ -1,5 +1,5 @@
 {
-  // Football Quiz cloud: one Worker in front of D1 (packs, games, answers) and R2 (clips).
+  // Football Quiz cloud: one Worker in front of D1 (packs, games, answers), R2 (clips) and party rooms (Durable Objects).
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "football-quiz",
   "main": "src/index.ts",
@@ -16,6 +16,9 @@
   "r2_buckets": [
     { "binding": "CLIPS", "bucket_name": "football-quiz-clips" }
   ],
+  // One Durable Object per party room (SQLite-backed, as the free plan requires).
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "observability": { "enabled": true }
   // Secrets (wrangler secret put): STUDIO_TOKEN (Clip Studio publishing), MEDIA_SECRET (signed clip URLs).
 }

@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.1.0
+# Football Quiz cloud 0.2.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -6,8 +6,9 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | --- | --- |
 | Worker (`src/index.ts`) | The API, signed clip URLs and server-side scoring. Scoring reuses `quiz-arena/src/scoring.ts`, so online and local points match. |
 | Static assets (`public/`, built) | Quiz Arena, copied from `quiz-arena/` by `npm run assets`. Assets and code go live together in one `wrangler deploy`. |
-| D1 `football-quiz` | Packs, versioned episodes, games, plays and per-question answer counts (`migrations/`). |
+| D1 `football-quiz` | Packs, versioned episodes, games, plays, finished rooms and per-question answer counts (`migrations/`). |
 | R2 `football-quiz-clips` | Clips, stored once as `clips/<sha256>.<ext>`. |
+| Durable Object `Room` (`src/room.ts`) | One live party room: WebSockets to the shared screen and the phones, the rules from `quiz-arena/src/room.ts`, timers as alarms. SQLite-backed, which the free plan allows. A room is deleted 12 hours after it was created or finished. |
 
 ## API
 
@@ -20,6 +21,10 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | `POST /api/games/:id/episodes/:eid/hint` | Player | `fiftyFifty` or `era`. Recorded by the server, so it always costs points. |
 | `POST /api/games/:id/episodes/:eid/lock` | Player | Scores the answers, then returns the correct options, the reveal and the original clip URL. Locking again returns the same result. |
 | `GET /media/clips/…?exp&sig` | Player | A signed clip (HMAC, 6 hours), with Range support. |
+| `POST /api/rooms` | Host | Creates a room from a pack and rules (`{packId, rules}`); returns the code, the host token and the join link. Everyone in a room sees the same option order. |
+| `GET /api/rooms/<code>/ws` | Host, players | The room's WebSocket. The first message says hello as host (with the token) or as a player (name, or the token to rejoin). |
+| `GET /api/rooms/<code>/qr.svg` | Shared screen | QR code of the join link. |
+| `GET /api/rooms/recent` | Anyone | The last 20 finished rooms. |
 | `HEAD/PUT /api/studio/clips/<sha256>.<ext>` | Clip Studio | Checks or uploads one clip (at most 80 MB). The hash is verified. |
 | `PUT /api/studio/packs/:id` | Clip Studio | Publishes a pack whose clips are uploaded. Only changed episodes get a new version; games keep the versions they started with. |
 
@@ -46,6 +51,7 @@ printf 'STUDIO_TOKEN=dev-token\nMEDIA_SECRET=dev\n' > .dev.vars
 npx wrangler d1 migrations apply football-quiz --local
 npm run dev                 # http://127.0.0.1:8787/quiz/
 node ../scripts/test-cloud.mjs   # publish the sample pack and play it on a phone viewport
+node ../scripts/test-party.mjs   # a shared screen and four phones play the pack in a room
 ```
 
 Set `WRANGLER_SEND_METRICS=false` where telemetry is blocked.
