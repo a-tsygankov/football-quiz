@@ -1,4 +1,4 @@
-"""Find and hide the burned-in name captions of the World Cup compilation.
+"""Find and hide burned-in names: lower-third captions and centred title cards.
 
 The captions ("Rivellino (Brazil) v Zaire / 1974 FIFA World Cup ...") follow
 one template per compilation: two lines of bold white text in the lower fifth
@@ -14,10 +14,24 @@ Finding them takes a pass over the whole clip:
 2. Strokes that stay put for several frames in a row are overlay, not footage.
    Enough of them, starting on a common left edge, make a candidate caption;
    candidates on the same edge close together in time form a run.
-3. A run is a caption event when it starts at the known margin, or when its
-   left edge recurs in other runs: a compilation repeats its caption
-   template, while a still pitch line or a one-off graphic does not. Each
+3. A run is a caption event when it starts at the known margin, when its
+   left edge recurs in other runs (a compilation repeats its caption
+   template), or when its strokes are shaped like text (`text_like`: many
+   letter-sized pieces, which a still pitch line or a logo is not; this
+   catches a broadcaster's one-off "Clarence Seedorf / Real Madrid"). Each
    event gets one mask: the strokes seen in at least a third of its frames.
+   A one-off caption is filled as a box reaching above its white text
+   (`one_off_box`), since its name line may be tinted rather than white.
+
+Title cards ("Nr. 5 / Roberto Carlos" in fan-made top-5 videos) are large
+centred text in the middle of the frame, fading in and out over about 0.6 s
+each way. In `TITLE_ZONE`, a frame's steady strokes hold a title card when
+they contain a compact, symmetric block of even, letter-sized pieces on one
+to three rows (`title_box`); crowds, ad boards and pitch lines do not. Such
+frames with overlapping boxes form a run, and the mask is every stroke seen
+steady in the box. Cards are hidden from 0.7 s before to 0.7 s after their
+steady part; outside it the whole box is filled, because the card may move
+with a wipe transition.
 
 Hiding fills each event's mask, slightly dilated, from the surrounding
 pixels (normalised convolution), and widens the mask during the fade-in and
@@ -32,7 +46,9 @@ import cv2
 import numpy as np
 
 # Caption zone and left margin, as fractions of the frame width and height.
-ZONE = (.04, .74, .80, .94)  # x0, y0, x1, y1
+ZONE = (.04, .74, .80, .97)  # x0, y0, x1, y1
+# Where centred title cards sit (above the caption zone).
+TITLE_ZONE = (.05, .10, .95, .74)
 # The 1974-2014 compilation's margin: accepted even for a single caption.
 LEFT_MARGIN = (.095, .115)
 # Where any other template's margin may lie, and how far one caption's left
@@ -45,27 +61,40 @@ MARGIN_TOLERANCE = .012
 class Caption:
     start: int  # first frame with a steady caption
     end: int  # last frame with a steady caption
-    mask: np.ndarray  # bool, the size of the caption zone
+    mask: np.ndarray  # bool, the size of the event's zone
+    title: bool = False  # a centred title card in TITLE_ZONE rather than a caption in ZONE
+    # Title cards: the letters' box, filled during the fades. One-off captions:
+    # the box filled throughout (see `one_off_box`). (x0, y0, x1, y1), zone pixels.
+    box: tuple = None
+
+    @property
+    def zone(self):
+        return TITLE_ZONE if self.title else ZONE
 
 
-def zone_box(width, height):
-    x0, y0, x1, y1 = ZONE
+def zone_box(width, height, zone=ZONE):
+    x0, y0, x1, y1 = zone
     return int(x0 * width), int(y0 * height), int(x1 * width), int(y1 * height)
 
 
-def strokes(frame):
-    """Bool mask of white text strokes inside the caption zone."""
+def strokes(frame, zone=ZONE):
+    """Bool mask of white text strokes inside `zone` (default: the caption zone).
+
+    The top-hat is 21 px at 1080p for captions and 41 px for title cards,
+    whose letters are about twice as tall and have thicker strokes.
+    """
     height, width = frame.shape[:2]
-    x0, y0, x1, y1 = zone_box(width, height)
+    x0, y0, x1, y1 = zone_box(width, height, zone)
+    base = 41 if zone == TITLE_ZONE else 21
     zone = frame[y0:y1, x0:x1]
     gray = cv2.cvtColor(zone, cv2.COLOR_BGR2GRAY)
-    size = max(3, int(round(21 * height / 1080)) | 1)
+    size = max(3, int(round(base * height / 1080)) | 1)
     top_hat = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (size, size)))
     saturation = cv2.cvtColor(zone, cv2.COLOR_BGR2HSV)[..., 1]
     return (top_hat > 60) & (gray > 170) & (saturation < 60)
 
 
-def caption_left(steady, width, height, min_share=.0025, stray_share=.02):
+def caption_left(steady, width, height, min_share=.0015, stray_share=.02):
     """Left edge, as a fraction of the width, of steady strokes that could be a caption, or None.
 
     None when the strokes are too few or start outside `LEFT_RANGE`. The
@@ -111,6 +140,124 @@ class _Run:
         self.count += 1
 
 
+def text_like(mask, height, min_letters=5, min_share=.5):
+    """True when a stroke mask looks like written text.
+
+    Text breaks into many letter-sized pieces (about 1.2-20% of the frame
+    height tall, narrower than they are wide times three) that hold most of
+    the strokes; a pitch line, an ad board edge or a logo does not.
+    """
+    mask = np.ascontiguousarray(mask, np.uint8)
+    total = int(mask.sum())
+    if not total:
+        return False
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    low, high = max(3, .012 * height), .2 * height
+    letters = [stats[i] for i in range(1, count)
+               if low <= stats[i][cv2.CC_STAT_HEIGHT] <= high
+               and stats[i][cv2.CC_STAT_WIDTH] <= 3 * stats[i][cv2.CC_STAT_HEIGHT]]
+    return len(letters) >= min_letters and sum(int(l[cv2.CC_STAT_AREA]) for l in letters) >= min_share * total
+
+
+def title_box(steady, width, height, min_share=.002, min_letters=6, letter_height=(.035, .16),
+              max_height=.35, min_width=.2, symmetry=.08):
+    """Box (x0, y0, x1, y1, zone pixels) of a centred title card in steady TITLE_ZONE strokes, or None.
+
+    A title card is large text: at least `min_letters` letter-sized pieces
+    (`letter_height`, as fractions of the frame height, and at most three
+    times as wide as tall) of similar height (within 0.6-1.6 times their
+    median), lying on one to three rows. The letters' box is at most
+    `max_height` tall and `min_width` wide or more, and its left and right
+    margins in the frame differ by at most `symmetry` of the width. Crowds,
+    ad boards and pitch lines break into pieces too, but not into a compact,
+    symmetric block of even letters; whatever else is steady around the card
+    is ignored.
+    """
+    if steady.sum() < min_share * width * height:
+        return None
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(np.ascontiguousarray(steady, np.uint8), connectivity=8)
+    low, high = letter_height[0] * height, letter_height[1] * height
+    pieces = [i for i in range(1, count) if low <= stats[i, cv2.CC_STAT_HEIGHT] <= high
+              and stats[i, cv2.CC_STAT_WIDTH] <= 3 * stats[i, cv2.CC_STAT_HEIGHT]]
+    if len(pieces) < min_letters:
+        return None
+    median = float(np.median(stats[pieces, cv2.CC_STAT_HEIGHT]))
+    pieces = [i for i in pieces if .6 * median <= stats[i, cv2.CC_STAT_HEIGHT] <= 1.6 * median]
+    # Rows: letters whose vertical centres lie within half a letter of the
+    # row's first (highest) one. Most letters must sit on 1-3 such rows; a
+    # crowd's speckles spread over many.
+    rows = []
+    for i in sorted(pieces, key=lambda i: centroids[i][1]):
+        if rows and centroids[i][1] - centroids[rows[-1][0]][1] <= .5 * median:
+            rows[-1].append(i)
+        else:
+            rows.append([i])
+    rows = [row for row in rows if len(row) >= 3]
+    letters = [i for row in rows for i in row]
+    if not 1 <= len(rows) <= 3 or len(letters) < max(min_letters, .6 * len(pieces)):
+        return None
+    x0 = int(stats[letters, cv2.CC_STAT_LEFT].min())
+    y0 = int(stats[letters, cv2.CC_STAT_TOP].min())
+    x1 = int((stats[letters, cv2.CC_STAT_LEFT] + stats[letters, cv2.CC_STAT_WIDTH]).max())
+    y1 = int((stats[letters, cv2.CC_STAT_TOP] + stats[letters, cv2.CC_STAT_HEIGHT]).max())
+    zx = zone_box(width, height, TITLE_ZONE)[0]
+    left, right = zx + x0, width - (zx + x1)
+    if y1 - y0 > max_height * height or x1 - x0 < min_width * width or abs(left - right) > symmetry * width:
+        return None
+    return x0, y0, x1, y1
+
+
+class _TitleRun:
+    def __init__(self, start, shape):
+        self.start, self.end, self.hits, self.box = start, start, np.zeros(shape, bool), None
+
+    def overlaps(self, box):
+        x0, y0, x1, y1 = self.box
+        return min(x1, box[2]) > max(x0, box[0]) and min(y1, box[3]) > max(y0, box[1])
+
+    def add(self, index, steady, box):
+        self.end = index
+        x0, y0, x1, y1 = box
+        self.hits[y0:y1, x0:x1] |= steady[y0:y1, x0:x1]
+        self.box = box if self.box is None else (min(self.box[0], x0), min(self.box[1], y0),
+                                                  max(self.box[2], x1), max(self.box[3], y1))
+
+
+class TitleFinder:
+    """Incremental title-card finder: `push()` one TITLE_ZONE stroke mask per frame, then `events()`.
+
+    Frames whose steady strokes hold a title card (`title_box`) and whose
+    boxes overlap, at most `max_gap` frames apart, form a run; runs of at
+    least `min_frames` are title events. The mask is every stroke inside the
+    card's box seen steady in any frame of the run, since the card is
+    steady only around the middle of its fades.
+    """
+
+    def __init__(self, width, height, steady_frames=8, max_gap=6, min_frames=15):
+        self.width, self.height = width, height
+        self.steady_frames, self.max_gap, self.min_frames = steady_frames, max_gap, min_frames
+        self.recent, self.runs, self.run, self.index = [], [], None, -1
+
+    def push(self, mask):
+        self.index += 1
+        self.recent = (self.recent + [mask])[-self.steady_frames:]
+        if len(self.recent) < self.steady_frames:
+            return
+        steady = np.logical_and.reduce(self.recent)
+        box = title_box(steady, self.width, self.height)
+        if box is None:
+            return
+        first = self.index - self.steady_frames + 1
+        if self.run is None or first - self.run.end > self.max_gap or not self.run.overlaps(box):
+            self.run = _TitleRun(first, mask.shape)
+            self.runs.append(self.run)
+        self.run.add(self.index, steady, box)
+
+    def events(self):
+        return [Caption(run.start, run.end, run.hits, title=True, box=run.box)
+                for run in self.runs if run.end - run.start + 1 >= self.min_frames]
+
+
 def caption_events(stroke_masks, width, height, steady_frames=8, max_gap=12, min_frames=15, min_share=1 / 3,
                    min_repeats=2):
     """Caption events from a sequence of per-frame stroke masks.
@@ -141,23 +288,46 @@ def caption_events(stroke_masks, width, height, steady_frames=8, max_gap=12, min
         run.add(index, steady, left)
     runs = [run for run in runs + open_runs if run.end - run.start + 1 >= min_frames]
 
-    def kept(run):
-        if LEFT_MARGIN[0] <= run.left <= LEFT_MARGIN[1]:
-            return True
-        return sum(abs(other.left - run.left) <= MARGIN_TOLERANCE for other in runs) >= min_repeats
+    def mask(run):
+        return run.hits >= max(1, min_share * run.count)
 
-    return sorted((Caption(run.start, run.end, run.hits >= max(1, min_share * run.count))
-                   for run in runs if kept(run)), key=lambda event: event.start)
+    events = []
+    for run in runs:
+        if LEFT_MARGIN[0] <= run.left <= LEFT_MARGIN[1] or \
+                sum(abs(other.left - run.left) <= MARGIN_TOLERANCE for other in runs) >= min_repeats:
+            events.append(Caption(run.start, run.end, mask(run)))
+        elif text_like(mask(run), height):
+            events.append(Caption(run.start, run.end, mask(run), box=one_off_box(mask(run))))
+    return sorted(events, key=lambda event: event.start)
 
 
-def find_captions(frames, **options):
-    """Caption events of a clip, from an iterable of BGR frames."""
-    size = []
+def one_off_box(mask, up=2.5, right=.6):
+    """Box (zone pixels) to fill for a one-off caption: its white text and room for a line above.
+
+    A broadcaster's lower third may print the name in a tinted colour above
+    a white line ("Clarence Seedorf", pale gold, over "Real Madrid"), so only
+    the white line is found. The box reaches `up` times the found text's
+    height above it and `right` of its width further right, where a longer
+    name line would end.
+    """
+    ys, xs = np.nonzero(mask)
+    zh, zw = mask.shape
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    return (int(x0), int(max(0, y0 - up * (y1 - y0))), int(min(zw, x1 + right * (x1 - x0))), int(y1))
+
+
+def find_captions(frames, titles=True, **options):
+    """Caption and title-card events of a clip, from an iterable of BGR frames, sorted by start."""
+    size, finder = [], []
 
     def masks():
         for frame in frames:
             if not size:
                 size.extend(frame.shape[1::-1])
+                if titles:
+                    finder.append(TitleFinder(*size))
+            if finder:
+                finder[0].push(strokes(frame, TITLE_ZONE))
             yield strokes(frame)
 
     stroke_masks = masks()
@@ -169,7 +339,10 @@ def find_captions(frames, **options):
         yield first
         yield from stroke_masks
 
-    return caption_events(chained(), size[0], size[1], **options)
+    events = caption_events(chained(), size[0], size[1], **options)
+    if finder:
+        events = sorted(events + finder[0].events(), key=lambda event: event.start)
+    return events
 
 
 def fill(frame, mask, sigma, known=None):
@@ -206,50 +379,90 @@ def fill(frame, mask, sigma, known=None):
 
 
 class CaptionHider:
-    """Hides caption events frame by frame, fade-in and blur-out included.
+    """Hides caption and title-card events frame by frame, fades included.
 
-    Measured on the compilation: the text starts fading in about 4 frames
-    (0.16 s) before it is steady enough to detect, and blurs out over the
-    last frame of the event and the 3 after it. The blur spreads the text,
-    so from `blur` seconds before the end the mask is dilated much wider.
+    Captions, measured on the compilation: the text starts fading in about 4
+    frames (0.16 s) before it is steady enough to detect, and blurs out over
+    the last frame of the event and the 3 after it. The blur spreads the
+    text, so from `blur` seconds before the end the mask is dilated much
+    wider. Title cards fade in and out over about 0.6 s around a short steady
+    part without blurring, so they are hidden `title_margin` seconds either
+    side with the tight mask.
     """
 
-    def __init__(self, events, width, height, fps, before=.25, after=.2, blur=.1):
+    def __init__(self, events, width, height, fps, before=.25, after=.2, blur=.1, title_margin=.7):
         self.events = events
+        self.size = width, height
         self.box = zone_box(width, height)
         self.before, self.after, self.blur = (int(round(seconds * fps)) for seconds in (before, after, blur))
+        self.title_margin = int(round(title_margin * fps))
         scale = height / 1080
         # 14 px at 1080p closes the gaps between letters and words of the
         # 2026 captions; at 6 px the filled letter shapes could still be read.
         self.tight = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(14 * scale) + 1,) * 2)
         self.wide = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(36 * scale) + 1,) * 2)
+        # Title cards' letters are about twice the captions' size.
+        self.title = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(24 * scale) + 1,) * 2)
         self.ring = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(10 * scale) + 1,) * 2)
         self.sigma = 12 * scale
         self._cache = {}
 
-    def mask(self, index):
-        """Zone-sized bool mask to fill at frame `index`, or None."""
-        masks = []
+    def active(self, index):
+        """(event number, fading) for the events to hide at frame `index`.
+
+        A title card is `fading` outside its steady part: it may still be
+        moving with a wipe or growing as it fades, so its whole box is filled.
+        """
         for number, event in enumerate(self.events):
-            if event.start - self.before <= index <= event.end + self.after:
-                fading = index >= event.end - self.blur
-                key = (number, fading)
-                if key not in self._cache:
-                    grown = cv2.dilate(event.mask.astype(np.uint8), self.wide if fading else self.tight)
-                    self._cache[key] = grown.astype(bool)
-                masks.append(self._cache[key])
+            if event.title:
+                if event.start - self.title_margin <= index <= event.end + self.title_margin:
+                    yield number, not event.start <= index <= event.end
+            elif event.start - self.before <= index <= event.end + self.after:
+                yield number, index >= event.end - self.blur
+
+    def _grown(self, number, fading):
+        key = (number, fading)
+        if key not in self._cache:
+            event = self.events[number]
+            if event.box is not None and (fading or not event.title):
+                x0, y0, x1, y1 = event.box
+                box = np.zeros(event.mask.shape, np.uint8)
+                box[y0:y1, x0:x1] = 1
+                grown = cv2.dilate(box, self.tight)
+            else:
+                kernel = (self.title if event.title else self.wide if fading else self.tight)
+                grown = cv2.dilate(event.mask.astype(np.uint8), kernel)
+            self._cache[key] = grown.astype(bool)
+        return self._cache[key]
+
+    def mask(self, index):
+        """Caption-zone-sized bool mask of the captions (not title cards) to fill at frame `index`, or None."""
+        masks = [self._grown(n, f) for n, f in self.active(index) if not self.events[n].title]
         return np.logical_or.reduce(masks) if masks else None
 
+    def frame_mask(self, index):
+        """Frame-sized bool mask of everything to fill at frame `index`, or None."""
+        active = list(self.active(index))
+        if not active:
+            return None
+        width, height = self.size
+        out = np.zeros((height, width), bool)
+        for number, fading in active:
+            x0, y0, x1, y1 = zone_box(width, height, self.events[number].zone)
+            out[y0:y1, x0:x1] |= self._grown(number, fading)
+        return out
+
     def __call__(self, frame, index):
-        mask = self.mask(index)
-        if mask is None:
+        full = self.frame_mask(index)
+        if full is None:
             return frame
-        x0, y0, x1, y1 = self.box
-        pad = int(3 * self.sigma)
-        px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
-        px1, py1 = min(frame.shape[1], x1 + pad), min(frame.shape[0], y1 + pad)
-        region = np.zeros((py1 - py0, px1 - px0), np.uint8)
-        region[y0 - py0:y1 - py0, x0 - px0:x1 - px0] = mask
+        ys, xs = np.nonzero(full)
+        if not len(ys):
+            return frame
+        pad = int(3 * self.sigma) + self.ring.shape[0]
+        px0, py0 = max(0, xs.min() - pad), max(0, ys.min() - pad)
+        px1, py1 = min(frame.shape[1], xs.max() + 1 + pad), min(frame.shape[0], ys.max() + 1 + pad)
+        region = full[py0:py1, px0:px1].astype(np.uint8)
         known = cv2.dilate(region, self.ring) == 0
         out = frame.copy()
         out[py0:py1, px0:px1] = fill(frame[py0:py1, px0:px1], region.astype(bool), self.sigma, known)

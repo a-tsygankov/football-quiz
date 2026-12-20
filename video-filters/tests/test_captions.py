@@ -45,9 +45,16 @@ def test_caption_event_spans_the_steady_frames():
     assert event.mask.sum() > 200
 
 
-def test_short_flashes_and_text_away_from_the_left_margin_are_not_captions():
+def test_short_flashes_are_not_captions():
     assert c.find_captions(clip(range(10, 18))) == []  # under the minimum length
-    assert c.find_captions(clip(range(10, 50), x=int(.3 * W))) == []  # not at the caption margin
+
+
+def still_shapes(i):
+    """Steady white shapes that are not text: a pitch line and a solid badge."""
+    frame = grass(i)
+    cv2.line(frame, (int(.3 * W), int(.80 * H)), (int(.75 * W), int(.86 * H)), (255, 255, 255), 2)
+    cv2.rectangle(frame, (int(.12 * W), int(.80 * H)), (int(.16 * W), int(.88 * H)), (255, 255, 255), 2)
+    return frame
 
 
 def test_moving_white_marks_are_not_captions():
@@ -122,14 +129,108 @@ def test_the_fill_merges_letters_and_words_so_their_shapes_cannot_be_read():
     assert cv2.connectedComponents(mask.astype(np.uint8))[0] - 1 <= 3  # about one bar per line
 
 
-def test_one_off_text_on_an_unknown_margin_is_not_a_caption():
-    frames = [with_caption(grass(i), x=int(.155 * W)) if 10 <= i < 50 else grass(i) for i in range(60)]
+def test_one_off_text_on_any_margin_is_a_caption():
+    # A broadcaster's own lower third ("Clarence Seedorf / Real Madrid") appears once.
+    for x in (int(.155 * W), int(.3 * W)):
+        frames = [with_caption(grass(i), x=x) if 10 <= i < 50 else grass(i) for i in range(60)]
+        events = c.find_captions(frames)
+        assert len(events) == 1 and abs(events[0].start - 10) <= 1
+
+
+def test_still_shapes_that_are_not_text_are_not_captions():
+    frames = [still_shapes(i) for i in range(60)]
+    assert c.text_like(c.strokes(frames[0]), H) is False
     assert c.find_captions(frames) == []
 
 
-def test_different_margins_do_not_vouch_for_each_other():
+def with_title(frame, lines=("Nr. 5 Roberto", "Carlos"), level=232):
+    """A centred two-line title card like the fan-made top-5 videos' (light grey, no outline)."""
+    out = frame.copy()
+    for n, text in enumerate(lines):
+        (w, h), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 1.6, 3)
+        cv2.putText(out, text, ((W - w) // 2, int((.40 + .17 * n) * H)), cv2.FONT_HERSHEY_SIMPLEX, 1.6,
+                    (level,) * 3, 3, cv2.LINE_AA)
+    return out
+
+
+def test_a_centred_title_card_is_found_and_hidden_through_its_fades():
+    # Steady for 20 frames, with 15-frame fades either side (0.6 s at 25 fps).
     def at(i):
-        if 10 <= i < 50: return with_caption(grass(i), x=int(.155 * W))
-        if 70 <= i < 110: return with_caption(grass(i), x=int(.3 * W))
+        if 25 <= i < 75:
+            alpha = min(1, (i - 24) / 15, (75 - i) / 15)
+            return cv2.addWeighted(with_title(grass(i)), alpha, grass(i), 1 - alpha, 0)
         return grass(i)
-    assert c.find_captions([at(i) for i in range(120)]) == []
+    frames = [at(i) for i in range(100)]
+    events = c.find_captions(frames)
+    assert len(events) == 1 and events[0].title
+    hide = c.CaptionHider(events, W, H, fps=25)
+
+    def text(frame, i):  # pixels that stand out from the plain grass under the card
+        return int((np.abs(frame.astype(int) - grass(i)).max(axis=2) > 40).sum())
+    for i in (28, 30, 50, 70, 72):
+        assert text(frames[i], i) > (100 if i == 72 else 300)
+        assert text(hide(frames[i], i), i) < 10
+    assert np.array_equal(hide(frames[5], 5), frames[5])
+
+
+def test_still_shapes_in_the_middle_are_not_title_cards():
+    def at(i):
+        frame = grass(i)
+        cv2.circle(frame, (W // 2, H // 2), int(.15 * H), (255, 255, 255), 2)  # centre circle, still camera
+        cv2.line(frame, (W // 2, int(.15 * H)), (W // 2, int(.7 * H)), (255, 255, 255), 2)
+        return frame
+    assert c.find_captions([at(i) for i in range(60)]) == []
+
+
+def test_text_off_centre_in_the_middle_is_not_a_title_card():
+    def at(i):
+        frame = grass(i)
+        if 10 <= i < 50:
+            cv2.putText(frame, "ADVERT", (int(.05 * W), int(.3 * H)), cv2.FONT_HERSHEY_SIMPLEX, 1, (255,) * 3, 2)
+        return frame
+    assert c.find_captions([at(i) for i in range(60)]) == []
+
+
+def test_a_title_card_after_still_clutter_is_still_found():
+    # Van Basten's card: still ad boards and pitch lines are steady just before it.
+    def at(i):
+        frame = grass(i)
+        if i < 70:
+            for k in range(8):
+                cv2.rectangle(frame, (20 + 70 * k, int(.15 * H)), (70 + 70 * k, int(.19 * H)), (255,) * 3, 1)
+        if 30 <= i < 70:
+            frame = with_title(frame, ("Nr. 4 Marco", "Van Basten"))
+        return frame
+    events = c.find_captions([at(i) for i in range(80)])
+    assert [(e.title, abs(e.start - 30) <= 2) for e in events] == [(True, True)]
+
+
+def test_a_crowd_of_small_still_blobs_is_not_a_title_card():
+    rng = np.random.default_rng(1)
+    spots = [(int(x), int(y)) for x, y in zip(rng.integers(40, W - 40, 120), rng.integers(int(.12 * H), int(.7 * H), 120))]
+
+    def at(i):
+        frame = grass(i)
+        for x, y in spots:  # a still crowd shot: many light speckles everywhere
+            cv2.rectangle(frame, (x, y), (x + 2, y + rng.integers(6, 30)), (230,) * 3, -1)
+        return frame
+    assert [e for e in c.find_captions([at(i) for i in range(60)]) if e.title] == []
+
+
+def test_a_tinted_name_line_above_a_one_off_caption_is_hidden_too():
+    # "Clarence Seedorf" in pale gold above a white "Real Madrid": only the white line is found.
+    x = int(.3 * W)
+
+    def at(i):
+        frame = grass(i)
+        if 10 <= i < 50:
+            cv2.putText(frame, "Clarence Seedorf", (x, int(.80 * H)), cv2.FONT_HERSHEY_DUPLEX, .6, (90, 170, 200), 1, cv2.LINE_AA)
+            cv2.putText(frame, "Real Madrid", (x, int(.86 * H)), cv2.FONT_HERSHEY_DUPLEX, .6, (255,) * 3, 2, cv2.LINE_AA)
+        return frame
+    frames = [at(i) for i in range(60)]
+    events = c.find_captions(frames)
+    assert len(events) == 1 and events[0].box is not None
+    out = c.CaptionHider(events, W, H, fps=25)(frames[30], 30)
+    name = (slice(int(.75 * H), int(.81 * H)), slice(x, x + int(.3 * W)))
+    assert (np.abs(frames[30][name].astype(int) - grass(30)[name]).max(axis=2) > 40).sum() > 50
+    assert (np.abs(out[name].astype(int) - grass(30)[name]).max(axis=2) > 40).sum() < 10

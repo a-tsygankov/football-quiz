@@ -1,4 +1,4 @@
-# Clip Studio 0.10.0
+# Clip Studio 0.11.0
 
 Run the loopback-only service with Python 3.10+. FFmpeg is optional: Chrome, Edge and Safari import, filter and encode MP4 and MOV files in the browser (see [Rendering in the browser](#rendering-in-the-browser)). From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
@@ -14,7 +14,7 @@ When the browser has WebCodecs and WebGL2 (current Chrome, Edge and Safari; Fire
 
 - `mp4.js` reads MP4 and MOV containers, progressive or fragmented, with H.264, HEVC, VP9 or AV1 video. `decode.js` decodes with `VideoDecoder` and maps the timeline frame for frame. A variable-frame-rate download is resampled to a constant rate, so no FFmpeg normalization is needed.
 - `gl.js` runs the picture on the GPU with WebGL2: crop, the night-pitch luma blur and tone curve, neutral uniforms, grayscale, masks, transitions and an area-averaging resize. Caption hiding fills each caption from its surroundings with a push-pull pyramid on a mip chain.
-- `night.js` and `captions.js` port the notch tracking of `solarize.py` and the caption finder of `captions.py`. They run on small read-backs: a 256 × 144 frame for the grass level, and the caption zone at up to 540 lines for caption detection.
+- `night.js` and `captions.js` port the notch tracking of `solarize.py` and the caption and title-card finder of `captions.py`. They run on small read-backs: a 256 × 144 frame for the grass level, and the caption and title zones at up to 540 lines for detection.
 - `media.js` encodes H.264 with `VideoEncoder` and writes the MP4 with `mux.js` (moov first, so it streams). `zip.js` packs the batch ZIP.
 - `preview.js` draws each player frame through the same filters into a canvas over the video, so the chosen filter shows while you scrub and play. The preview shows the full frame and the crop guide on top of it. It does not hide captions, because that needs a scan of the whole source; the export does. While a filter is shown, the editor's own play and scrub controls replace the video's native controls. The preview works for service sources too.
 
@@ -48,6 +48,13 @@ Select a kept episode on the timeline, then open **Quiz questions**.
 **Catalog and rules.** The seed catalog (`quiz-arena/data/entities.json`, about 150 players and 190 teams) ships with the repository. Wikidata lookups are cached in `quiz-packs/entities-cache.json`. The rules live in `quiz-arena/rules/distractors.json`: each rule has a weight, can be switched off, and can be required or capped. To change them for your machine only, copy the file to `quiz-packs/distractors.json`.
 
 Drafts are kept in the browser for each source title and episode range, so a reload or an update does not lose them. `studio.json` next to `pack.json` records each episode's source range, render settings and masks. **Edit a saved episode** loads a saved episode back into the form. Open **Play in Quiz Arena** to check the result.
+
+**Re-render a pack.** After a filter or caption fix, render a saved pack's clips again without retyping anything. Give the pack id and the video the episodes were cut from (YouTube URL or file); questions, options, answers and details stay as they are, and each episode uses the range, crop, filter, resolution and masks stored in `studio.json`. With several sources, episodes are matched by source title. The service renders with FFmpeg. Publish again afterwards to update the online copy.
+
+```
+./scripts/rerender-pack.ps1 top-5-football-goals -Source https://www.youtube.com/watch?v=Fk1YTBFFftM
+bash scripts/rerender-pack.sh top-5-football-goals --source https://www.youtube.com/watch?v=Fk1YTBFFftM
+```
 
 **Publish pack to the cloud** sends the selected pack to the Football Quiz Worker, so it can be played online. Saved packs live in `quiz-packs/` and survive restarts: to publish one later, open **Quiz questions** without importing footage, pick the pack and press Publish. Clips are stored once under their SHA-256, so publishing again uploads only clips that changed, and the pack goes up last. Episodes that did not change keep their version; changed ones get a new version, and games already running keep the version they started with. Set the cloud address and studio token once, either as `QUIZ_CLOUD_URL` and `QUIZ_CLOUD_TOKEN` in the environment or in `quiz-packs/cloud.local.json` as `{"url": "https://…", "token": "…"}` (git ignores `*.local.*`), then restart the service. The token never reaches the browser. See [cloud/README.md](../cloud/README.md).
 
