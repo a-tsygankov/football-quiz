@@ -59,6 +59,32 @@ try {
   assert.match(await byId('position').textContent(), /frame 1 \/ 75/);
   await page.waitForFunction(() => /blob:/.test(document.querySelector('#strip [style*="background-image"]')?.style.backgroundImage || ''));
 
+  // The player previews the chosen filter: night by default, gray shows no colour, none hides it.
+  await page.waitForFunction(() => !document.querySelector('#look').hidden);
+  const preview = await page.evaluate(async () => {
+    const look = document.querySelector('#look'), filter = document.querySelector('#filter');
+    const choose = async (value) => { filter.value = value; filter.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 500)); };
+    const colour = () => {
+      const c = new OffscreenCanvas(32, 24), x = c.getContext('2d');
+      x.drawImage(look, 0, 0, 32, 24);
+      const d = x.getImageData(0, 0, 32, 24).data;
+      let spread = 0;
+      for (let i = 0; i < d.length; i += 4) spread = Math.max(spread, Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]));
+      return spread;
+    };
+    await choose('neutral');
+    const neutral = colour();
+    await choose('gray');
+    const gray = colour(), controls = document.querySelector('#video').controls;
+    await choose('none');
+    const result = {neutral, gray, controls, hiddenAtNone: look.hidden, controlsAtNone: document.querySelector('#video').controls};
+    await choose('night');
+    return result;
+  });
+  assert.ok(preview.neutral > 40, 'neutral preview keeps colour: ' + preview.neutral);
+  assert.ok(preview.gray <= 3, 'gray preview has no colour: ' + preview.gray);
+  assert.deepEqual([preview.controls, preview.hiddenAtNone, preview.controlsAtNone], [false, true, true]);
+
   // Reads an export back with the engine: size, frame count, and RGB at points of chosen frames.
   async function inspect(href, frames, points) {
     return page.evaluate(async ({href, frames, points}) => {

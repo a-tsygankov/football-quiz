@@ -120,7 +120,7 @@ def editor_version():
 def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
 
-BROWSER_MODULES={'media.js','mp4.js','decode.js','gl.js','night.js','captions.js','mux.js','zip.js'}
+BROWSER_MODULES={'media.js','mp4.js','decode.js','gl.js','night.js','captions.js','mux.js','zip.js','preview.js'}
 
 @app.get('/browser/<name>')
 def browser_module(name):

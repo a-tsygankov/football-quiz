@@ -3,7 +3,7 @@
 // shell are network-first; the version check, media and every service API go to the network.
 const VERSION = '0.10.0';
 const CACHE = 'clip-studio-editor-' + VERSION;
-const MODULES = ['media.js', 'mp4.js', 'decode.js', 'gl.js', 'night.js', 'captions.js', 'mux.js', 'zip.js'];
+const MODULES = ['media.js', 'mp4.js', 'decode.js', 'gl.js', 'night.js', 'captions.js', 'mux.js', 'zip.js', 'preview.js'];
 const SHELL = [
   '/', `/editor.css?v=${VERSION}`, `/editor.js?v=${VERSION}`, `/timeline.js?v=${VERSION}`,
   '/editor.webmanifest', '/editor-192.png', '/editor-512.png',

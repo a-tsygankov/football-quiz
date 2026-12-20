@@ -124,8 +124,18 @@ function exportResolution() {
     ? "original"
     : Number($("resolution").value);
 }
+// Shows the chosen filter on the player; the export applies the same WebGL filters.
+const lookReady = import(
+  "/browser/preview.js?v=" + document.getElementById("editorVersion").textContent
+)
+  .then((m) => new m.FilterPreview($("video"), $("look")))
+  .catch(() => null);
+function syncLook() {
+  lookReady.then((look) => look?.set(source ? $("filter").value : "none"));
+}
 $("filter").onchange = () => {
   $("hideCaptions").disabled = $("filter").value !== "night";
+  syncLook();
 };
 function notice(id, text, error = false) {
   const el = $(id);
@@ -726,6 +736,7 @@ $("video").addEventListener("loadedmetadata", () => {
   refreshSizes();
   guide();
   centerFine();
+  syncLook();
 });
 $("video").addEventListener("timeupdate", updatePosition);
 document.addEventListener("keydown", (e) => {

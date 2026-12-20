@@ -259,6 +259,10 @@ fieldset p,
   height: 100%;
   object-fit: contain;
 }
+#look {
+  position: absolute;
+  pointer-events: none;
+}
 #crop {
   position: absolute;
   border: 2px dashed var(--mint);
