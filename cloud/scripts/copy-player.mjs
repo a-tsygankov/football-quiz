@@ -18,6 +18,7 @@ let build = process.env.GITHUB_SHA || '';
 if (!build) {
   try { build = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim(); } catch { build = 'local'; }
 }
+mkdirSync(new URL('../src/generated/', import.meta.url), {recursive: true});
 writeFileSync(new URL('../src/generated/ui-version.ts', import.meta.url),
   `// Written by scripts/copy-player.mjs at build time. Do not edit.\nexport const UI_VERSION = '${ui}';\nexport const BUILD = '${build.slice(0, 12)}';\n`);
 console.log(`Copied Quiz Arena ${ui} (build ${build.slice(0, 12)}) into public/quiz/`);
