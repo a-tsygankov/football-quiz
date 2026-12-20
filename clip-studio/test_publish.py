@@ -17,6 +17,11 @@ class FakeCloud(BaseHTTPRequestHandler):
         if self.command!='HEAD': self.wfile.write(body)
     def handle_any(self):
         FakeCloud.log.append((self.command,self.path))
+        if self.headers.get('User-Agent','').startswith('Python-urllib'):
+            # Like Cloudflare's browser integrity check: plain text, not the Worker's JSON.
+            body=b'error code: 1010'; self.send_response(403); self.send_header('Content-Length',str(len(body))); self.end_headers()
+            if self.command!='HEAD': self.wfile.write(body)
+            return
         if self.headers.get('Authorization')!='Bearer '+TOKEN: return self.reply(401,{'error':'Unauthorized'})
         body=self.rfile.read(int(self.headers.get('Content-Length') or 0))
         if self.path.startswith('/api/studio/clips/'):
@@ -87,6 +92,14 @@ class PublishTest(unittest.TestCase):
             self.assertEqual(r.status_code,502); self.assertIn('token',r.get_json()['error'])
         with mock.patch.dict(os.environ,{'QUIZ_CLOUD_URL':'http://example.com'}):
             self.assertIn('https',self.client.post('/quiz/studio/packs/sample-classics/publish').get_json()['error'])
+
+    def test_names_itself_so_cloudflare_lets_it_through(self):
+        # With Python's default User-Agent the fake edge answers 403 'error code: 1010', as Cloudflare does.
+        with mock.patch.object(publish,'USER_AGENT','Python-urllib/3.12'):
+            r=self.client.post('/quiz/studio/packs/sample-classics/publish')
+        self.assertEqual(r.status_code,502)
+        self.assertIn('Cloudflare blocked',r.get_json()['error'])
+        self.assertEqual(self.client.post('/quiz/studio/packs/sample-classics/publish').status_code,200)
 
     def test_stats_come_from_the_cloud(self):
         r=self.client.get('/quiz/studio/packs/sample-classics/stats')
