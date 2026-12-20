@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.9.0, service 0.11.0 and Quiz Arena 0.5.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.9.0, service 0.12.0 and Quiz Arena 0.5.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -16,6 +16,23 @@ Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765
 With Playwright and Chromium installed and the service running, run `node scripts/test-ui.mjs` and `node scripts/test-scrub.mjs` from the repository root. Set `CLIP_BASE_URL` to point them at a separate candidate service and `CLIP_BROWSER_CHANNEL` to select an installed browser such as `msedge`. The [CI workflow](.github/workflows/local-tests.yml) gives the dependency installation commands.
 
 For the cloud Worker, run `npm ci && npm test` in `cloud/` (typecheck, build and API tests in Miniflare). For the end-to-end check, start a local Worker with `npm run dev` in `cloud/` (put `STUDIO_TOKEN=dev-token` and `MEDIA_SECRET=…` in `cloud/.dev.vars` and run `npx wrangler d1 migrations apply DB --local` once), then run `node scripts/test-cloud.mjs`. It publishes the sample pack with Clip Studio's publisher and plays it in an iPhone-sized browser. Then run `node scripts/test-party.mjs`: a shared screen and four phones play the whole pack in a party room, then one episode as two teams. Run `npx wrangler d1 migrations apply DB --local` again whenever `cloud/migrations/` gains a file.
+
+## Start and stop in the background
+
+`scripts/clip.ps1` (Windows PowerShell) and `scripts/clip.sh` (macOS or Linux) start Clip Studio without a terminal window to keep open, stop it, and do the same for the local cloud Worker. They skip the Python tests, so use the launchers above after pulling changes.
+
+| Task | Windows PowerShell | macOS or Linux |
+| --- | --- | --- |
+| Start Clip Studio | `./scripts/clip.ps1 start` | `bash scripts/clip.sh start` |
+| Start it and open the editor | `./scripts/clip.ps1 start -Open` | `bash scripts/clip.sh start --open` |
+| Stop Clip Studio | `./scripts/clip.ps1 stop` | `bash scripts/clip.sh stop` |
+| Restart after an update | `./scripts/clip.ps1 restart` | `bash scripts/clip.sh restart` |
+| What is running | `./scripts/clip.ps1 status all` | `bash scripts/clip.sh status all` |
+| Last log lines | `./scripts/clip.ps1 logs` | `bash scripts/clip.sh logs` |
+
+Add `worker` to act on the local cloud Worker (`127.0.0.1:8787`) instead, or `all` for both, for example `./scripts/clip.ps1 start all`. Starting the Worker runs `npm ci` the first time, creates `cloud/.dev.vars` with `STUDIO_TOKEN=dev-token` and a random `MEDIA_SECRET` if it is missing, and applies local D1 migrations each time. If PowerShell blocks scripts, run `powershell -ExecutionPolicy Bypass -File scripts/clip.ps1 start`.
+
+`start` does nothing if the service already answers, whichever launcher started it. It creates `.venv` if needed and reinstalls requirements only when `clip-studio/requirements.txt` changes. Output goes to `.run/studio.log` and `.run/worker.log` (git-ignored). `stop` asks the service to shut down through `POST /shutdown`, which removes the temporary media session as a normal shutdown does, so download exports first. It refuses while a render or import is running; add `-Force` / `--force` to stop anyway. The endpoint needs the `X-Clip-Studio: shutdown` header and rejects requests that carry an `Origin`, so a web page cannot stop the service. A service older than 0.12.0 is stopped by its process id instead.
 
 ## AI helper sign-in
 

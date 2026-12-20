@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.11.0'
+SERVICE_VERSION = '0.12.0'
 EDITOR_VERSION = '0.9.0'
 QUIZ_VERSION = '0.5.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -169,7 +169,23 @@ def quiz_pack_file(pack_id,name):
     return no_store(response) if name=='pack.json' else response
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz=QUIZ_VERSION)
+def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz=QUIZ_VERSION,pid=os.getpid())
+
+SHUTDOWN_HEADER='X-Clip-Studio'
+
+def stop_process():
+    workspace.cleanup()
+    os._exit(0)
+
+@app.post('/shutdown')
+def shutdown():
+    """Stop the service from scripts/clip.ps1 or clip.sh. The custom header makes a browser send a CORS
+    preflight first, which this service never answers, so a web page cannot stop it."""
+    if request.headers.get(SHUTDOWN_HEADER)!='shutdown': return jsonify(error='Send the X-Clip-Studio: shutdown header'),403
+    if request.headers.get('Origin'): return jsonify(error='Not allowed from a web page'),403
+    if lock.locked() and request.args.get('force')!='1': return jsonify(error='A render or import is running; add ?force=1 to stop anyway'),409
+    threading.Timer(0.3,stop_process).start()
+    return jsonify(status='stopping',pid=os.getpid())
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)
