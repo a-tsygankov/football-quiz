@@ -1,4 +1,4 @@
-# Clip Studio
+# Clip Studio 0.5.0
 
 Run the loopback-only service with Python 3.10+, FFmpeg and ffprobe on PATH. From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
@@ -19,3 +19,5 @@ Expand **Finish & export** for filters, crop, transitions, filename prefix, next
 ## Windows 11 app
 
 With the service running, open <http://127.0.0.1:8765/> in Chrome or Edge. Choose **Install app** in the editor when available, or use the browser’s install command. The installed app can open in its own window from Start. The Python service must be running for editing and rendering. On an offline launch the app shows recovery instructions. Finish edits and download exports before a reload or a normal service shutdown.
+
+On the configured Windows 11 laptop, Clip Studio is installed in the regular Chrome profile. Reopen it from **Start → Chrome Apps → Clip Studio** or the **Clip Studio** desktop shortcut. A fresh app window starts with an empty timeline. An existing browser editing session stays in its original tab. For service startup and troubleshooting, use the [local setup guide](../LOCAL-TEST.md).
