@@ -18,6 +18,16 @@ jobs:
       - run: python -m pip install pytest
       - run: python -m pytest -q tests
         working-directory: video-filters
+      - name: Start and stop scripts (bash and PowerShell)
+        run: |
+          bash scripts/clip.sh start
+          bash scripts/clip.sh status | grep -q 'Clip Studio: running'
+          bash scripts/clip.sh stop
+          bash scripts/clip.sh status | grep -q 'Clip Studio: stopped'
+          pwsh -NoProfile -File scripts/clip.ps1 start
+          pwsh -NoProfile -File scripts/clip.ps1 status | grep -q 'Clip Studio: running'
+          pwsh -NoProfile -File scripts/clip.ps1 stop
+          pwsh -NoProfile -File scripts/clip.ps1 status | grep -q 'Clip Studio: stopped'
   quiz:
     runs-on: ubuntu-latest
     defaults:

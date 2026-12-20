@@ -8,3 +8,4 @@ quiz-packs/
 # Machine-local files (settings, env, overrides)
 *.local
 *.local.*
+.run/
