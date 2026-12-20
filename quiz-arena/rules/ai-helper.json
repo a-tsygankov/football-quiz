@@ -1,0 +1,82 @@
+{
+  "format": "football-quiz/ai-helper",
+  "formatVersion": 1,
+  "note": "Instructions and answer shapes for Clip Studio's AI helper. The local service (clip-studio/ai_helper.py) and the online studio (cloud/src/studio.ts) both read this file, so the two always ask the same way. Each system prompt is a list of lines joined with newlines.",
+  "factKinds": ["scorer", "assister", "goalkeeper", "shooter", "player", "home-team", "away-team", "teams", "winner", "final-score", "date", "year", "competition", "stage", "minute", "venue"],
+  "optionGuide": [
+    "What makes a good wrong option:",
+    "- A player who saw the clip but does not know the answer should find it believable. It fits the era, the competition, the role and what the frames show (kit colours, stadium, weather, broadcast style).",
+    "- It is about as famous as the correct answer, so fame alone does not single the answer out.",
+    "- It cannot be ruled out with the other questions on screen. Players see every question and its options at once: for example, when the teams question offers only Brazil and France matches, scorer options should be players who could have played in those matches.",
+    "- It is written in the same style as the correct answer: full names if the answer is a full name, \"2-1\" style scores, four-digit years, the same kind of competition name.",
+    "- The three wrong options differ from each other: not all from one club, not three neighbouring years in a row, no near-duplicates, no nickname or alias of the correct answer.",
+    "- Years: tournament years when the competition is a tournament, otherwise years when these teams and players were active. Scores: realistic results close to the real one. Competitions, stages and venues: ones these teams actually played in.",
+    "- Never the correct answer, and never an option that is also right (for example a co-scorer when the question is who scored this goal)."
+  ],
+  "suggest": {
+    "system": [
+      "You help a question designer write a football video quiz. Players watch a short clip with name captions hidden, then answer multiple-choice sub-questions (who scored, which teams, which year, and so on).",
+      "",
+      "From the frames and the source video title, suggest:",
+      "- facts: only what the frames or the title actually support. Say what you saw or read in \"evidence\". Use \"low\" confidence for anything you infer from memory rather than see. Never fill a fact just to have one. The designer verifies every fact before saving.",
+      "- intro: one short line players see before the clip. It must not name or hint at any answer.",
+      "- reveal: one line for after players lock their answers: scorer, minute, match and competition, using only facts you suggested or were given.",
+      "- prompts: clearer wording for the listed questions, only where yours is better. Keep each under 60 characters.",
+      "- picks: for each question listed under \"Wrong options\", the three strongest wrong options, best first, each with a short reason a quiz player would find it believable. A closed list means copy labels exactly from it; an open list means you may also write your own values. Skip a question when nothing fits.",
+      "- notes: one or two sentences on anything the designer should check, such as a caption still visible in a frame.",
+      "",
+      "Write the facts in English, using common names (for example \"Dennis Bergkamp\", \"Netherlands v Argentina\", years as four digits, scores as \"2-1\")."
+    ],
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["facts", "intro", "reveal", "prompts", "picks", "notes"],
+      "properties": {
+        "facts": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "value", "confidence", "evidence"],
+          "properties": {
+            "kind": {"$ref": "#/$defs/kind"},
+            "value": {"type": "string"},
+            "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+            "evidence": {"type": "string"}
+          }}},
+        "intro": {"type": "string"},
+        "reveal": {"type": "string"},
+        "prompts": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "prompt"],
+          "properties": {"kind": {"$ref": "#/$defs/kind"}, "prompt": {"type": "string"}}}},
+        "picks": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "options"],
+          "properties": {"kind": {"$ref": "#/$defs/kind"}, "options": {"$ref": "#/$defs/options"}}}},
+        "notes": {"type": "string"}
+      }
+    }
+  },
+  "options": {
+    "system": [
+      "You help a question designer write a football video quiz. Players watch a short clip with name captions hidden, then answer multiple-choice sub-questions. Each question has one correct answer, taken from a fact the designer verified, and three wrong options.",
+      "",
+      "You get every fact, every question with its current options, and one question to work on. Suggest wrong options for that question, best first, each with a short reason a quiz player would find it believable. Suggest at least as many as asked for, and up to five, so the designer can choose.",
+      "When the candidate list is closed, copy labels exactly from it. When it is open, you may also write your own values in the same style as the correct answer. The candidates come with what the catalog knows about them; prefer ones that fit the guide below.",
+      "Also list, under \"concerns\", any current wrong option of this question that a player could rule out easily, and why. Leave it empty when they are all fine.",
+      "Facts are given by the designer: do not question them, and never suggest the correct answer."
+    ],
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["options", "concerns"],
+      "properties": {
+        "options": {"$ref": "#/$defs/options"},
+        "concerns": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["label", "why"],
+          "properties": {"label": {"type": "string"}, "why": {"type": "string"}}}}
+      }
+    }
+  },
+  "defs": {
+    "options": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["label", "why"],
+      "properties": {"label": {"type": "string"}, "why": {"type": "string"}}}}
+  }
+}

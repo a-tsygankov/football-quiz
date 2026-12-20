@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.16.0'
-EDITOR_VERSION = '0.11.0'
-QUIZ_VERSION = '0.13.0'
+SERVICE_VERSION = '0.17.0'
+EDITOR_VERSION = '0.12.0'
+QUIZ_VERSION = '0.14.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -749,6 +749,15 @@ def studio_ai_suggest():
     except ai_helper.Unavailable as e: return jsonify(error=str(e),retry=False),503
     except ai_helper.Failed as e: return jsonify(error=str(e),retry=True),502
     return no_store(jsonify(**result,model=model,frames=[t for t,_ in shots]))
+
+@app.post('/quiz/studio/ai/options')
+def studio_ai_options():
+    """Wrong options for one question from the facts and the other questions. Text only, so it is quick."""
+    d=request.get_json() or {}
+    try: result,model=ai_helper.suggest_options(d)
+    except ai_helper.Unavailable as e: return jsonify(error=str(e),retry=False),503
+    except ai_helper.Failed as e: return jsonify(error=str(e),retry=True),502
+    return no_store(jsonify(**result,model=model))
 
 # ---------- Publishing a pack to the cloud ----------
 
