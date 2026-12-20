@@ -4,3 +4,7 @@ __pycache__/
 .local-test/
 node_modules/
 quiz-packs/
+
+# Machine-local files (settings, env, overrides)
+*.local
+*.local.*
