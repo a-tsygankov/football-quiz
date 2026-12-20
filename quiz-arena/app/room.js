@@ -222,6 +222,15 @@ export function hint(room, playerId, req, random) {
         }
         return { competition };
     }
+    if (req.type === 'extraSecond') {
+        if (!ep.media.glimpse)
+            throw new RoomError('This episode has no extra second.');
+        if (!entry.extraSecondUsed) {
+            allowance();
+            entry.extraSecondUsed = true;
+        }
+        return { glimpse: ep.media.glimpse };
+    }
     const q = ep.questions.find(x => x.id === req.questionId);
     if (!q)
         throw new RoomError('Unknown question.');
@@ -310,7 +319,7 @@ export function teamAnswers(room, ep, members) {
             ...(backers.filter(v => v.e.answers[q.id].double).length * 2 > backers.length ? { double: true } : {}),
         };
     }
-    return { answers, hints: { era: entries.some(x => x.e.eraUsed), competition: entries.some(x => !!x.e.competitionUsed) } };
+    return { answers, hints: { era: entries.some(x => x.e.eraUsed), competition: entries.some(x => !!x.e.competitionUsed), extraSecond: entries.some(x => !!x.e.extraSecondUsed) } };
 }
 /** Scores everyone at once. Players who did not lock in score nothing for the episode. */
 export function reveal(room, now) {
@@ -339,7 +348,7 @@ export function reveal(room, now) {
     for (const p of playing) {
         const entry = round.entries[p.id];
         const locked = entry?.lockedAt != null;
-        const result = scoreEpisode(ep, locked ? entry.answers : {}, { era: entry?.eraUsed ?? false, competition: !!entry?.competitionUsed }, p.streak);
+        const result = scoreEpisode(ep, locked ? entry.answers : {}, { era: entry?.eraUsed ?? false, competition: !!entry?.competitionUsed, extraSecond: !!entry?.extraSecondUsed }, p.streak);
         let speedBonus = 0;
         if (locked && round.deadline !== null && room.rules.speedBonus > 0 && result.total > 0) {
             const left = Math.max(0, round.deadline - entry.lockedAt) / (round.deadline - round.startedAt);
@@ -454,7 +463,7 @@ export function view(room, who, now) {
         })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
         round: round && ep ? {
             index: round.index, deadline: round.deadline, ...(round.pausedAt != null ? { pausedAt: round.pausedAt } : {}),
-            episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), questions: publicQuestions(ep) },
+            episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), ...(ep.media.glimpse ? { hasGlimpse: true } : {}), questions: publicQuestions(ep) },
             ...(revealed ? {
                 reveal: {
                     text: ep.reveal,

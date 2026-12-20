@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.15.0'
+SERVICE_VERSION = '0.16.0'
 EDITOR_VERSION = '0.11.0'
-QUIZ_VERSION = '0.11.0'
+QUIZ_VERSION = '0.12.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -600,6 +600,21 @@ def studio_pack(pack_id):
     if not (d/'pack.json').is_file(): return jsonify(error='Pack not found'),404
     return no_store(jsonify(pack=read_json(d/'pack.json',{}),studio=read_json(d/'studio.json',{'episodes':{}})))
 
+GLIMPSE_SECONDS=1.0
+
+def cut_glimpse(original,event_end,out):
+    """The extra-second hint: the last second of the event, cut from the unredacted original clip.
+    event_end is in the original clip's own time. Returns False when FFmpeg is missing or fails;
+    the episode is then saved without the hint."""
+    if not has_ffmpeg(): return False
+    try:
+        run(['ffmpeg','-y','-v','error','-ss',f'{max(0.0,event_end-GLIMPSE_SECONDS):.3f}','-i',str(original),'-t',f'{GLIMPSE_SECONDS:.3f}',
+             '-an','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+        return out.is_file() and out.stat().st_size>0
+    except ValueError:
+        out.unlink(missing_ok=True)
+        return False
+
 @app.post('/quiz/studio/episodes')
 def studio_save():
     """Renders the redacted and original clips of one episode and saves it into a local pack."""
@@ -652,12 +667,18 @@ def studio_save():
         except Exception:
             for path,_ in clips: path.unlink(missing_ok=True)
             raise
+    # The original starts `pad` seconds before the event (less at the start of the source).
+    report(job,'Cutting the extra second')
+    glimpse=root/(str(uuid.uuid4())+'.mp4')
+    if cut_glimpse(clips[1][0],end-max(0.0,start-pad),glimpse):
+        episode['media']['glimpse']=f'media/{ep_id}-glimpse.mp4'
+        clips=[*clips,(glimpse,episode['media']['glimpse'])]
     report(job,'Saving to pack')
     with pack_lock:
         (folder/'media').mkdir(parents=True,exist_ok=True)
         for path,name in clips:
             tmp=folder/(name+'.tmp'); shutil.copyfile(path,tmp); tmp.replace(folder/name)
-            if uploads is not None: path.unlink(missing_ok=True)
+            if uploads is not None or name.endswith('-glimpse.mp4'): path.unlink(missing_ok=True)
         current=read_json(folder/'pack.json',None) or candidate
         rest=[e for e in current.get('episodes',[]) if e.get('id')!=ep_id]
         at=next((i for i,e in enumerate(current.get('episodes',[])) if e.get('id')==ep_id),len(rest))

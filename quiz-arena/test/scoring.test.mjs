@@ -79,3 +79,11 @@ test('calibrated difficulty follows the share of right answers once enough are i
   assert.equal(calibratedDifficulty(CALIBRATION_MIN_ANSWERS - 1, 0), null);
   assert.deepEqual([[10, 9], [10, 7], [10, 5], [10, 3], [10, 1]].map(([a, c]) => calibratedDifficulty(a, c)), [1, 2, 3, 4, 5]);
 });
+
+test('the extra second costs 40% of every question in the episode', () => {
+  const q = {difficulty: 3, kind: 'scorer'};
+  assert.equal(stake(q, {}, {extraSecond: true}), 180);
+  assert.equal(stake({difficulty: 2, kind: 'teams'}, {}, {extraSecond: true, era: true, competition: true}), 20); // 1 - .4 - .25 - .25
+  assert.equal(stake(q, {fiftyFifty: true}, {extraSecond: true}), 30);
+  assert.equal(stake({difficulty: 2, kind: 'teams'}, {fiftyFifty: true}, {extraSecond: true, era: true}), 0); // never below zero
+});

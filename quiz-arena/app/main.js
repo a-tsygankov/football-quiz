@@ -31,6 +31,7 @@ function localGame(pack, base) {
         fiftyFifty: async (ep, qid) => fiftyFiftyRemovals(full.get(ep.id).questions.find(q => q.id === qid)),
         era: async (ep) => episodeEra(full.get(ep.id)) ?? '',
         competition: async (ep) => episodeCompetition(full.get(ep.id)) ?? '',
+        extraSecond: async (ep) => base + (full.get(ep.id).media.glimpse ?? ''),
         lock: async (ep, answers, hints, streak) => {
             const episode = full.get(ep.id);
             return {
@@ -58,6 +59,7 @@ async function cloudGame(summary, player) {
         fiftyFifty: async (ep, questionId) => (await api(at(ep, 'hint'), { type: 'fiftyFifty', questionId })).removed,
         era: async (ep) => (await api(at(ep, 'hint'), { type: 'era' })).era,
         competition: async (ep) => (await api(at(ep, 'hint'), { type: 'competition' })).competition,
+        extraSecond: async (ep) => (await api(at(ep, 'hint'), { type: 'extraSecond' })).glimpse,
         lock: async (ep, answers) => {
             const r = await api(at(ep, 'lock'), { answers });
             return { result: r.result, correct: r.correct, reveal: r.reveal, original: r.original };
@@ -264,7 +266,7 @@ function groupReveal() {
     $('#revealTitle').focus();
 }
 // ---------- Play ----------
-const used = (r) => ({ era: r.eraUsed, competition: !!r.competitionUsed });
+const used = (r) => ({ era: r.eraUsed, competition: !!r.competitionUsed, extraSecond: !!r.extraSecondUsed });
 function play() {
     const ep = session.game.episodes[session.index];
     round = { episode: ep, hidden: {}, answers: {}, eraUsed: false };
@@ -359,6 +361,9 @@ function renderRound(focusId, status = '') {
       <div class="row"><strong>Potential</strong><span class="points small" id="potential" aria-live="polite">${plain(potentialTotal)}</span></div>
       ${ep.hasEra && eraKinds ? `<p>${r.eraUsed ? `Era hint: <strong>${esc(r.era ?? '')}</strong>` : `<button type="button" class="secondary" id="era" ${r.busy ? 'disabled' : ''}>Era hint (−${HINT_COST.era * 100}% on year and team questions)</button>`}</p>` : ''}
       ${ep.hasCompetition && competitionKinds ? `<p>${r.competitionUsed ? `Competition hint: <strong>${esc(r.competition ?? '')}</strong>` : `<button type="button" class="secondary" id="competitionHint" ${r.busy ? 'disabled' : ''}>Competition hint (−${HINT_COST.competition * 100}% on team questions)</button>`}</p>` : ''}
+      ${ep.hasGlimpse ? (r.extraSecondUsed
+        ? `<figure class="clip glimpse"><video id="glimpse" src="${esc(r.glimpse ?? '')}" controls loop muted playsinline autoplay aria-label="Extra second, unredacted"></video><figcaption>Extra second, unredacted</figcaption></figure>`
+        : `<p><button type="button" class="secondary" id="extraSecond" ${r.busy ? 'disabled' : ''}>Extra second (−${HINT_COST.extraSecond * 100}% on every question)</button></p>`) : ''}
     </section>`}
     <form id="answers" novalidate>
       ${ep.questions.map(questionCard).join('')}
@@ -438,6 +443,9 @@ function wireAnswers() {
     const competitionButton = app.querySelector('#competitionHint');
     if (competitionButton)
         competitionButton.onclick = () => void busy(async () => { r.competition = await session.game.competition(r.episode); r.competitionUsed = true; }, '#lock');
+    const extraButton = app.querySelector('#extraSecond');
+    if (extraButton)
+        extraButton.onclick = () => void busy(async () => { r.glimpse = await session.game.extraSecond(r.episode); r.extraSecondUsed = true; }, '#glimpse');
     form.onsubmit = event => {
         event.preventDefault();
         if (r.busy)

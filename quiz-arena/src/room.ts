@@ -123,6 +123,8 @@ export interface Entry {
   eraUsed: boolean;
   /** Missing in rooms saved before the competition hint existed. */
   competitionUsed?: boolean;
+  /** The extra-second hint: this player may watch the episode's glimpse clip. */
+  extraSecondUsed?: boolean;
   /** Options removed by 50/50, by question. */
   removed: Record<string, string[]>;
   lockedAt: number | null;
@@ -296,7 +298,8 @@ const entryFor = (room: Room, playerId: string): Entry => {
   return (round.entries[playerId] ??= { answers: {}, eraUsed: false, removed: {}, lockedAt: null });
 };
 
-export type HintResult = { removed: string[] } | { era: string } | { competition: string };
+/** For the extra second the room returns the glimpse clip's stored path; the server signs it for that phone. */
+export type HintResult = { removed: string[] } | { era: string } | { competition: string } | { glimpse: string };
 
 /** Hints are recorded here, so they always cost points. Asking again for the same hint is free. */
 export function hint(room: Room, playerId: string, req: HintRequest, random: () => number): HintResult {
@@ -321,6 +324,11 @@ export function hint(room: Room, playerId: string, req: HintRequest, random: () 
     if (!competition) throw new RoomError('This episode has no competition hint.');
     if (!entry.competitionUsed) { allowance(); entry.competitionUsed = true; }
     return { competition };
+  }
+  if (req.type === 'extraSecond') {
+    if (!ep.media.glimpse) throw new RoomError('This episode has no extra second.');
+    if (!entry.extraSecondUsed) { allowance(); entry.extraSecondUsed = true; }
+    return { glimpse: ep.media.glimpse };
   }
   const q = ep.questions.find(x => x.id === req.questionId);
   if (!q) throw new RoomError('Unknown question.');
@@ -401,7 +409,7 @@ export function teamAnswers(room: Room, ep: Episode, members: Player[]): { answe
       ...(backers.filter(v => v.e.answers[q.id]!.double).length * 2 > backers.length ? { double: true } : {}),
     };
   }
-  return { answers, hints: { era: entries.some(x => x.e.eraUsed), competition: entries.some(x => !!x.e.competitionUsed) } };
+  return { answers, hints: { era: entries.some(x => x.e.eraUsed), competition: entries.some(x => !!x.e.competitionUsed), extraSecond: entries.some(x => !!x.e.extraSecondUsed) } };
 }
 
 /** Scores everyone at once. Players who did not lock in score nothing for the episode. */
@@ -429,7 +437,7 @@ export function reveal(room: Room, now: number) {
   for (const p of playing) {
     const entry = round.entries[p.id];
     const locked = entry?.lockedAt != null;
-    const result = scoreEpisode(ep, locked ? entry!.answers : {}, { era: entry?.eraUsed ?? false, competition: !!entry?.competitionUsed }, p.streak);
+    const result = scoreEpisode(ep, locked ? entry!.answers : {}, { era: entry?.eraUsed ?? false, competition: !!entry?.competitionUsed, extraSecond: !!entry?.extraSecondUsed }, p.streak);
     let speedBonus = 0;
     if (locked && round.deadline !== null && room.rules.speedBonus > 0 && result.total > 0) {
       const left = Math.max(0, round.deadline - entry!.lockedAt!) / (round.deadline - round.startedAt);
@@ -534,7 +542,7 @@ export interface RoomView {
     deadline: number | null;
     /** Server time when the host paused answering; the timer shows deadline minus this. */
     pausedAt?: number;
-    episode: { id: string; eventType: Episode['eventType']; intro?: string; hasEra: boolean; hasCompetition?: boolean; questions: PublicQuestion[] };
+    episode: { id: string; eventType: Episode['eventType']; intro?: string; hasEra: boolean; hasCompetition?: boolean; hasGlimpse?: boolean; questions: PublicQuestion[] };
     /** Filled in at the reveal. */
     reveal?: {
       text: string;
@@ -583,7 +591,7 @@ export function view(room: Room, who: { host: true } | { playerId: string }, now
     })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
     round: round && ep ? {
       index: round.index, deadline: round.deadline, ...(round.pausedAt != null ? { pausedAt: round.pausedAt } : {}),
-      episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), questions: publicQuestions(ep) },
+      episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), ...(ep.media.glimpse ? { hasGlimpse: true } : {}), questions: publicQuestions(ep) },
       ...(revealed ? {
         reveal: {
           text: ep.reveal,

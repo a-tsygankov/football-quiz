@@ -10,7 +10,7 @@ export const REPORT_LABELS = {
 export function publicFromEpisode(ep, hasEra, media) {
     return {
         id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra,
-        ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), media,
+        ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), ...(ep.media.glimpse ? { hasGlimpse: true } : {}), media,
         questions: ep.questions.map(q => ({
             id: q.id, prompt: q.prompt, kind: q.kind, difficulty: q.difficulty,
             ...(q.optional ? { optional: true } : {}), ...(q.allowFiftyFifty === false ? { allowFiftyFifty: false } : {}),

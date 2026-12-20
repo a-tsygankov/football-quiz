@@ -16,7 +16,7 @@ import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadE
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.7.0';
+const API_VERSION = '0.8.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -54,7 +54,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const [, gameId, episodeId, action] = m as unknown as [string, string, string, string];
     if (action === 'report') return json(await report(env, gameId, episodeId, await body(request) as ReportRequest));
     return json(action === 'hint'
-      ? await hint(env, gameId, episodeId, await body(request) as HintRequest)
+      ? await hint(env, gameId, episodeId, await body(request) as HintRequest, url)
       : await lock(env, gameId, episodeId, await body(request) as LockRequest, url));
   }
   if ((m = path.match(/^\/media\/(clips\/[a-f0-9]{64}\.(?:mp4|webm|jpg|png|webp))$/)) && (method === 'GET' || method === 'HEAD')) {
@@ -133,7 +133,7 @@ async function startGame(env: Env, data: { packId?: unknown; player?: unknown },
 
 interface GameRow { id: string; pack_id: string; episodes: string; pulled: string; total: number; streak: number; best_streak: number }
 interface PlayRow { hints: string; answers: string | null; result: string | null; version: number }
-interface Hints { fiftyFifty?: Record<string, string[]>; era?: boolean; competition?: boolean }
+interface Hints { fiftyFifty?: Record<string, string[]>; era?: boolean; competition?: boolean; extraSecond?: boolean }
 
 async function gameEpisode(env: Env, gameId: string, episodeId: string) {
   const game = await env.DB.prepare('SELECT id, pack_id, episodes, pulled, total, streak, best_streak FROM quiz_games WHERE id = ?').bind(gameId).first<GameRow>();
@@ -151,7 +151,7 @@ async function saveHints(env: Env, gameId: string, episodeId: string, version: n
     ON CONFLICT (game_id, episode_id) DO UPDATE SET hints = excluded.hints`).bind(gameId, episodeId, version, JSON.stringify(hints)).run();
 }
 
-async function hint(env: Env, gameId: string, episodeId: string, req: HintRequest) {
+async function hint(env: Env, gameId: string, episodeId: string, req: HintRequest, url: URL) {
   const { episode, version, play, hints } = await gameEpisode(env, gameId, episodeId);
   if (play?.result) throw new HttpError(409, 'Answers for this episode are already locked.');
   if (req?.type === 'era') {
@@ -165,6 +165,11 @@ async function hint(env: Env, gameId: string, episodeId: string, req: HintReques
     if (!competition) throw new HttpError(400, 'This episode has no competition hint.');
     if (!hints.competition) await saveHints(env, gameId, episodeId, version, { ...hints, competition: true });
     return { competition };
+  }
+  if (req?.type === 'extraSecond') {
+    if (!episode.media.glimpse) throw new HttpError(400, 'This episode has no extra second.');
+    if (!hints.extraSecond) await saveHints(env, gameId, episodeId, version, { ...hints, extraSecond: true });
+    return { glimpse: await signedUrl(env, episode.media.glimpse, url) };
   }
   if (req?.type === 'fiftyFifty') {
     const q = episode.questions.find(x => x.id === req.questionId);
@@ -211,7 +216,7 @@ async function lock(env: Env, gameId: string, episodeId: string, req: LockReques
     };
   }
   if (episode.questions.some(q => !q.optional && !answers[q.id]?.optionId)) throw new HttpError(400, 'Answer every required question first.');
-  const result = scoreEpisode(episode, answers, { era: !!hints.era, competition: !!hints.competition }, game.streak);
+  const result = scoreEpisode(episode, answers, { era: !!hints.era, competition: !!hints.competition, extraSecond: !!hints.extraSecond }, game.streak);
   const total = game.total + result.total;
   const best = Math.max(game.best_streak, result.streak);
   const stat = env.DB.prepare(`INSERT INTO quiz_question_stats (pack_id, episode_id, version, question_id, answered, correct) VALUES (?, ?, ?, ?, 1, ?)
@@ -379,7 +384,7 @@ async function publish(env: Env, packId: string, data: unknown) {
   const pack = data as Pack;
   if (pack.id !== packId) throw new HttpError(400, 'The pack id does not match the address.');
   for (const ep of pack.episodes) {
-    for (const key of [ep.media.redacted, ep.media.original, ep.media.poster].filter(Boolean) as string[]) {
+    for (const key of [ep.media.redacted, ep.media.original, ep.media.poster, ep.media.glimpse].filter(Boolean) as string[]) {
       if (!/^clips\/[a-f0-9]{64}\.(mp4|webm|jpg|png|webp)$/.test(key)) throw new HttpError(400, `${ep.id}: media must be uploaded clip keys, not ${key}`);
       if (!(await env.CLIPS.head(key))) throw new HttpError(400, `${ep.id}: ${key} has not been uploaded.`);
     }

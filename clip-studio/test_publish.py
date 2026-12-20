@@ -67,7 +67,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(r.status_code,200,r.get_data(as_text=True))
         data=r.get_json()
         local=json.loads((self.dir/'sample-classics'/'pack.json').read_text())
-        clips=sum(1 for ep in local['episodes'] for k in ('redacted','original','poster') if ep['media'].get(k))
+        clips=sum(1 for ep in local['episodes'] for k in ('redacted','original','poster','glimpse') if ep['media'].get(k))
         self.assertEqual(data['uploaded']+data['reused'],clips)
         self.assertEqual(data['url'],self.url+'/quiz/')
         # The pack goes last, with clip keys in place of local paths; the local pack is unchanged.

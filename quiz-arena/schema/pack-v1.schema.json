@@ -35,7 +35,8 @@
           "properties": {
             "redacted": {"$ref": "#/$defs/mediaPath"},
             "original": {"$ref": "#/$defs/mediaPath"},
-            "poster": {"$ref": "#/$defs/mediaPath"}
+            "poster": {"$ref": "#/$defs/mediaPath"},
+            "glimpse": {"$ref": "#/$defs/mediaPath", "description": "About one unredacted second near the end of the event, for the extra-second hint."}
           }
         },
         "facts": {"type": "array", "items": {"$ref": "#/$defs/fact"}},

@@ -4,7 +4,7 @@ export const BASE_POINTS: Record<Difficulty, number> = { 1: 100, 2: 200, 3: 300,
 export const DIFFICULTY_LABELS: Record<Difficulty, string> = { 1: 'Easy', 2: 'Fair', 3: 'Hard', 4: 'Expert', 5: 'Legend' };
 
 /** Share of a question's points that each hint takes away. */
-export const HINT_COST = { fiftyFifty: 0.5, era: 0.25, competition: 0.25 } as const;
+export const HINT_COST = { fiftyFifty: 0.5, era: 0.25, competition: 0.25, extraSecond: 0.4 } as const;
 
 /** Question kinds that the era hint makes easier, so they pay its cost. */
 export const ERA_KINDS: ReadonlySet<FactKind> = new Set<FactKind>([
@@ -15,7 +15,7 @@ export const ERA_KINDS: ReadonlySet<FactKind> = new Set<FactKind>([
 export const COMPETITION_KINDS: ReadonlySet<FactKind> = new Set<FactKind>(['teams', 'home-team', 'away-team', 'winner']);
 
 /** Episode-wide hints a player used. A plain boolean still means "the era hint". */
-export interface EpisodeHints { era?: boolean; competition?: boolean }
+export interface EpisodeHints { era?: boolean; competition?: boolean; extraSecond?: boolean }
 export type HintsUsed = boolean | EpisodeHints | undefined;
 export const hintsOf = (h: HintsUsed): EpisodeHints => (typeof h === 'boolean' ? { era: h } : h ?? {});
 
@@ -57,6 +57,7 @@ export function stake(q: Scored, answer: Answer | undefined, hints: HintsUsed): 
   if (answer?.fiftyFifty) share -= HINT_COST.fiftyFifty;
   if (used.era && ERA_KINDS.has(q.kind)) share -= HINT_COST.era;
   if (used.competition && COMPETITION_KINDS.has(q.kind)) share -= HINT_COST.competition;
+  if (used.extraSecond) share -= HINT_COST.extraSecond;
   return Math.round(BASE_POINTS[q.difficulty] * Math.max(share, 0));
 }
 

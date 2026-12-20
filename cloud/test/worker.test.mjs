@@ -20,7 +20,8 @@ async function uploadSample(id = 'sample-classics') {
   const pack = structuredClone(sample);
   pack.id = id;
   for (const ep of pack.episodes) {
-    for (const which of ['redacted', 'original']) {
+    for (const which of ['redacted', 'original', 'glimpse']) {
+      if (!ep.media[which]) continue;
       const data = readFileSync(new URL(ep.media[which], sampleDir));
       const key = `clips/${sha(data)}.mp4`;
       const r = await studio(`/api/studio/${key}`, {method: 'PUT', body: data});
@@ -131,6 +132,12 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   assert.match(era.era, /\d{4}s/);
   assert.equal(ep.hasCompetition, true);
   assert.equal((await (await post(`${base}/hint`, {type: 'competition'})).json()).competition, 'FIFA World Cup, Quarter-final');
+  // The extra second: a signed glimpse clip, which costs 40% on every question.
+  assert.equal(ep.hasGlimpse, true);
+  assert.equal(JSON.stringify(start).includes('glimpse"'), false);
+  const glimpse = (await (await post(`${base}/hint`, {type: 'extraSecond'})).json()).glimpse;
+  assert.match(glimpse, /^\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=\d+&sig=/);
+  assert.equal((await call(glimpse)).status, 200);
 
   // Reports are only taken after the reveal.
   assert.equal((await post(`${base}/report`, {questionId: q0.id, reason: 'wrong'})).status, 409);
@@ -139,7 +146,7 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   // Answer everything right, with double or nothing on the first question.
   const answers = Object.fromEntries(full.questions.map((q, i) => [q.id, {optionId: q.options.find(o => o.correct).id, ...(i === 0 ? {double: true} : {}), fiftyFifty: false}]));
   const locked = await (await post(`${base}/lock`, {answers})).json();
-  const expected = scoreEpisode(full, Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, {...a, fiftyFifty: k === q0.id}])), {era: true, competition: true}, 0);
+  const expected = scoreEpisode(full, Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, {...a, fiftyFifty: k === q0.id}])), {era: true, competition: true, extraSecond: true}, 0);
   assert.deepEqual(locked.result, expected);
   assert.equal(locked.total, expected.total);
   assert.equal(locked.reveal, full.reveal);
