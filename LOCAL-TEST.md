@@ -15,6 +15,17 @@ Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765
 
 With Playwright and Chromium installed and the service running, run `node scripts/test-ui.mjs` and `node scripts/test-scrub.mjs` from the repository root. Set `CLIP_BASE_URL` to point them at a separate candidate service and `CLIP_BROWSER_CHANNEL` to select an installed browser such as `msedge`. The [CI workflow](.github/workflows/local-tests.yml) gives the dependency installation commands.
 
+## AI helper sign-in
+
+The AI helper in **Quiz questions** calls Claude from the local service, so this machine needs a Claude Console credential (platform.claude.com, not claude.ai; usage is billed to the Console organization). The setup script installs Anthropic's `ant` CLI if it is missing and runs `ant auth login`, which opens a browser to sign in. Restart the service in a new terminal afterwards.
+
+| Platform | Sign in | Use an API key instead |
+| --- | --- | --- |
+| Windows PowerShell | `powershell -ExecutionPolicy Bypass -File scripts/setup-ai-helper.ps1` | add `-ApiKey` |
+| macOS or Linux | `bash scripts/setup-ai-helper.sh` | add `--api-key` |
+
+On Windows there is no official installer, so the script downloads the latest release zip from [anthropic-cli releases](https://github.com/anthropics/anthropic-cli/releases), checks its SHA-256 checksum, and puts `ant.exe` in `%LOCALAPPDATA%\Programs\anthropic-cli` on your user PATH (`-Method Go` uses `go install` instead). On macOS it uses `brew install anthropics/tap/ant`, then Go, then the release archive (`--method brew|go|release` picks one). Apache Ant is also called `ant`: if it comes first on PATH, the script says so and keeps calling Anthropic's CLI by its full path. Add `-SkipLogin` / `--skip-login` to install only.
+
 ## Manual acceptance
 
 1. **Import and cut.** Import an authorized local clip or a permitted YouTube video under five minutes. Mark two non-overlapping ranges. Check frame stepping and fine scrubbing against the picture, play one episode through its end, then trim a boundary and undo it.
