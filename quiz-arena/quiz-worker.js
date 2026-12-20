@@ -1,18 +1,22 @@
 // Quiz Arena service worker. Follows the default update mechanism in
 // a-tsygankov/tools skills/pwa-reference/UPDATE.md: precache the release, wait,
 // activate only when the page posts SKIP_WAITING.
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const PREFIX = 'quiz-arena-';
 const CACHE = PREFIX + VERSION;
 const SHELL = '/quiz/';
 const ASSETS = [
   SHELL,
+  '/quiz/party',
   '/quiz/quiz.css',
   '/quiz/app/main.js',
   '/quiz/app/pack.js',
   '/quiz/app/scoring.js',
   '/quiz/app/version.js',
   '/quiz/app/protocol.js',
+  '/quiz/app/room.js',
+  '/quiz/app/shell.js',
+  '/quiz/app/party.js',
   '/quiz/quiz.webmanifest',
   '/quiz/quiz-192.png',
   '/quiz/quiz-512.png',
@@ -40,9 +44,9 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   // The version manifest, pack list, packs and clips always come from the server (local service or cloud).
-  if (!ASSETS.includes(url.pathname) && !(request.mode === 'navigate' && url.pathname === SHELL)) return;
+  if (!ASSETS.includes(url.pathname) && !(request.mode === 'navigate' && (url.pathname === SHELL || url.pathname === '/quiz/party'))) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () => (await caches.match(SHELL, {cacheName: CACHE})) || offline()));
+    event.respondWith(fetch(request).catch(async () => (await caches.match(url.pathname, {cacheName: CACHE})) || (await caches.match(SHELL, {cacheName: CACHE})) || offline()));
     return;
   }
   event.respondWith(caches.match(url.pathname, {cacheName: CACHE}).then(hit => hit || fetch(request)));

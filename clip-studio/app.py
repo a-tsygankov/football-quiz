@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.9.0'
+SERVICE_VERSION = '0.10.0'
 EDITOR_VERSION = '0.8.0'
-QUIZ_VERSION = '0.3.0'
+QUIZ_VERSION = '0.4.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -114,7 +114,7 @@ def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
 
 QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
-QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/protocol.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
+QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/protocol.js','app/room.js','app/shell.js','app/party.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
 PACK_ID=re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 
 def pack_dirs():
@@ -133,6 +133,9 @@ def no_store(response):
 
 @app.get('/quiz/')
 def quiz(): return no_store(send_from_directory(QUIZ_DIR,'index.html'))
+
+@app.get('/quiz/party')
+def quiz_party(): return no_store(send_from_directory(QUIZ_DIR,'party.html'))
 
 @app.get('/quiz/version.json')
 def quiz_version(): return no_store(jsonify(ui=QUIZ_VERSION))

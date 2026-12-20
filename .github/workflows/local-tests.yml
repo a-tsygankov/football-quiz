@@ -73,7 +73,7 @@ jobs:
       - run: python -m pip install -r clip-studio/requirements.txt
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
-      - name: Publish from Clip Studio and play on a phone (local Worker)
+      - name: Publish from Clip Studio, play on a phone, run a 4-player party (local Worker)
         run: |
           cd cloud
           printf 'STUDIO_TOKEN=dev-token\nMEDIA_SECRET=dev-media-secret\n' > .dev.vars
@@ -82,3 +82,4 @@ jobs:
           for i in {1..60}; do curl -fsS http://127.0.0.1:8787/quiz/version.json && break; sleep 1; done
           cd ..
           node scripts/test-cloud.mjs || { cat /tmp/wrangler.log; exit 1; }
+          node scripts/test-party.mjs || { cat /tmp/wrangler.log; exit 1; }

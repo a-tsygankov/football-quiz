@@ -1,6 +1,6 @@
 {
   "name": "football-quiz-cloud",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Cloudflare Worker for Football Quiz: published packs, server-side scoring, signed clip URLs and the public Quiz Arena",
   "type": "module",
@@ -17,5 +17,8 @@
     "miniflare": "^4.20260730.0",
     "typescript": "^7.1.2",
     "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
   }
 }

@@ -5,9 +5,9 @@
 | Component | Released version | Open locally |
 | --- | --- | --- |
 | Clip Studio editor | 0.8.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
-| Local service | 0.9.0 | [Check running versions](http://127.0.0.1:8765/health) |
-| Quiz Arena | 0.3.0 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
-| Cloud Worker (API) | 0.1.0 | Public URL after the first deploy; see [cloud/README.md](cloud/README.md) |
+| Local service | 0.10.0 | [Check running versions](http://127.0.0.1:8765/health) |
+| Quiz Arena | 0.4.0 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
+| Cloud Worker (API) | 0.2.0 | Public URL after the first deploy; see [cloud/README.md](cloud/README.md) |
 
 On the configured Windows laptop, open **Clip Studio** from Start or the desktop while the service is running. For a fresh checkout, install Python 3.10+, FFmpeg and ffprobe, then run the appropriate launcher from the repository root.
 
@@ -16,7 +16,7 @@ On the configured Windows laptop, open **Clip Studio** from Start or the desktop
 | Windows PowerShell | `./scripts/local-test.ps1` |
 | macOS or Linux | `bash scripts/local-test.sh` |
 
-Use authorized footage. Mark a start and end on the bottom timeline, choose **Keep as episode**, then review cuts in **Episodes**. **Quiz questions** turns the selected episode into a quiz episode with facts, questions, options and masks, and saves it into a pack. **Finish & export** contains the resolution selector, filters, filename prefix, next MP4 index and ZIP download. The default night-pitch filter darkens grass and lightens players. Quiz Arena plays the bundled sample pack and any pack you put in `quiz-packs/`. **Publish pack to the cloud** uploads a saved pack to the Cloudflare Worker, where anyone with the link plays it on a phone and the server keeps the answers and the score.
+Use authorized footage. Mark a start and end on the bottom timeline, choose **Keep as episode**, then review cuts in **Episodes**. **Quiz questions** turns the selected episode into a quiz episode with facts, questions, options and masks, and saves it into a pack. **Finish & export** contains the resolution selector, filters, filename prefix, next MP4 index and ZIP download. The default night-pitch filter darkens grass and lightens players. Quiz Arena plays the bundled sample pack and any pack you put in `quiz-packs/`. **Publish pack to the cloud** uploads a saved pack to the Cloudflare Worker, where anyone with the link plays it on a phone and the server keeps the answers and the score. **Party room** (`/quiz/party` online) puts the clips on one shared screen while up to 16 players answer on their phones, with Classic, Blitz, Sudden death and Pub rules presets.
 
 - [Clip Studio guide](clip-studio/README.md)
 - [Quiz Arena and pack format](quiz-arena/README.md)

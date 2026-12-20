@@ -118,3 +118,13 @@ Verified in a Linux container (Node 22, Python 3.13, Chromium, wrangler 4.176, M
 - `test-quiz.mjs`, `test-studio-quiz.mjs` (now also checks the publish button's setup message), `test-ui.mjs` and `test-scrub.mjs` passed.
 
 Not yet verified: a real Cloudflare deployment. It needs a free D1 slot, GitHub secrets and Worker secrets (see `cloud/README.md`).
+
+## Cloud 0.2.0, Quiz Arena 0.4.0, service 0.10.0: party rooms
+Phase 5 of the game plan, first part.
+- **Rules engine** (`quiz-arena/src/room.ts`): lobby, rounds, wait for every connected player or the timer, a reveal for everyone at once, rejoin by token or by an offline player's name, kick, host closes answers early. Presets Classic, Blitz (timer, speed bonus, one hint), Sudden death and Pub rules (18+ or soft drinks, the lowest score drinks, perfect hands out, skipping costs points); every number is editable.
+- **Room Durable Object** (`cloud/src/room.ts`): WebSocket hibernation, alarms for timers and a 12-hour expiry, signed clip URLs per round (the original only after the reveal), results history (`room_results`, migration 0002) and per-question answer counts.
+- **Party page** (`/quiz/party`): set-up with presets and recent games, the shared screen with QR and room code, and the phone controller. The update and install code moved to `src/shell.ts`, which also fixes a false "new version" banner on a first visit (the first service worker install claimed the page).
+
+Verified in a Linux container: `quiz-arena` `npm test` 55 passed (9 new room tests); `cloud` `npm test` 7 passed (a two-player room over real WebSockets in Miniflare); `test-party.mjs` against `wrangler dev --local`: one shared screen and four iPhone-sized phones played all 5 episodes without the shared screen reloading, with a phone reloading mid-episode and rejoining; `test-cloud.mjs`, `test-quiz.mjs`, `test-studio-quiz.mjs`, `test-ui.mjs`, `test-scrub.mjs` and the Python tests passed.
+
+Still to do in phase 5: the Teams preset and showing calibrated difficulty to designers in Clip Studio.
