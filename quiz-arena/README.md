@@ -40,7 +40,7 @@ The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the
 
 ## Making a pack
 
-The easiest way is Clip Studio's **Quiz questions** panel. It renders both clips and writes `pack.json` for you (see [Writing quiz questions](../clip-studio/README.md#writing-quiz-questions)). To build a pack by hand, create a folder `quiz-packs/<pack-id>/` with a `pack.json` file and a `media/` folder. Export the redacted episode from Clip Studio and put it in `media/`. Export the same range again without filters as the original. Copy [the sample pack](packs/sample-classics/pack.json) as a starting point.
+The easiest way is Clip Studio's **Quiz questions** panel. It renders both clips and writes `pack.json` for you (see [Writing quiz questions](../clip-studio/README.md#writing-quiz-questions)). Its **Preview as player** link opens `/quiz/?pack=<pack-id>&episode=<episode-id>`, which starts that saved local episode at once (leave out `episode` for the whole pack). To build a pack by hand, create a folder `quiz-packs/<pack-id>/` with a `pack.json` file and a `media/` folder. Export the redacted episode from Clip Studio and put it in `media/`. Export the same range again without filters as the original. Copy [the sample pack](packs/sample-classics/pack.json) as a starting point.
 
 The format is defined in [src/pack.ts](src/pack.ts) and [schema/pack-v1.schema.json](schema/pack-v1.schema.json). Key rules:
 
