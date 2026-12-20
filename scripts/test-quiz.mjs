@@ -114,7 +114,7 @@ try {
   await page.reload();
   await page.locator('button[data-pack="sample-classics"]').waitFor();
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.9.0']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.10.0']);
   await page.locator('#updateNotice').waitFor({state: 'hidden'});
 
   // Offline launch shows the cached shell and explains that packs need the service.
@@ -144,21 +144,52 @@ try {
   // this assumes the service serves this checkout, as in CI and local-test.
   const workerFile = new URL('../quiz-arena/quiz-worker.js', import.meta.url);
   const released = readFileSync(workerFile, 'utf8');
-  writeFileSync(workerFile, released.replace("const VERSION = '0.9.0'", "const VERSION = '0.9.1-test'"));
+  writeFileSync(workerFile, released.replace("const VERSION = '0.10.0'", "const VERSION = '0.10.1-test'"));
   try {
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/quiz/')).update());
   await banner.waitFor();
   assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/quiz/')).waiting), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.9.0', 'quiz-arena-0.9.1-test']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.10.0', 'quiz-arena-0.10.1-test']);
   await banner.getByRole('button', {name: 'Reload'}).click();
   const navigation = page.waitForEvent('framenavigated');
   await banner.getByRole('button', {name: 'Reload anyway'}).click();
   await navigation;
   await page.locator('button[data-pack="sample-classics"]').waitFor();
-  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.9.1-test');
+  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.10.1-test');
   } finally {
     writeFileSync(workerFile, released);
   }
+
+  // Pass and play: two players take turns on one device; answers stay hidden until both locked in.
+  const pp = await context.newPage();
+  await pp.goto('/quiz/');
+  await pp.getByLabel('Your name').fill('Ann');
+  await pp.getByLabel(/Pass and play/).fill('Ben, ann, ');
+  await pp.locator('button[data-pack="sample-classics"]').click();
+  await pp.getByText('Players take turns on this device: Ann, Ben.').waitFor();
+  for (const [i, ep] of pack.episodes.entries()) {
+    await pp.getByRole('button', {name: 'Start with Ann'}).click();
+    for (const [turn, name] of ['Ann', 'Ben'].entries()) {
+      await pp.getByRole('heading', {name: `Pass the device to ${name}`}).waitFor();
+      await pp.getByRole('button', {name: `I'm ${name}, show the clip`}).click();
+      for (const q of ep.questions.filter(q => !q.optional)) {
+        const p = turn === 0 || q !== ep.questions[0] ? correct(q) : wrong(q);
+        await pp.locator(`#card-${q.id}`).getByLabel(p, {exact: true}).check();
+      }
+      await pp.locator('#lock').click();
+      if (turn === 0) {
+        await pp.getByRole('heading', {name: 'Pass the device to Ben'}).waitFor();
+        assert.equal(await pp.getByText('Answer:').count(), 0);
+      }
+    }
+    await pp.getByRole('heading', {name: 'Everyone has locked in'}).waitFor();
+    assert.equal(await pp.locator('.reveal table.results tbody tr').count(), 2);
+    await pp.getByText(ep.reveal).waitFor();
+    await pp.getByRole('button', {name: i + 1 < pack.episodes.length ? 'Next episode' : 'See final scores'}).click();
+  }
+  await pp.getByRole('heading', {name: 'Ann wins'}).waitFor();
+  assert.equal(await pp.locator('table.results tbody tr').count(), 2);
+  await pp.close();
 
   // Clip Studio's "Preview as player" link: straight into one episode of a local pack.
   const preview = await context.newPage();
