@@ -104,3 +104,17 @@ The check led to these fixes:
 The container's shared IP was rate-limited often, so the national-team lookup was only confirmed from the live search results plus a fixture.
 
 Not yet verified: a live Claude call, because there are no credentials here, and the panel on the Windows laptop.
+
+## Cloud 0.1.0, Quiz Arena 0.3.0, editor 0.8.0, service 0.9.0: publish and play online
+Phase 4 of the game plan.
+- **Worker** (`cloud/`, TypeScript): D1 for packs, versioned episodes, games, plays and answer counts; R2 for content-addressed clips; HMAC-signed clip URLs with a 6-hour expiry; studio routes behind a bearer token. The server keeps answers until lock-in, records hints so they always cost points, and scores with the same `scoring.ts` as local play. Options are shuffled per game.
+- **Quiz Arena 0.3.0** plays local packs in the browser as before and cloud packs (`mode: "server"`) through the API.
+- **Publish pack to the cloud** in Clip Studio (`clip-studio/publish.py`, `POST /quiz/studio/packs/<id>/publish`): uploads only clips the cloud lacks, then the pack. The token stays in the local service.
+
+Verified in a Linux container (Node 22, Python 3.13, Chromium, wrangler 4.176, Miniflare 4):
+- `cloud`: `npm test` passed, 6 API tests.
+- `quiz-arena`: `npm test` passed, 46 tests. `python -m unittest discover` passed, 35 tests (3 new, with a fake cloud).
+- `test-cloud.mjs` against `wrangler dev --local`: the sample pack was published (5 episodes, 10 clips) and played on an iPhone 13 viewport, scoring 825 and 250 like local play.
+- `test-quiz.mjs`, `test-studio-quiz.mjs` (now also checks the publish button's setup message), `test-ui.mjs` and `test-scrub.mjs` passed.
+
+Not yet verified: a real Cloudflare deployment. It needs a free D1 slot, GitHub secrets and Worker secrets (see `cloud/README.md`).

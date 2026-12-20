@@ -53,3 +53,32 @@ jobs:
           node scripts/test-ui.mjs || { cat /tmp/clip-studio.log; exit 1; }
           node scripts/test-quiz.mjs || { cat /tmp/clip-studio.log; exit 1; }
           node scripts/test-studio-quiz.mjs || { cat /tmp/clip-studio.log; exit 1; }
+  cloud:
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: cloud
+      - name: Worker typecheck, build and API tests
+        run: npm test
+        working-directory: cloud
+      - run: python -m pip install -r clip-studio/requirements.txt
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Publish from Clip Studio and play on a phone (local Worker)
+        run: |
+          cd cloud
+          printf 'STUDIO_TOKEN=dev-token\nMEDIA_SECRET=dev-media-secret\n' > .dev.vars
+          npx wrangler d1 migrations apply football-quiz --local
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/wrangler.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://127.0.0.1:8787/quiz/version.json && break; sleep 1; done
+          cd ..
+          node scripts/test-cloud.mjs || { cat /tmp/wrangler.log; exit 1; }

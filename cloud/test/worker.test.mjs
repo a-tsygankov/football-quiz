@@ -1,0 +1,159 @@
+import {test, before, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {Miniflare} from 'miniflare';
+import {scoreEpisode} from '../../quiz-arena/app/scoring.js';
+
+const root = new URL('../', import.meta.url);
+const sampleDir = new URL('../../quiz-arena/packs/sample-classics/', import.meta.url);
+const sample = JSON.parse(readFileSync(new URL('pack.json', sampleDir), 'utf8'));
+const TOKEN = 'studio-test-token';
+const sha = buf => createHash('sha256').update(buf).digest('hex');
+let mf;
+const call = (path, init = {}) => mf.dispatchFetch(`https://quiz.test${path}`, init);
+const studio = (path, init = {}) => call(path, {...init, headers: {authorization: `Bearer ${TOKEN}`, ...(init.headers ?? {})}});
+const post = (path, body) => call(path, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+
+/** The sample pack with its media uploaded and replaced by clip keys. */
+async function uploadSample(id = 'sample-classics') {
+  const pack = structuredClone(sample);
+  pack.id = id;
+  for (const ep of pack.episodes) {
+    for (const which of ['redacted', 'original']) {
+      const data = readFileSync(new URL(ep.media[which], sampleDir));
+      const key = `clips/${sha(data)}.mp4`;
+      const r = await studio(`/api/studio/${key}`, {method: 'PUT', body: data});
+      assert.equal(r.status, 200, await r.text());
+      ep.media[which] = key;
+    }
+  }
+  return pack;
+}
+
+before(async () => {
+  mf = new Miniflare({
+    name: 'football-quiz',
+    modules: true,
+    scriptPath: new URL('dist/index.js', root).pathname,
+    compatibilityDate: '2026-08-01',
+    d1Databases: {DB: 'test-db'},
+    r2Buckets: ['CLIPS'],
+    bindings: {STUDIO_TOKEN: TOKEN, MEDIA_SECRET: 'media-secret-for-tests'},
+    serviceBindings: {ASSETS: () => new Response('static asset', {headers: {'content-type': 'text/plain'}})},
+  });
+  const db = await mf.getD1Database('DB');
+  const sql = readFileSync(new URL('migrations/0001_init.sql', root), 'utf8').replace(/--.*$/gm, '');
+  for (const stmt of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
+});
+after(() => mf?.dispose());
+
+test('version manifest, health and static assets', async () => {
+  const v = await (await call('/quiz/version.json')).json();
+  const ui = JSON.parse(readFileSync(new URL('../../quiz-arena/package.json', import.meta.url), 'utf8')).version;
+  assert.equal(v.ui, ui);
+  assert.match(v.api, /^\d+\.\d+\.\d+$/);
+  assert.equal((await call('/quiz/version.json')).headers.get('cache-control'), 'no-store');
+  assert.equal((await call('/', {redirect: 'manual'})).headers.get('location'), 'https://quiz.test/quiz/');
+  assert.equal(await (await call('/quiz/app/main.js')).text(), 'static asset');
+});
+
+test('studio calls need the token', async () => {
+  assert.equal((await call('/api/studio/packs/x', {method: 'PUT', body: '{}'})).status, 401);
+  assert.equal((await call('/api/studio/packs/x', {method: 'PUT', body: '{}', headers: {authorization: 'Bearer wrong'}})).status, 401);
+});
+
+test('clips are stored under their SHA-256 and checked', async () => {
+  const data = Buffer.from('not really a video');
+  const bad = await studio(`/api/studio/clips/${'0'.repeat(64)}.mp4`, {method: 'PUT', body: data});
+  assert.equal(bad.status, 400);
+  const key = `clips/${sha(data)}.mp4`;
+  assert.equal((await studio(`/api/studio/${key}`, {method: 'HEAD'})).status, 404);
+  assert.equal((await studio(`/api/studio/${key}`, {method: 'PUT', body: data})).status, 200);
+  assert.equal((await studio(`/api/studio/${key}`, {method: 'HEAD'})).status, 200);
+});
+
+test('publishing validates, versions changed episodes and lists the pack', async () => {
+  const pack = await uploadSample();
+  const invalid = await studio('/api/studio/packs/sample-classics', {method: 'PUT', body: JSON.stringify({...pack, episodes: []})});
+  assert.equal(invalid.status, 400);
+  const notUploaded = structuredClone(pack);
+  notUploaded.episodes[0].media.redacted = `clips/${'a'.repeat(64)}.mp4`;
+  assert.match((await (await studio('/api/studio/packs/sample-classics', {method: 'PUT', body: JSON.stringify(notUploaded)})).json()).error, /has not been uploaded/);
+
+  let r = await (await studio('/api/studio/packs/sample-classics', {method: 'PUT', body: JSON.stringify(pack)})).json();
+  assert.deepEqual(r.episodes.map(e => [e.version, e.changed]), pack.episodes.map(() => [1, true]));
+  r = await (await studio('/api/studio/packs/sample-classics', {method: 'PUT', body: JSON.stringify(pack)})).json();
+  assert.ok(r.episodes.every(e => e.version === 1 && !e.changed));
+  pack.episodes[0].reveal += ' (republished)';
+  r = await (await studio('/api/studio/packs/sample-classics', {method: 'PUT', body: JSON.stringify(pack)})).json();
+  assert.deepEqual(r.episodes.map(e => e.version), [2, ...pack.episodes.slice(1).map(() => 1)]);
+
+  const {packs} = await (await call('/quiz/packs.json')).json();
+  const listed = packs.find(p => p.id === 'sample-classics');
+  assert.equal(listed.mode, 'server');
+  assert.equal(listed.episodes, pack.episodes.length);
+});
+
+test('a game hides answers until lock-in, scores on the server and signs clips', async () => {
+  const pack = await uploadSample('server-game');
+  await studio('/api/studio/packs/server-game', {method: 'PUT', body: JSON.stringify(pack)});
+  const start = await (await post('/api/games', {packId: 'server-game', player: 'Ann'})).json();
+  const text = JSON.stringify(start);
+  for (const secret of ['"correct"', '"facts"', '"reveal"', pack.episodes[0].reveal, 'original']) assert.ok(!text.includes(secret), `start leaks ${secret}`);
+  const ep = start.pack.episodes[0];
+  const full = pack.episodes[0];
+  assert.equal(ep.questions.length, full.questions.length);
+  assert.ok(ep.hasEra);
+
+  // Signed clip: full, range, tampered and expired.
+  const clip = await call(ep.media.redacted);
+  assert.equal(clip.status, 200);
+  assert.deepEqual(Buffer.from(await clip.arrayBuffer()), readFileSync(new URL('media/ep1-redacted.mp4', sampleDir)));
+  const part = await call(ep.media.redacted, {headers: {range: 'bytes=0-9'}});
+  assert.equal(part.status, 206);
+  assert.equal((await part.arrayBuffer()).byteLength, 10);
+  assert.equal((await call(ep.media.redacted.replace(/sig=[^&]+/, 'sig=AAAA'))).status, 403);
+  assert.equal((await call(ep.media.redacted.replace(/exp=\d+/, 'exp=1000'))).status, 403);
+
+  // Hints are recorded by the server; 50/50 removes two wrong options, the same ones on retry.
+  const base = `/api/games/${start.gameId}/episodes/${ep.id}`;
+  const q0 = full.questions[0];
+  const fifty = await (await post(`${base}/hint`, {type: 'fiftyFifty', questionId: q0.id})).json();
+  assert.equal(fifty.removed.length, 2);
+  for (const id of fifty.removed) assert.equal(q0.options.find(o => o.id === id).correct, false);
+  assert.deepEqual((await (await post(`${base}/hint`, {type: 'fiftyFifty', questionId: q0.id})).json()).removed, fifty.removed);
+  const era = await (await post(`${base}/hint`, {type: 'era'})).json();
+  assert.match(era.era, /\d{4}s/);
+
+  // Missing answers are refused.
+  assert.equal((await post(`${base}/lock`, {answers: {}})).status, 400);
+  // Answer everything right, with double or nothing on the first question.
+  const answers = Object.fromEntries(full.questions.map((q, i) => [q.id, {optionId: q.options.find(o => o.correct).id, ...(i === 0 ? {double: true} : {}), fiftyFifty: false}]));
+  const locked = await (await post(`${base}/lock`, {answers})).json();
+  const expected = scoreEpisode(full, Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, {...a, fiftyFifty: k === q0.id}])), true, 0);
+  assert.deepEqual(locked.result, expected);
+  assert.equal(locked.total, expected.total);
+  assert.equal(locked.reveal, full.reveal);
+  assert.deepEqual(locked.correct, Object.fromEntries(full.questions.map(q => [q.id, q.options.find(o => o.correct).id])));
+  assert.equal((await call(locked.original)).status, 200);
+  // A repeated lock returns the stored outcome; hints after lock are refused.
+  assert.deepEqual((await (await post(`${base}/lock`, {answers: {}})).json()).result, expected);
+  assert.equal((await post(`${base}/hint`, {type: 'era'})).status, 409);
+
+  // Option order is fixed per game and differs between games.
+  const again = await (await post('/api/games', {packId: 'server-game', player: 'Ben'})).json();
+  const order = s => s.pack.episodes.flatMap(e => e.questions.flatMap(q => q.options.map(o => o.id))).join();
+  assert.notEqual(order(again), order(start));
+
+  const db = await mf.getD1Database('DB');
+  const stats = await db.prepare('SELECT SUM(answered) AS n, SUM(correct) AS c FROM question_stats WHERE pack_id = ?').bind('server-game').first();
+  assert.deepEqual([stats.n, stats.c], [full.questions.length, full.questions.length]);
+});
+
+test('unknown games and packs give plain errors', async () => {
+  assert.equal((await post('/api/games', {packId: 'nope'})).status, 404);
+  const r = await post('/api/games/aaaaaaaaaaaaaaaaaaaaaa/episodes/x/lock', {answers: {}});
+  assert.equal(r.status, 404);
+  assert.match((await r.json()).error, /expired/);
+});

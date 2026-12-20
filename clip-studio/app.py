@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.8.0'
-EDITOR_VERSION = '0.7.0'
-QUIZ_VERSION = '0.2.0'
+SERVICE_VERSION = '0.9.0'
+EDITOR_VERSION = '0.8.0'
+QUIZ_VERSION = '0.3.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -114,7 +114,7 @@ def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
 
 QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
-QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
+QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/protocol.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
 PACK_ID=re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 
 def pack_dirs():
@@ -650,5 +650,30 @@ def studio_ai_suggest():
     except ai_helper.Unavailable as e: return jsonify(error=str(e),retry=False),503
     except ai_helper.Failed as e: return jsonify(error=str(e),retry=True),502
     return no_store(jsonify(**result,model=model,frames=[t for t,_ in shots]))
+
+# ---------- Publishing a pack to the cloud ----------
+
+import publish as cloud_publish
+
+@app.get('/quiz/studio/cloud')
+def studio_cloud(): return no_store(jsonify(cloud_publish.status(local_packs_dir())))
+
+@app.post('/quiz/studio/packs/<pack_id>/publish')
+def studio_publish(pack_id):
+    """Uploads the pack's clips that the cloud does not have yet, then the pack itself."""
+    if not PACK_ID.match(pack_id): return jsonify(error='Pack not found'),404
+    folder=local_packs_dir()/pack_id
+    if not (folder/'pack.json').is_file(): return jsonify(error='Pack not found'),404
+    job=job_id(request.args.get('job'))
+    with pack_lock: problems=pack_problems(read_json(folder/'pack.json',{}))
+    if problems: return jsonify(error='The pack is not valid yet: '+'; '.join(problems[:5]),problems=problems),400
+    try: result=cloud_publish.publish(folder,lambda phase,percent=None: report(job,phase,percent),local_packs_dir())
+    except cloud_publish.NotConfigured as e: return jsonify(error=str(e),configured=False),503
+    except cloud_publish.Failed as e: return jsonify(error=str(e)),502
+    with pack_lock:
+        studio=read_json(folder/'studio.json',{'episodes':{}})
+        studio['published']={'url':result['url'],'at':result.get('publishedAt'),'episodes':{e['id']:e['version'] for e in result.get('episodes',[])}}
+        write_json(folder/'studio.json',studio)
+    return no_store(jsonify(result))
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)

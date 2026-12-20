@@ -1,8 +1,10 @@
-# Quiz Arena 0.2.0
+# Quiz Arena 0.3.0
 
 Quiz Arena plays quiz packs solo in the browser. Each episode shows a redacted clip that can be replayed freely, a set of multiple-choice questions and hints. Locking the answers reveals the original clip, the correct answers and the points.
 
 Open <http://127.0.0.1:8765/quiz/> while the Clip Studio service is running. The service lists the bundled sample pack and every pack in `quiz-packs/` at the repository root. Set `QUIZ_PACKS_DIR` to use another folder. A local pack with the same id as a sample replaces it. `quiz-packs/` is ignored by git, so footage stays on your computer.
+
+The same app is also served by the cloud Worker (see [cloud/README.md](../cloud/README.md)). There, packs are listed with `"mode": "server"`: the browser gets questions without the answers, hints and lock-in go to `/api/games/…`, and the server scores with this same `scoring.ts`. Clip URLs are signed and expire after six hours; the original clip's URL is only sent after lock-in. Local packs keep scoring in the browser.
 
 ## Rules
 

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="/editor.webmanifest" />
     <link rel="icon" href="/editor-192.png" />
-    <link rel="stylesheet" href="/editor.css?v=0.7.0" />
+    <link rel="stylesheet" href="/editor.css?v=0.8.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -17,7 +17,7 @@
         <div class="header-actions">
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.7.0</span></small>
+          ><small>v<span id="editorVersion">0.8.0</span></small>
         </div>
       </header>
       <p id="updateNotice" role="status" hidden>
@@ -234,8 +234,8 @@
         </div>
       </section>
     </main>
-    <script src="/editor.js?v=0.7.0"></script>
-    <script src="/timeline.js?v=0.7.0"></script>
+    <script src="/editor.js?v=0.8.0"></script>
+    <script src="/timeline.js?v=0.8.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -268,6 +268,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.7.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.8.0"></script>
   </body>
 </html>

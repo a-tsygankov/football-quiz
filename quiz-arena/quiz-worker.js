@@ -1,7 +1,7 @@
 // Quiz Arena service worker. Follows the default update mechanism in
 // a-tsygankov/tools skills/pwa-reference/UPDATE.md: precache the release, wait,
 // activate only when the page posts SKIP_WAITING.
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const PREFIX = 'quiz-arena-';
 const CACHE = PREFIX + VERSION;
 const SHELL = '/quiz/';
@@ -12,6 +12,7 @@ const ASSETS = [
   '/quiz/app/pack.js',
   '/quiz/app/scoring.js',
   '/quiz/app/version.js',
+  '/quiz/app/protocol.js',
   '/quiz/quiz.webmanifest',
   '/quiz/quiz-192.png',
   '/quiz/quiz-512.png',
@@ -38,7 +39,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  // The version manifest, pack list, packs and clips always come from the local service.
+  // The version manifest, pack list, packs and clips always come from the server (local service or cloud).
   if (!ASSETS.includes(url.pathname) && !(request.mode === 'navigate' && url.pathname === SHELL)) return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () => (await caches.match(SHELL, {cacheName: CACHE})) || offline()));
@@ -49,7 +50,7 @@ self.addEventListener('fetch', event => {
 
 function offline() {
   return new Response(
-    '<!doctype html><title>Quiz Arena offline</title><h1>Quiz Arena is offline</h1><p>Start the local service and reload to play.</p>',
+    '<!doctype html><title>Quiz Arena offline</title><h1>Quiz Arena is offline</h1><p>Check your connection, or start the local service, then reload to play.</p>',
     {headers: {'Content-Type': 'text/html; charset=utf-8'}},
   );
 }

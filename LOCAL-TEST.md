@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.7.0, service 0.8.0 and Quiz Arena 0.2.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.8.0, service 0.9.0 and Quiz Arena 0.3.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -14,6 +14,8 @@ Install Python 3.10+, FFmpeg and ffprobe on PATH. Run from the repository root. 
 Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765/quiz/). Keep the service loopback-only. For Quiz Arena logic, run `npm test` in `quiz-arena/`. For the browser checks, run `node scripts/test-quiz.mjs` and `node scripts/test-studio-quiz.mjs` with the service running. The studio check writes a temporary pack into `quiz-packs/` and deletes it. For the filter suite, use the project Python environment with pytest installed and run `python -m pytest -q tests` from `video-filters/`.
 
 With Playwright and Chromium installed and the service running, run `node scripts/test-ui.mjs` and `node scripts/test-scrub.mjs` from the repository root. Set `CLIP_BASE_URL` to point them at a separate candidate service and `CLIP_BROWSER_CHANNEL` to select an installed browser such as `msedge`. The [CI workflow](.github/workflows/local-tests.yml) gives the dependency installation commands.
+
+For the cloud Worker, run `npm ci && npm test` in `cloud/` (typecheck, build and API tests in Miniflare). For the end-to-end check, start a local Worker with `npm run dev` in `cloud/` (put `STUDIO_TOKEN=dev-token` and `MEDIA_SECRET=…` in `cloud/.dev.vars` and run `npx wrangler d1 migrations apply football-quiz --local` once), then run `node scripts/test-cloud.mjs`. It publishes the sample pack with Clip Studio's publisher and plays it in an iPhone-sized browser.
 
 ## AI helper sign-in
 
