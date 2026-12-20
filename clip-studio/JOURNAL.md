@@ -141,3 +141,11 @@ Verified in a Linux container:
 - `test-party.mjs` (now also one episode as two teams with majority votes) and the other browser scripts passed.
 
 Not checked in a browser: the calibration line in the panel, because the studio browser test has no cloud behind it.
+
+## Cloud 0.3.1: shared database
+Andrey chose to share the existing D1 database `fc26-preview` (to be renamed `football-apps-db`) instead of creating a new one.
+- That database already holds the fc26 app's tables, including `games`, `d1_migrations` (with its own `0001_init.sql`) and `schema_migrations`. So every quiz table is now prefixed `quiz_`, wrangler logs the quiz's files in `quiz_d1_migrations` (`migrations_table`), and `quiz_schema_migrations` holds the quiz's schema version (2).
+- `/api/health` reports `schema.expected` and `schema.applied`, and the deploy workflow fails if they differ.
+- Wrangler commands use the binding (`migrations apply DB`), so the rename only touches `database_name`.
+
+Verified: `cloud` `npm test` passed, 8 tests (new: the health schema check). A local database was seeded with an fc26-style `games` table and a `d1_migrations` log that already listed `0001_init.sql`. On it, both quiz migrations applied, the fc26 row was untouched and each app kept its own log. Then `test-cloud.mjs` and `test-party.mjs` passed on that database.

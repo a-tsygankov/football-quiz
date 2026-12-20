@@ -56,6 +56,7 @@ test('version manifest, health and static assets', async () => {
   const ui = JSON.parse(readFileSync(new URL('../../quiz-arena/package.json', import.meta.url), 'utf8')).version;
   assert.equal(v.ui, ui);
   assert.match(v.api, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 2, applied: 2});
   assert.equal((await call('/quiz/version.json')).headers.get('cache-control'), 'no-store');
   assert.equal((await call('/', {redirect: 'manual'})).headers.get('location'), 'https://quiz.test/quiz/');
   assert.equal(await (await call('/quiz/app/main.js')).text(), 'static asset');
@@ -150,7 +151,7 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   assert.notEqual(order(again), order(start));
 
   const db = await mf.getD1Database('DB');
-  const stats = await db.prepare('SELECT SUM(answered) AS n, SUM(correct) AS c FROM question_stats WHERE pack_id = ?').bind('server-game').first();
+  const stats = await db.prepare('SELECT SUM(answered) AS n, SUM(correct) AS c FROM quiz_question_stats WHERE pack_id = ?').bind('server-game').first();
   assert.deepEqual([stats.n, stats.c], [full.questions.length, full.questions.length]);
 });
 
@@ -267,7 +268,7 @@ test('a party room: join by code, wait for everyone, reveal together, record the
   const recent = await (await call('/api/rooms/recent')).json();
   assert.equal(recent.rooms[0].code, code);
   assert.deepEqual(recent.rooms[0].players.map(p => p.name), ['Ann', 'Ben']);
-  const stats = await (await mf.getD1Database('DB')).prepare("SELECT answered, correct FROM question_stats WHERE pack_id = 'party-pack' AND episode_id = 'bergkamp-1998' AND question_id = 'scorer'").first();
+  const stats = await (await mf.getD1Database('DB')).prepare("SELECT answered, correct FROM quiz_question_stats WHERE pack_id = 'party-pack' AND episode_id = 'bergkamp-1998' AND question_id = 'scorer'").first();
   assert.deepEqual(stats, {answered: 2, correct: 1});
   // A finished room takes no new players.
   const late = await connect(code, {type: 'hello', role: 'player', name: 'Late'});

@@ -1,6 +1,6 @@
 {
   "name": "football-quiz-cloud",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Cloudflare Worker for Football Quiz: published packs, server-side scoring, signed clip URLs and the public Quiz Arena",
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run assets && npm run typecheck && npm run build && node --test test/*.test.mjs",
     "dev": "npm run assets && wrangler dev --local",
-    "deploy": "npm run assets && wrangler d1 migrations apply football-quiz --remote && wrangler deploy"
+    "deploy": "npm run assets && wrangler d1 migrations apply DB --remote && wrangler deploy"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

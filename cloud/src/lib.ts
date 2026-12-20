@@ -2,6 +2,9 @@
 
 import type { Episode } from '../../quiz-arena/src/pack.js';
 
+/** The quiz's database schema: the number of the newest file in migrations/. */
+export const SCHEMA_VERSION = 2;
+
 export const MEDIA_TTL = 6 * 60 * 60; // seconds a signed clip URL stays valid
 
 export interface Env {
@@ -30,7 +33,7 @@ export const sha256 = async (data: ArrayBuffer | string) => hex(await crypto.sub
 
 export async function loadEpisodes(env: Env, packId: string, refs: [string, number][]): Promise<Episode[]> {
   if (!refs.length) return [];
-  const stmt = env.DB.prepare('SELECT data FROM episodes WHERE pack_id = ? AND id = ? AND version = ?');
+  const stmt = env.DB.prepare('SELECT data FROM quiz_episodes WHERE pack_id = ? AND id = ? AND version = ?');
   const rows = await env.DB.batch<{ data: string }>(refs.map(([id, v]) => stmt.bind(packId, id, v)));
   return rows.map((r, i) => {
     const row = r.results[0];

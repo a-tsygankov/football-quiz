@@ -77,7 +77,7 @@ jobs:
         run: |
           cd cloud
           printf 'STUDIO_TOKEN=dev-token\nMEDIA_SECRET=dev-media-secret\n' > .dev.vars
-          npx wrangler d1 migrations apply football-quiz --local
+          npx wrangler d1 migrations apply DB --local
           npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/wrangler.log 2>&1 &
           for i in {1..60}; do curl -fsS http://127.0.0.1:8787/quiz/version.json && break; sleep 1; done
           cd ..

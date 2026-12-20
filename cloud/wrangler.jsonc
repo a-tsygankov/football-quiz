@@ -11,7 +11,9 @@
     "run_worker_first": ["/api/*", "/media/*", "/quiz/packs.json", "/quiz/version.json", "/"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "football-quiz", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    // Shared with other apps (the fc26 app today; to be renamed football-apps-db). Quiz tables start
+    // with quiz_ and the quiz keeps its own migration log and schema version (see migrations/0001_init.sql).
+    { "binding": "DB", "database_name": "fc26-preview", "database_id": "8fadc5f9-e608-4e0f-aadf-b7587b41dc60", "migrations_dir": "migrations", "migrations_table": "quiz_d1_migrations" }
   ],
   "r2_buckets": [
     { "binding": "CLIPS", "bucket_name": "football-quiz-clips" }

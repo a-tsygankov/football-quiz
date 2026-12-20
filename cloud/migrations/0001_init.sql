@@ -1,7 +1,12 @@
--- Football Quiz cloud schema 1. Episodes are versioned: republishing a changed
+-- Football Quiz cloud schema 1.
+-- The database is shared with other apps (fc26-preview, later football-apps-db), so every
+-- quiz table starts with quiz_, wrangler records applied files in quiz_d1_migrations
+-- (migrations_table in wrangler.jsonc), and quiz_schema_migrations holds the quiz's own
+-- schema version. Other apps keep their own tables and versions.
+-- Episodes are versioned: republishing a changed
 -- episode adds a version, and answers stay tied to the version that was played.
 
-CREATE TABLE packs (
+CREATE TABLE quiz_packs (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
@@ -11,7 +16,7 @@ CREATE TABLE packs (
   published_at TEXT NOT NULL
 );
 
-CREATE TABLE episodes (
+CREATE TABLE quiz_episodes (
   pack_id TEXT NOT NULL,
   id TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -23,7 +28,7 @@ CREATE TABLE episodes (
   PRIMARY KEY (pack_id, id, version)
 );
 
-CREATE TABLE games (
+CREATE TABLE quiz_games (
   id TEXT PRIMARY KEY,
   pack_id TEXT NOT NULL,
   player TEXT NOT NULL,
@@ -35,7 +40,7 @@ CREATE TABLE games (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE plays (
+CREATE TABLE quiz_plays (
   game_id TEXT NOT NULL,
   episode_id TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -48,7 +53,7 @@ CREATE TABLE plays (
 );
 
 -- Per-question answer counts for difficulty calibration in a later phase.
-CREATE TABLE question_stats (
+CREATE TABLE quiz_question_stats (
   pack_id TEXT NOT NULL,
   episode_id TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -58,4 +63,11 @@ CREATE TABLE question_stats (
   PRIMARY KEY (pack_id, episode_id, version, question_id)
 );
 
-CREATE INDEX games_by_pack ON games (pack_id, created_at);
+CREATE INDEX quiz_games_by_pack ON quiz_games (pack_id, created_at);
+
+CREATE TABLE quiz_schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at INTEGER NOT NULL,  -- Unix milliseconds
+  description TEXT NOT NULL
+);
+INSERT INTO quiz_schema_migrations (version, applied_at, description) VALUES (1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, 'initial schema');
