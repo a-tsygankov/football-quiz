@@ -36,12 +36,13 @@ Studio routes need `Authorization: Bearer <STUDIO_TOKEN>`.
 These steps are done once by the account owner:
 
 1. **Database and bucket.** Both exist: the quiz uses the shared D1 database `fc26-preview` (id in `wrangler.jsonc`) and the R2 bucket `football-quiz-clips`. The deploy applies the quiz's migrations itself. A rename of the database to `football-apps-db` is planned; it changes only `database_name` here, and the matching config in the other apps that use it.
-2. **GitHub secrets.** In the repository's Settings, Secrets and variables, Actions, add `CLOUDFLARE_API_TOKEN` (a token from the "Edit Cloudflare Workers" template, plus D1 edit) and `CLOUDFLARE_ACCOUNT_ID`.
-3. **Worker secrets.** After the first deploy, set two random values:
-   `npx wrangler secret put STUDIO_TOKEN` and `npx wrangler secret put MEDIA_SECRET`. Until then, publishing and clips answer with a plain "not set up" error.
-4. **Clip Studio.** On the laptop, save `quiz-packs/cloud.local.json` as `{"url": "https://football-quiz.<subdomain>.workers.dev", "token": "<STUDIO_TOKEN>"}` and restart the service.
+2. **Secrets, with one script.** Run `scripts/set-cloud-secrets.ps1` (Windows: `powershell -ExecutionPolicy Bypass -File scripts\set-cloud-secrets.ps1`) or `scripts/set-cloud-secrets.sh` (macOS). It needs the GitHub CLI signed in (`gh auth login`).
+   - The first run creates `scripts/cloud-secrets.local.env` from [the template](../scripts/cloud-secrets.example.env) and stops. Fill in `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`; the file says where to find each in the Cloudflare dashboard. Git ignores it.
+   - The next run checks the token with Cloudflare, sets the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and, if the Worker isn't deployed yet, starts the Deploy cloud workflow.
+   - Run it once more after that deploy. It sets the Worker secrets `STUDIO_TOKEN` and `MEDIA_SECRET` (random values it makes once and keeps in the file) and writes `quiz-packs/cloud.local.json` with the Worker's address and the studio token, so Clip Studio can publish after a restart. It ends by printing the live `/api/health`.
+   - It is safe to run again: it reuses the saved values. Until the Worker secrets are set, publishing and clips answer with a plain "not set up" error.
 
-The [Deploy cloud](../.github/workflows/deploy-cloud.yml) workflow runs on every push to `main` that touches `cloud/` or `quiz-arena/`, and can be started by hand. It skips with a notice until step 2 is done. It runs the tests, applies the quiz's migrations, deploys, then checks that the live `/quiz/version.json` serves this commit's UI version and build and that `/api/health` reports the expected quiz schema version. That last step is the deployment evidence; a green PR build is not. Set the repository variable `CLOUD_URL` if the Worker moves to a custom domain.
+The [Deploy cloud](../.github/workflows/deploy-cloud.yml) workflow runs on every push to `main` that touches `cloud/` or `quiz-arena/`, and can be started by hand. It skips with a notice until the GitHub secrets exist. It runs the tests, applies the quiz's migrations, deploys, then checks that the live `/quiz/version.json` serves this commit's UI version and build and that `/api/health` reports the expected quiz schema version. That last step is the deployment evidence; a green PR build is not. Set the repository variable `CLOUD_URL` if the Worker moves to a custom domain.
 
 ## Develop and test
 
