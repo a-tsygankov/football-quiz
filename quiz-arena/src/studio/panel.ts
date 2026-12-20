@@ -64,7 +64,7 @@ interface AiResult {
 type AiState = { state: 'idle' } | { state: 'running'; controller: AbortController } | { state: 'done'; result: AiResult; at: Date }
   | { state: 'cancelled' } | { state: 'failed'; error: string; retry: boolean };
 let ai: AiState = { state: 'idle' };
-let aiAvailable: { available: boolean; reason?: string; model?: string } = { available: false };
+let aiAvailable: { available: boolean; reason?: string; model?: string; label?: string } = { available: false };
 let cloud: { configured: boolean; url?: string; error?: string } = { configured: false };
 
 // ---------- Drafts, kept in localStorage so a reload or an update never loses them ----------
@@ -651,7 +651,7 @@ function aiSection() {
     }
   })();
   return `<fieldset class="quiz-ai"><legend>AI helper</legend>
-    <p><small>Claude looks at frames from this episode and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
+    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this episode and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
     ${body}
   </fieldset>`;
 }

@@ -123,6 +123,36 @@ def fake_client(text=None, stop='end_turn', error=None, seen=None):
         return SimpleNamespace(stop_reason=stop,model=kw['model'],content=[SimpleNamespace(type='thinking'),SimpleNamespace(type='text',text=text or '{}')])
     return lambda: SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
 
+def use_provider(provider, key=''):
+    """Points the helper at a temporary settings file for one test."""
+    tmp=tempfile.NamedTemporaryFile('w',suffix='.env',delete=False)
+    tmp.write(f'AI_PROVIDER={provider}\nGEMINI_API_KEY={key}\n'); tmp.close()
+    env={'AI_CONFIG_FILE':tmp.name,'AI_PROVIDER':'','GEMINI_API_KEY':'','GOOGLE_API_KEY':'','GEMINI_MODEL':''}
+    return unittest.mock.patch.dict(os.environ,env)
+
+class AiSettingsTest(unittest.TestCase):
+    def test_gemini_is_the_default_and_reads_the_local_file(self):
+        with use_provider('',key='AIza-test'):
+            cfg=ai_helper.settings()
+        self.assertEqual((cfg['provider'],cfg['gemini_key'],cfg['gemini_model']),('gemini','AIza-test',ai_helper.GEMINI_MODEL))
+        with use_provider('gemini'):
+            st=ai_helper.status()
+        self.assertEqual((st['available'],st['label']),(False,'Gemini'))
+        self.assertIn('ai.local.env',st['reason'])
+
+    def test_environment_wins_over_the_file(self):
+        with use_provider('gemini',key='from-file'), unittest.mock.patch.dict(os.environ,{'GEMINI_API_KEY':'from-env','AI_PROVIDER':'claude'}):
+            cfg=ai_helper.settings()
+        self.assertEqual((cfg['provider'],cfg['gemini_key']),('claude','from-env'))
+
+def gemini_reply(text='{}', status=200, finish='STOP', seen=None, error=None):
+    def post(url, body, key):
+        if seen is not None: seen.update(url=url,body=body,key=key)
+        if error: raise error
+        if status!=200: return status,{'error':{'message':text}}
+        return 200,{'modelVersion':'gemini-3.8-flash-001','candidates':[{'finishReason':finish,'content':{'parts':[{'text':'thinking','thought':True},{'text':text}]}}]}
+    return post
+
 @unittest.skipUnless(shutil.which('ffmpeg'), 'FFmpeg required')
 class AiEndpointTest(unittest.TestCase):
     @classmethod
@@ -136,10 +166,36 @@ class AiEndpointTest(unittest.TestCase):
     def body(self):
         return {'id':self.key,'start':1,'end':3,'sourceTitle':'Best Goals','eventType':'goal','facts':[],'questions':[{'kind':'scorer','prompt':'Who scored?'}],'pools':{'scorer':['Ruud Gullit']}}
 
+    def test_gemini_sends_frames_and_schema_with_the_key_in_a_header(self):
+        seen={}
+        reply=json.dumps({'facts':[{'kind':'year','value':'1998','confidence':'medium','evidence':'scoreboard'}],'intro':'Watch the first touch.','reveal':'x','prompts':[],'picks':[{'kind':'scorer','labels':['Ruud Gullit','Lionel Messi'],'reason':'r'}],'notes':''})
+        with use_provider('gemini',key='AIza-test'), unittest.mock.patch.object(ai_helper,'gemini_post',gemini_reply(reply,seen=seen)):
+            r=self.client.post('/quiz/studio/ai/suggest',json=self.body())
+        self.assertEqual(r.status_code,200,r.get_json())
+        d=r.get_json()
+        self.assertEqual((d['model'],len(d['frames']),d['facts'][0]['value'],d['picks'][0]['labels']),('gemini-3.8-flash-001',4,'1998',['Ruud Gullit']))
+        self.assertEqual(seen['key'],'AIza-test'); self.assertNotIn('AIza',seen['url'])
+        self.assertIn('/models/gemini-3.8-flash:generateContent',seen['url'])
+        cfg=seen['body']['generationConfig']
+        self.assertEqual((cfg['responseMimeType'],cfg['responseJsonSchema']),('application/json',ai_helper.SCHEMA))
+        parts=seen['body']['contents'][0]['parts']
+        self.assertEqual(len([p for p in parts if 'inlineData' in p]),4)
+        self.assertIn('Best Goals',parts[-1]['text'])
+
+    def test_gemini_errors_are_plain(self):
+        cases=[(None,{},503,'GEMINI_API_KEY'),('AIza-x',{'status':400,'text':'API key not valid. Please pass a valid API key.'},503,'refused the API key'),
+               ('AIza-x',{'status':404,'text':'models/x is not found'},503,'GEMINI_MODEL'),('AIza-x',{'status':429,'text':'quota'},502,'rate limiting'),
+               ('AIza-x',{'finish':'SAFETY'},502,'declined'),('AIza-x',{'text':'not json'},502,'could not be read'),
+               ('AIza-x',{'error':ai_helper.urllib.error.URLError('down')},502,'Could not reach')]
+        for key,kw,code,words in cases:
+            with use_provider('gemini',key=key or ''), unittest.mock.patch.object(ai_helper,'gemini_post',gemini_reply(**kw)):
+                r=self.client.post('/quiz/studio/ai/suggest',json=self.body())
+            self.assertEqual(r.status_code,code,(kw,r.get_json())); self.assertIn(words,r.get_json()['error'])
+
     def test_sends_frames_and_schema_and_returns_reviewed_suggestions(self):
         seen={}
         reply=json.dumps({'facts':[{'kind':'year','value':'1998','confidence':'medium','evidence':'scoreboard'}],'intro':'Watch the first touch.','reveal':'x','prompts':[],'picks':[{'kind':'scorer','labels':['Ruud Gullit'],'reason':'r'}],'notes':''})
-        with unittest.mock.patch.object(ai_helper,'client',fake_client(reply,seen=seen)):
+        with use_provider('claude'), unittest.mock.patch.object(ai_helper,'client',fake_client(reply,seen=seen)):
             r=self.client.post('/quiz/studio/ai/suggest',json=self.body())
         self.assertEqual(r.status_code,200,r.get_json())
         d=r.get_json()
@@ -152,15 +208,18 @@ class AiEndpointTest(unittest.TestCase):
 
     def test_missing_credentials_and_refusals_are_plain(self):
         def no_creds(): raise ai_helper.Unavailable(ai_helper.SIGN_IN)
-        with unittest.mock.patch.object(ai_helper,'client',no_creds):
+        with use_provider('claude'), unittest.mock.patch.object(ai_helper,'client',no_creds):
             r=self.client.post('/quiz/studio/ai/suggest',json=self.body())
         self.assertEqual((r.status_code,r.get_json()['retry']),(503,False))
         self.assertIn('ant auth login',r.get_json()['error'])
-        with unittest.mock.patch.object(ai_helper,'client',fake_client(stop='refusal')):
+        with use_provider('claude'), unittest.mock.patch.object(ai_helper,'client',fake_client(stop='refusal')):
             r=self.client.post('/quiz/studio/ai/suggest',json=self.body())
         self.assertEqual((r.status_code,r.get_json()['retry']),(502,True))
 
     def test_status(self):
-        self.assertEqual(self.client.get('/quiz/studio/ai').get_json(),{'available':True,'model':'claude-opus-5-5'})
+        with use_provider('claude'):
+            self.assertEqual(self.client.get('/quiz/studio/ai').get_json(),{'available':True,'model':'claude-opus-5-5','provider':'claude','label':'Claude'})
+        with use_provider('gemini',key='AIza-test'):
+            self.assertEqual(self.client.get('/quiz/studio/ai').get_json(),{'available':True,'model':ai_helper.GEMINI_MODEL,'provider':'gemini','label':'Gemini'})
 
 if __name__=='__main__': unittest.main()

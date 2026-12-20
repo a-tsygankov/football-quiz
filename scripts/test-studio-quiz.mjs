@@ -19,7 +19,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // The AI helper's availability depends on the machine; the test fakes the service's answers.
-  await page.route('**/quiz/studio/ai', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({available: true, model: 'claude-opus-5-5'})}));
+  await page.route('**/quiz/studio/ai', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({available: true, model: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini'})}));
   await page.goto('/');
   await page.locator('#file').setInputFiles(fixture);
   await page.locator('#sourceTitle').filter({hasText: 'Studio Fixture'}).waitFor();
@@ -85,7 +85,7 @@ try {
     await route.fulfill({contentType: 'application/json', body: JSON.stringify({
       facts: [{kind: 'stage', value: 'Quarter-final', confidence: 'medium', evidence: 'on-screen graphic'}],
       intro: 'A long ball, one touch, and a turn.', reveal: '', prompts: [{kind: 'scorer', prompt: 'Who scored this goal?'}],
-      picks: [{kind: 'scorer', labels: pool.slice(3, 6), reason: 'Forwards from the same tournament'}], notes: '', model: 'claude-opus-5-5', frames: [1.25, 1.75, 2.25, 2.75]})}).catch(() => {});
+      picks: [{kind: 'scorer', labels: pool.slice(3, 6), reason: 'Forwards from the same tournament'}], notes: '', model: 'gemini-3.8-flash', frames: [1.25, 1.75, 2.25, 2.75]})}).catch(() => {});
   });
   await page.getByRole('button', {name: 'Suggest facts and wording'}).click();
   await page.getByText('Looking at four frames and the title').waitFor();
