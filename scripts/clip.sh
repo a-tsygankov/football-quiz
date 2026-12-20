@@ -67,7 +67,8 @@ start_studio() {
   if is_up "$STUDIO_URL/health"; then
     echo "Clip Studio is already running: $(curl -fsS "$STUDIO_URL/health")"
   else
-    for cmd in python3 ffmpeg ffprobe; do need "$cmd"; done
+    need python3
+    command -v ffmpeg >/dev/null || echo "FFmpeg not found: the editor renders in the browser; FFmpeg is only needed for the service renderer (old browsers, non-MP4 files)."
     [[ -x .venv/bin/python ]] || python3 -m venv .venv
     local stamp=.venv/.requirements-stamp
     if [[ ! -f "$stamp" || clip-studio/requirements.txt -nt "$stamp" ]]; then

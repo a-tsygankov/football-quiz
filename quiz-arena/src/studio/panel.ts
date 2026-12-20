@@ -23,6 +23,8 @@ interface Bridge {
   call(path: string, body: unknown): Promise<Record<string, unknown>>;
   setBusy(value: boolean): void;
   seek(seconds: number): void;
+  /** JPEG frames of a source that exists only in the browser, or null when the service has it. */
+  frames?(start: number, end: number): Promise<{ t: number; data: string }[] | null>;
 }
 /** A rectangle in percent of the source frame, shown between two source times. */
 export interface Mask { x: number; y: number; w: number; h: number; start: number; end: number; questionId?: string }
@@ -693,6 +695,8 @@ async function askAi() {
   ai = { state: 'running', controller };
   render();
   try {
+    const frames = bridge.frames ? await bridge.frames(s.active.start, s.active.end) : null;
+    if (ai.state !== 'running' || ai.controller !== controller) return;
     const r = await fetch('/quiz/studio/ai/suggest', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({
@@ -700,6 +704,7 @@ async function askAi() {
         facts: e.draft.facts.filter(f => f.value.trim()).map(f => ({ kind: f.kind, value: f.value })),
         questions: e.draft.questions.map(q => ({ kind: q.kind, prompt: q.prompt })),
         pools: pools(e.draft),
+        ...(frames ? { frames } : {}),
       }),
     });
     const d = await r.json();

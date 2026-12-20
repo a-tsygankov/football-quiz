@@ -63,6 +63,33 @@ jobs:
           node scripts/test-ui.mjs || { cat /tmp/clip-studio.log; exit 1; }
           node scripts/test-quiz.mjs || { cat /tmp/clip-studio.log; exit 1; }
           node scripts/test-studio-quiz.mjs || { cat /tmp/clip-studio.log; exit 1; }
+          node scripts/test-browser-render.mjs || { cat /tmp/clip-studio.log; exit 1; }
+  browser-without-ffmpeg:
+    # The editor imports, filters, encodes and zips in the browser: no FFmpeg on this runner.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r clip-studio/requirements.txt
+      - name: Engine unit tests
+        run: node --test clip-studio/test/
+      - name: Hide any preinstalled FFmpeg
+        run: |
+          for cmd in ffmpeg ffprobe; do p="$(command -v $cmd || true)"; if [ -n "$p" ]; then sudo mv "$p" "$p.hidden"; fi; done
+          ! command -v ffmpeg
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python clip-studio/app.py > /tmp/clip-studio.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8765/health | grep -q '"ffmpeg":false'
+          node scripts/test-browser-render.mjs || { cat /tmp/clip-studio.log; exit 1; }
+          node scripts/test-ui.mjs || { cat /tmp/clip-studio.log; exit 1; }
   cloud:
     runs-on: ubuntu-latest
     env:

@@ -1,12 +1,27 @@
-# Clip Studio 0.9.0
+# Clip Studio 0.10.0
 
-Run the loopback-only service with Python 3.10+, FFmpeg and ffprobe on PATH. From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
+Run the loopback-only service with Python 3.10+. FFmpeg is optional: Chrome, Edge and Safari import, filter and encode MP4 and MOV files in the browser (see [Rendering in the browser](#rendering-in-the-browser)). From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
-Import an authorized YouTube video up to five minutes long or upload a local file (250 MiB maximum). Imports create a silent constant-frame-rate editing copy. With the video paused, use the frame buttons or Left/Right to step one frame and Shift+Left/Right to step about one second. Focus the page background for shortcuts. Center the fine slider to move within one second of the playhead. Range ends are exclusive.
+Import an authorized YouTube video up to five minutes long or open a local file. In the browser engine a local MP4 or MOV stays on the computer and is never uploaded; longer sources are cut at five minutes. The service renderer uploads files up to 250 MiB and creates a silent constant-frame-rate editing copy. With the video paused, use the frame buttons or Left/Right to step one frame and Shift+Left/Right to step about one second. Focus the page background for shortcuts. Center the fine slider to move within one second of the playhead. Range ends are exclusive.
 
 Export up to 60 seconds of retained footage with crop, transitions and night-pitch, neutral or grayscale filtering. Moving faces and shirt numbers can remain visible. Selected parts can be downloaded as individual MP4s or packaged in a ZIP. A source or prefix change starts a fresh numbering batch. Identical renders and per-source caption detection are reused for the lifetime of the service. Download exports before restarting and finish edits before reloading.
 
-The installable editor requires the local service for media. On startup, reconnect and return to the tab it checks the service for an editor update. An update notice leaves the timeline and downloads open. The service worker provides an offline startup message and stores no media.
+On startup, reconnect and return to the tab the editor checks the service for an editor update. An update notice leaves the timeline and downloads open. The service worker keeps a copy of the editor itself, so the installed app opens and edits local MP4 and MOV files while the service is stopped. It never stores media, and YouTube import, quiz packs, the AI helper and publishing still need the service.
+
+## Rendering in the browser
+
+When the browser has WebCodecs and WebGL2 (current Chrome, Edge and Safari; Firefox 130 and later), everything between import and download happens in the page. The engine lives in [`browser/`](browser/):
+
+- `mp4.js` reads MP4 and MOV containers, progressive or fragmented, with H.264, HEVC, VP9 or AV1 video. `decode.js` decodes with `VideoDecoder` and maps the timeline frame for frame. A variable-frame-rate download is resampled to a constant rate, so no FFmpeg normalization is needed.
+- `gl.js` runs the picture on the GPU with WebGL2: crop, the night-pitch luma blur and tone curve, neutral uniforms, grayscale, masks, transitions and an area-averaging resize. Caption hiding fills each caption from its surroundings with a push-pull pyramid on a mip chain.
+- `night.js` and `captions.js` port the notch tracking of `solarize.py` and the caption finder of `captions.py`. They run on small read-backs: a 256 × 144 frame for the grass level, and the caption zone at up to 540 lines for caption detection.
+- `media.js` encodes H.264 with `VideoEncoder` and writes the MP4 with `mux.js` (moov first, so it streams). `zip.js` packs the batch ZIP.
+
+The status line under **Import** names the engine in use. Files the browser cannot read, such as WebM, AVI or MKV, still go to the service renderer, which needs FFmpeg. Add `?engine=service` to the editor address to use the service renderer for everything. Saving a quiz episode renders both clips in the browser and uploads them to the service, which only checks and stores them. The AI helper gets its four frames from the page.
+
+The browser engine follows the service's rules for ranges, transitions, crop, resolution and masks, and its filters use the same curves and thresholds. Its pixels are close to the service's but not identical: browsers convert YUV to RGB with the source's colour matrix, the luma blur runs in floating point, and the H.264 encoder and its bitrate differ.
+
+## Service renderer
 
 FFmpeg tests NVENC by encoding real frames. A compatible GPU, driver **and FFmpeg build** are required. On the validation laptop FFmpeg 8.0 worked with NVIDIA driver 597.16. FFmpeg 9.1 required a newer driver and fell back to libx264. See [the journal](JOURNAL.md) for timings, runtime versions and limitations.
 

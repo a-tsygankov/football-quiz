@@ -15,6 +15,46 @@ let sourceWidth = 0,
   sourceHeight = 0,
   started = 0,
   clock = null;
+// The in-browser engine (WebCodecs + WebGL2) renders when the browser supports it; otherwise
+// the local service renders with FFmpeg as before.
+let engine = null,
+  engineReason = null,
+  sourceEngine = "server";
+const strips = {};
+const engineReady = (async () => {
+  if (new URLSearchParams(location.search).get("engine") === "service") {
+    engineReason = "The in-browser renderer is switched off (engine=service).";
+    notice("engineStatus", engineReason + " The local service renders, which needs FFmpeg.");
+    return;
+  }
+  try {
+    const m = await import(
+      "/browser/media.js?v=" + document.getElementById("editorVersion").textContent
+    );
+    engineReason = m.unsupportedReason();
+    if (!engineReason) engine = m;
+  } catch (e) {
+    engineReason = "The in-browser renderer did not load (" + e.message + ").";
+  }
+  notice(
+    "engineStatus",
+    engine
+      ? "Decoding, filters and H.264 encoding run in this browser. FFmpeg is not needed for MP4 or MOV files."
+      : engineReason + " The local service renders instead, which needs FFmpeg.",
+  );
+})();
+function filmstripUrl(id) {
+  if (!id) return null;
+  return sourceEngine === "browser"
+    ? strips[id] || null
+    : "/filmstrip/" + encodeURIComponent(id);
+}
+function fileTitle(name) {
+  return (name.replace(/\\/g, "/").split("/").pop() || "clip").replace(
+    /\.[^.]*$/,
+    "",
+  );
+}
 const edgeNames = ["Left", "Top", "Right", "Bottom"];
 for (const [i, name] of edgeNames.entries()) {
   const label = document.createElement("label"),
@@ -181,12 +221,11 @@ function progress(phase, percent = null) {
 }
 async function call(path, body, json) {
   const job = crypto.randomUUID(),
-    url = path + "?job=" + job;
+    url = path + (path.includes("?") ? "&" : "?") + "job=" + job,
+    importing = path.startsWith("/import");
   let stopped = false,
     polling = false;
-  progress(
-    path === "/import" ? "Sending import request" : "Sending render request",
-  );
+  progress(importing ? "Sending import request" : "Sending request");
   const poll = setInterval(async () => {
     if (stopped || polling) return;
     polling = true;
@@ -210,9 +249,13 @@ async function call(path, body, json) {
         xhr.open("POST", url);
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable)
-            progress("Uploading local file", (100 * e.loaded) / e.total);
+            progress(
+              importing ? "Uploading local file" : "Uploading rendered clips",
+              (100 * e.loaded) / e.total,
+            );
         };
-        xhr.upload.onload = () => progress("Preparing local video");
+        xhr.upload.onload = () =>
+          progress(importing ? "Preparing local video" : "Saving");
         xhr.onerror = () => reject(Error("Cannot reach local server."));
         xhr.onload = () =>
           resolve({
@@ -249,13 +292,47 @@ async function call(path, body, json) {
     clearInterval(poll);
   }
 }
-async function load(body, json) {
+async function importFile(file) {
+  await engineReady;
+  let reason = null;
+  if (engine) {
+    progress("Reading the video in this browser");
+    try {
+      return await engine.openSource(file, fileTitle(file.name));
+    } catch (e) {
+      reason = e.message;
+    }
+  }
+  if (file.size > 250 * 1024 * 1024)
+    throw Error(
+      (reason ? reason + " " : "") +
+        "The local service converts files up to 250 MB only.",
+    );
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    return await call("/import", form, false);
+  } catch (e) {
+    throw Error(reason ? reason + " The local service could not convert it either: " + e.message : e.message);
+  }
+}
+async function importUrl(url) {
+  await engineReady;
+  if (!engine) return call("/import", { url, authorized: true }, true);
+  const d = await call("/import?raw=1", { url, authorized: true }, true);
+  progress("Opening the download in this browser");
+  const response = await fetch("/media/" + d.id);
+  if (!response.ok) throw Error("The downloaded video could not be read.");
+  return engine.openSource(await response.blob(), d.title);
+}
+async function load(task) {
   if (busy) return;
   setBusy(true);
   notice("importStatus", "Importing video…");
   $("status").textContent = "Importing video…";
   try {
-    const d = await call("/import", body, json);
+    const d = await task();
+    sourceEngine = d.engine === "browser" ? "browser" : "server";
     source = d.id;
     duration = d.duration;
     fps = d.fps || 25;
@@ -274,7 +351,15 @@ async function load(body, json) {
     renderSegments();
     $("finish").open = false;
     $("start").max = duration;
-    $("video").src = "/media/" + d.id;
+    $("video").src = d.url || "/media/" + d.id;
+    if (sourceEngine === "browser")
+      engine
+        .filmstrip(d.id)
+        .then((url) => {
+          strips[d.id] = url;
+          if (source === d.id) renderSegments();
+        })
+        .catch(() => {});
     $("start").value = 0;
     $("end").value = Math.min(15, d.duration).toFixed(6);
     $("end").max = d.duration;
@@ -298,26 +383,63 @@ $("url").onkeydown = (e) => {
   if (e.key === "Enter" && !$("load").disabled) $("load").click();
 };
 $("load").onclick = () => {
-  if (validateUrl())
-    load({ url: $("url").value.trim(), authorized: true }, true);
+  if (validateUrl()) {
+    const url = $("url").value.trim();
+    load(() => importUrl(url));
+  }
 };
 $("file").onchange = () => {
   if (!$("file").files[0]) return;
   const file = $("file").files[0];
-  if (!file.size || file.size > 250 * 1024 * 1024) {
-    notice(
-      "importStatus",
-      "Choose a nonempty video smaller than 250 MB.",
-      true,
-    );
-    $("file").value = "";
+  $("file").value = "";
+  if (!file.size || file.size > 4 * 1024 * 1024 * 1024) {
+    notice("importStatus", "Choose a nonempty video smaller than 4 GB.", true);
     return;
   }
-  let f = new FormData();
-  f.append("file", $("file").files[0]);
-  $("file").value = "";
-  load(f, false);
+  load(() => importFile(file));
 };
+/** Renders in the browser for browser sources, otherwise in the local service. */
+async function renderEdit(body, masks) {
+  if (sourceEngine !== "browser") return call("/export", body, true);
+  progress("Preparing the renderer");
+  return engine.render(body, progress, masks);
+}
+/** The quiz panel's service calls; saving a browser source renders its clips here first. */
+async function bridgeCall(path, body) {
+  if (path !== "/quiz/studio/episodes" || sourceEngine !== "browser")
+    return call(path, body, true);
+  await call(path, { ...body, check: true }, true);
+  const r = body.render,
+    pad = Number(body.originalPadding ?? 2);
+  const settings = {
+    id: r.id,
+    crop: r.crop,
+    filter: r.filter,
+    hideCaptions: r.hideCaptions,
+    resolution: r.resolution,
+  };
+  const step = (label) => (phase, percent) =>
+    progress(label + " · " + phase, percent);
+  const redacted = await engine.render(
+    { ...settings, start: r.start, end: r.end },
+    step("Redacted clip"),
+    body.masks || [],
+  );
+  const original = await engine.render(
+    {
+      ...settings,
+      filter: "none",
+      start: Math.max(0, r.start - pad),
+      end: Math.min(duration, r.end + pad),
+    },
+    step("Original clip"),
+  );
+  const form = new FormData();
+  form.append("data", JSON.stringify(body));
+  form.append("redacted", redacted.blob, "redacted.mp4");
+  form.append("original", original.blob, "original.mp4");
+  return call(path, form, false);
+}
 $("markStart").onclick = () => ($("start").value = frameTime().toFixed(6));
 $("markEnd").onclick = () => ($("end").value = frameTime().toFixed(6));
 $("export").onclick = async () => {
@@ -325,18 +447,14 @@ $("export").onclick = async () => {
   setBusy(true);
   notice("status", "Rendering locally…");
   try {
-    let d = await call(
-      "/export",
-      {
-        id: source,
-        segments: segments,
-        crop: crop(),
-        resolution: exportResolution(),
-        filter: $("filter").value,
-        hideCaptions: $("hideCaptions").checked,
-      },
-      true,
-    );
+    let d = await renderEdit({
+      id: source,
+      segments: segments,
+      crop: crop(),
+      resolution: exportResolution(),
+      filter: $("filter").value,
+      hideCaptions: $("hideCaptions").checked,
+    });
     $("output").src = d.url;
     const entry = addDownload(d);
     $("download").href = entry.href;
@@ -468,9 +586,10 @@ function addDownload(d) {
   $("nextIndex").value = Math.min(99999, index + 1);
   // Keep old downloads even when returning to a prefix used earlier.
   const name = prefix + " -- " + String(index).padStart(2, "0") + ".mp4";
-  const href =
-    "/download/" + d.id + "?" + new URLSearchParams({ prefix, index });
-  const entry = { id: d.id, source, prefix, index, name, href, batch };
+  const href = d.blob
+    ? d.url
+    : "/download/" + d.id + "?" + new URLSearchParams({ prefix, index });
+  const entry = { id: d.id, source, prefix, index, name, href, batch, blob: d.blob };
   saved.push(entry);
   const row = document.createElement("p"),
     a = document.createElement("a");
@@ -512,16 +631,25 @@ $("zip").onclick = async () => {
   progress("Packaging completed clips");
   try {
     const index = ++archiveNumber;
-    const res = await fetch("/archive", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prefix: activePrefix, index, items }),
-    });
-    if (!res.ok) {
-      const d = await res.json();
-      throw Error(d.error);
+    let blob;
+    if (items.every((e) => e.blob)) {
+      blob = await engine.zip(items.map((e) => ({ name: e.name, blob: e.blob })));
+    } else {
+      const res = await fetch("/archive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prefix: activePrefix,
+          index,
+          items: items.map(({ id, prefix, index }) => ({ id, prefix, index })),
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        throw Error(d.error);
+      }
+      blob = await res.blob();
     }
-    const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -638,7 +766,7 @@ async function exportSelected(separate) {
     for (const output of outputs) {
       $("status").textContent =
         "Rendering file " + (completed + 1) + " of " + outputs.length + "…";
-      const d = await call("/export", { ...settings, segments: output }, true);
+      const d = await renderEdit({ ...settings, segments: output });
       addDownload(d);
       completed++;
     }

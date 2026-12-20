@@ -1,10 +1,10 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.9.0, service 0.13.1 and Quiz Arena 0.5.1 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.10.0, service 0.14.0 and Quiz Arena 0.5.1 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
-Install Python 3.10+, FFmpeg and ffprobe on PATH. Run from the repository root. Both launchers prepare the virtual environment, install Clip Studio requirements, run its Python tests and start the loopback server unless the test-only flag is supplied.
+Install Python 3.10+. FFmpeg and ffprobe are optional: the editor renders MP4 and MOV files in the browser, and the service renderer, its integration tests and `scripts/test-scrub.mjs` need them. Run from the repository root. Both launchers prepare the virtual environment, install Clip Studio requirements, run its Python tests and start the loopback server unless the test-only flag is supplied.
 
 | Platform | Start | Test only |
 | --- | --- | --- |

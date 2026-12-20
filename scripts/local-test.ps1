@@ -1,7 +1,8 @@
 param([switch]$TestOnly)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
-foreach ($cmd in @("python","ffmpeg","ffprobe")) { if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd is required on PATH" } }
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw "python is required on PATH" }
+if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Host "FFmpeg not found: the editor renders in the browser; FFmpeg is only needed for the service renderer (old browsers, non-MP4 files)." }
 if (-not (Test-Path ".venv/Scripts/python.exe")) { python -m venv .venv; if ($LASTEXITCODE) { throw "venv failed" } }
 $py = (Resolve-Path ".venv/Scripts/python.exe").Path
 & $py -m pip install -r clip-studio/requirements.txt

@@ -280,7 +280,8 @@ const timeline = (() => {
     return join;
   }
   function paintThumbnail(element, index) {
-    element.style.backgroundImage = 'url("/filmstrip/' + encodeURIComponent(source) + '")';
+    const strip = filmstripUrl(source);
+    element.style.backgroundImage = strip ? 'url("' + strip + '")' : 'none';
     element.style.backgroundSize = '1600% 100%';
     element.style.backgroundPosition = (100 * index / 15) + '% center';
   }

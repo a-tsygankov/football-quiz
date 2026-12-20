@@ -20,7 +20,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   // The AI helper's availability depends on the machine; the test fakes the service's answers.
   await page.route('**/quiz/studio/ai', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({available: true, model: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini'})}));
-  await page.goto('/');
+  await page.goto('/?engine=service');  // these checks cover the service renderer
   await page.locator('#file').setInputFiles(fixture);
   await page.locator('#sourceTitle').filter({hasText: 'Studio Fixture'}).waitFor();
   await page.locator('#start').fill('1');
