@@ -1,7 +1,7 @@
 // Turns what a question designer enters in Clip Studio into pack format 1.
 // Facts come first; questions are built from facts by event-type templates and
-// stay editable. Rule-based suggestions cover years, winners and scores; entity
-// distractors (players, teams) come from the distractor engine in a later phase.
+// stay editable. Rule-based suggestions here cover years, winners and scores; players
+// and teams come from the distractor engine (distractors.ts).
 import { PACK_FORMAT, PACK_FORMAT_VERSION, OPTIONS_PER_QUESTION, } from './pack.js';
 /** Default sub-questions per event type, in the order players see them. */
 export const TEMPLATES = {
@@ -223,4 +223,56 @@ export function upsertEpisode(pack, episode) {
         ? pack.episodes.map(e => (e.id === episode.id ? episode : e))
         : [...pack.episodes, episode];
     return { ...pack, episodes };
+}
+const PERSON_KINDS = ['scorer', 'assister', 'goalkeeper', 'shooter', 'player'];
+const foldText = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const mentions = (text, answer) => {
+    const a = foldText(answer);
+    return a.length >= 3 && ` ${foldText(text)} `.includes(` ${a} `);
+};
+/**
+ * Warnings when one part of an episode gives away another answer. Players see every
+ * sub-question at once, so a question's prompt or options, or the intro, can leak.
+ * These are warnings: the designer may keep a clue on purpose.
+ */
+export function leakWarnings(draft) {
+    const out = [];
+    const name = (q) => `"${q.prompt || FACT_LABELS[q.kind]}"`;
+    for (const q of draft.questions) {
+        const answer = factValue(draft, q.kind);
+        if (!answer)
+            continue;
+        const parts = q.kind === 'teams' ? answer.split(/\s+(?:v|vs\.?|–|-)\s+/i).map(s => s.trim()).filter(Boolean) : [answer];
+        // People are often named by surname alone ("Bergkamp"), so the intro check also looks for it.
+        const surname = PERSON_KINDS.includes(q.kind) ? answer.split(/\s+/).at(-1) ?? '' : '';
+        if (parts.some(p => mentions(draft.intro, p)) || (surname.length >= 4 && surname !== answer && mentions(draft.intro, surname)))
+            out.push(`The intro names the answer to ${name(q)}.`);
+        for (const other of draft.questions) {
+            if (other === q)
+                continue;
+            if (parts.some(p => mentions(other.prompt, p))) {
+                out.push(`${name(other)} names the answer to ${name(q)} in its wording.`);
+                continue;
+            }
+            const labels = [factValue(draft, other.kind), ...other.wrong.map(o => o.label)].filter(Boolean);
+            if (q.kind === 'teams' && parts.length === 2) {
+                if (parts.every(p => labels.some(l => mentions(l, p))) && other.kind !== 'teams')
+                    out.push(`The options of ${name(other)} list both teams, which gives away ${name(q)}.`);
+            }
+            else if (['winner', 'home-team', 'away-team'].includes(q.kind) && other.kind === 'teams') {
+                // Naming the teams does not say which one won.
+            }
+            else if (labels.some(l => mentions(l, answer) && foldText(l) !== foldText(answer)) || (other.kind !== q.kind && labels.some(l => foldText(l) === foldText(answer)))) {
+                out.push(`An option of ${name(other)} contains the answer to ${name(q)}.`);
+            }
+        }
+        // A wrong option that is in every option of this question gives the shared part away.
+        const all = [answer, ...q.wrong.map(o => o.label)].filter(Boolean);
+        if (q.kind === 'teams' && all.length === OPTIONS_PER_QUESTION && parts.length === 2) {
+            for (const p of parts)
+                if (all.every(l => mentions(l, p)))
+                    out.push(`Every option of ${name(q)} includes ${p}, so players know it was in the match.`);
+        }
+    }
+    return [...new Set(out)];
 }

@@ -4,8 +4,8 @@
 
 | Component | Released version | Open locally |
 | --- | --- | --- |
-| Clip Studio editor | 0.6.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
-| Local service | 0.7.0 | [Check running versions](http://127.0.0.1:8765/health) |
+| Clip Studio editor | 0.7.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
+| Local service | 0.8.0 | [Check running versions](http://127.0.0.1:8765/health) |
 | Quiz Arena | 0.2.0 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
 
 On the configured Windows laptop, open **Clip Studio** from Start or the desktop while the service is running. For a fresh checkout, install Python 3.10+, FFmpeg and ffprobe, then run the appropriate launcher from the repository root.

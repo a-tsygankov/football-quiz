@@ -74,3 +74,33 @@ The **Quiz questions** panel turns the active episode into a pack episode. You e
 - `test-studio-quiz.mjs`, `test-quiz.mjs`, `test-ui.mjs` and `test-scrub.mjs` all passed.
 
 Not yet checked: authoring a real 10-episode pack on the Windows laptop (the phase 2 target is under an hour) and the installed editor window.
+
+## Editor 0.7.0, service 0.8.0: smart wrong options and AI helper
+Phase 3 of the game plan.
+- **Catalog engine.** `quiz-arena/src/distractors.ts` ranks wrong options for player and team questions from a seed catalog of 154 players and 193 teams (`data/entities.json`) and an editable rules file (`rules/distractors.json`, overridable in `quiz-packs/distractors.json`). Player rules: same position (required for goalkeepers), same era (required), match team (at most one), teammate, nationality and fame. Team rules: same kind (required), country or confederation, and fame. "A v B" questions get balanced pairs (A v X, Y v B, Y v X). A winner question uses the engine only when the episode also asks for the teams.
+- **Wikidata.** `POST /quiz/studio/catalog/lookup` caches the player or team in `quiz-packs/entities-cache.json`, and with expand, their teammates through SPARQL. The User-Agent names only the tool.
+- **Giveaway warnings** (`leakWarnings` in authoring.ts) and a difficulty hint.
+- **AI helper.** `POST /quiz/studio/ai/suggest` sends four 768 px JPEG frames and the title to `claude-opus-5-5` through the official Python SDK. It uses adaptive thinking at medium effort, structured JSON output and server-side fallbacks (`fallbacks: "default"`). The service drops unknown fact kinds, wording for questions that weren't asked, and any pick outside the candidate pool or equal to the answer. Missing credentials return 503 with sign-in steps. Failures and refusals return 502 and can be retried.
+
+Verified in a Linux container (Node 22, Python 3.13, FFmpeg 6.1, Chromium):
+- `npm test`: 45 passed (12 new).
+- `python -m unittest discover`: 30 OK. The 10 new tests use recorded Wikidata response shapes and a fake Claude client.
+- `test-studio-quiz.mjs` (suggestions, a lookup failure, giveaways, and the AI cancel/review/use flow with a faked service answer), `test-quiz.mjs`, `test-ui.mjs` and `test-scrub.mjs` all passed.
+
+Live Wikidata check, after Wikidata was allowed in the container:
+- Dennis Bergkamp parsed as FW, Netherlands, 1969, active 1986-2006, fame 5, with stints Ajax, Netherlands, Inter Milan and Arsenal.
+- Arsenal parsed as a club with fame 5.
+- The Arsenal 1995-2006 teammates query returned Henry, van Persie, Fàbregas, Vieira, Lehmann and others, with positions.
+
+The check led to these fixes:
+- Club names are shortened ("Arsenal F.C." to "Arsenal", "AFC Ajax" to "Ajax").
+- Youth and B sides are skipped.
+- Wikidata's newer men's national team class is recognised.
+- Fame thresholds were recalibrated (Bergkamp has 77 language editions).
+- English and Scottish clubs, which Wikidata places in the United Kingdom, still count as the same country.
+- Search fetches at most two items.
+- 429 responses and errors reported in a 200 body get a short Retry-After wait and a plain message.
+
+The container's shared IP was rate-limited often, so the national-team lookup was only confirmed from the live search results plus a fixture.
+
+Not yet verified: a live Claude call, because there are no credentials here, and the panel on the Windows laptop.

@@ -801,3 +801,59 @@ fieldset p,
     grid-template-columns: 1fr;
   }
 }
+.quiz-hint,
+.quiz-note {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.quiz-hint button {
+  margin-left: 6px;
+}
+#qLeaks {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+#qLeaks:empty {
+  display: none;
+}
+.quiz-ai-list {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.quiz-ai-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  padding: 6px;
+}
+.quiz-ai-list small {
+  color: var(--muted);
+}
+.quiz-ai-status[data-error="true"] {
+  color: #ffd9a8;
+}
+.quiz-ai .spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--mint);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: quiz-spin 0.9s linear infinite;
+}
+@keyframes quiz-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quiz-ai .spinner { animation: none; border-top-color: var(--edge); }
+}

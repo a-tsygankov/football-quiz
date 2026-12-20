@@ -2,7 +2,7 @@
 
 ## Current release
 
-Clip Studio editor and service 0.5.0 shipped on main at `5f60af7`. Quiz Arena 0.2.0 plays pack format 1 (see [Quiz Arena](../../quiz-arena/README.md)). Editor 0.6.0 and service 0.7.0 add quiz authoring: the **Quiz questions** panel saves episodes into local packs (see [the editor guide](../../clip-studio/README.md#writing-quiz-questions)). The Windows deployment serves the editor at the loopback root and the quiz at `/quiz/`. The regular Chrome profile has Clip Studio installed as a standalone app with Start and desktop shortcuts. The Python service must be running to edit or export. [Release PR](https://github.com/a-tsygankov/football-quiz/pull/10) · [Passing main CI](https://github.com/a-tsygankov/football-quiz/actions/runs/50562917714)
+Clip Studio editor and service 0.5.0 shipped on main at `5f60af7`. Quiz Arena 0.2.0 plays pack format 1 (see [Quiz Arena](../../quiz-arena/README.md)). Editor 0.6.0 and service 0.7.0 add quiz authoring: the **Quiz questions** panel saves episodes into local packs (see [the editor guide](../../clip-studio/README.md#writing-quiz-questions)). Editor 0.7.0 and service 0.8.0 add catalog wrong options, giveaway warnings and the AI helper. The Windows deployment serves the editor at the loopback root and the quiz at `/quiz/`. The regular Chrome profile has Clip Studio installed as a standalone app with Start and desktop shortcuts. The Python service must be running to edit or export. [Release PR](https://github.com/a-tsygankov/football-quiz/pull/10) · [Passing main CI](https://github.com/a-tsygankov/football-quiz/actions/runs/50562917714)
 
 ## Continuing work
 

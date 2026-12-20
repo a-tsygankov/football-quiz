@@ -41,7 +41,7 @@ The version lives in `src/version.ts`, `package.json`, `package-lock.json`, `qui
 
 ## Development
 
-The player is written in TypeScript in `src/`. `src/authoring.ts` (question templates, rule-based wrong options, draft to episode) and `src/studio/panel.ts` (Clip Studio's quiz panel) share the pack types. They are part of the editor release and are not loaded by the player. The compiled ES modules in `app/` are committed, so the Windows laptop needs only Python to play. After changing `src/`, run the following from `quiz-arena/`:
+The player is written in TypeScript in `src/`. `src/authoring.ts` (question templates, rule-based wrong options, giveaway warnings, draft to episode), `src/distractors.ts` (catalog wrong options and difficulty hints, driven by `data/entities.json` and `rules/distractors.json`) and `src/studio/panel.ts` (Clip Studio's quiz panel) share the pack types. They are part of the editor release and are not loaded by the player. The compiled ES modules in `app/` are committed, so the Windows laptop needs only Python to play. After changing `src/`, run the following from `quiz-arena/`:
 
 ```
 npm install
