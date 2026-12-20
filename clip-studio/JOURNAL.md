@@ -128,3 +128,16 @@ Phase 5 of the game plan, first part.
 Verified in a Linux container: `quiz-arena` `npm test` 55 passed (9 new room tests); `cloud` `npm test` 7 passed (a two-player room over real WebSockets in Miniflare); `test-party.mjs` against `wrangler dev --local`: one shared screen and four iPhone-sized phones played all 5 episodes without the shared screen reloading, with a phone reloading mid-episode and rejoining; `test-cloud.mjs`, `test-quiz.mjs`, `test-studio-quiz.mjs`, `test-ui.mjs`, `test-scrub.mjs` and the Python tests passed.
 
 Still to do in phase 5: the Teams preset and showing calibrated difficulty to designers in Clip Studio.
+
+## Cloud 0.3.0, Quiz Arena 0.5.0, editor 0.9.0, service 0.11.0: teams and calibration
+Phase 5, second part.
+- **Teams preset** (`room.ts`): 2-4 teams, filled as players join. A team's answer to each question is the majority vote (a tie goes to whoever locked in first) or the captain's. A hint counts if someone backing the chosen option used it, and double or nothing counts if most backers asked for it. Members share the team's points, and teams get no speed bonus. Sudden death and Pub rules work per team.
+- **Calibration:** `calibratedDifficulty` in `scoring.ts` (8 answers minimum, then 85/65/45/25% bands). The Worker serves `GET /api/studio/packs/:id/stats` for the published versions. The service proxies it at `/quiz/studio/packs/<id>/stats`, and the Quiz questions panel shows "Played N times online, X% right" with a suggested difficulty.
+
+Verified in a Linux container:
+- `quiz-arena` `npm test`: 59 passed (3 team tests and 1 calibration test new).
+- `cloud` `npm test`: 8 passed (stats route).
+- Python: 36 OK (stats through a fake cloud).
+- `test-party.mjs` (now also one episode as two teams with majority votes) and the other browser scripts passed.
+
+Not checked in a browser: the calibration line in the panel, because the studio browser test has no cloud behind it.

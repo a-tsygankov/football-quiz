@@ -62,3 +62,9 @@ test('50/50 removes two wrong options and never the right one', () => {
 test('shuffle keeps every item', () => {
   assert.deepEqual(shuffle([1, 2, 3, 4]).sort(), [1, 2, 3, 4]);
 });
+
+test('calibrated difficulty follows the share of right answers once enough are in', async () => {
+  const {calibratedDifficulty, CALIBRATION_MIN_ANSWERS} = await import('../app/scoring.js');
+  assert.equal(calibratedDifficulty(CALIBRATION_MIN_ANSWERS - 1, 0), null);
+  assert.deepEqual([[10, 9], [10, 7], [10, 5], [10, 3], [10, 1]].map(([a, c]) => calibratedDifficulty(a, c)), [1, 2, 3, 4, 5]);
+});

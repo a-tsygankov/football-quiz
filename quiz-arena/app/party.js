@@ -1,7 +1,7 @@
 // Party rooms: the host's shared screen and the players' phones. Both talk to the room's
 // Durable Object over a WebSocket (cloud/src/room.ts); the rules live in room.ts.
 import { BASE_POINTS, DIFFICULTY_LABELS } from './scoring.js';
-import { PRESETS, PRESET_IDS, PRESET_LABELS } from './room.js';
+import { PRESETS, PRESET_IDS, PRESET_LABELS, TEAM_NAMES } from './room.js';
 import { wireShell } from './shell.js';
 const app = document.querySelector('#app');
 const connection = document.querySelector('#connection');
@@ -13,6 +13,7 @@ const playerKey = (c) => `party-player-${c}`;
 const PRESET_NOTES = {
     classic: 'Standard points, hints allowed, no timer.',
     blitz: '45 seconds per episode, speed bonus, one hint per game.',
+    teams: 'Two to four teams; each question goes to the majority vote or the captain.',
     suddenDeath: 'Get nothing right in an episode and you are out.',
     pub: 'The lowest score drinks; a perfect episode hands out sips. 18+ or soft drinks.',
 };
@@ -22,6 +23,8 @@ function describeRules(r) {
     if (r.speedBonus)
         parts.push(`speed bonus up to ${Math.round(r.speedBonus * 100)}%`);
     parts.push(r.hintsPerGame === null ? 'hints allowed' : r.hintsPerGame === 0 ? 'no hints' : `${r.hintsPerGame} hint${r.hintsPerGame === 1 ? '' : 's'} per game`);
+    if (r.teams)
+        parts.push(`${r.teams.count} teams, ${r.teams.captain ? 'captain decides' : 'majority vote'}`);
     if (r.suddenDeath)
         parts.push('sudden death');
     if (r.pub)
@@ -124,12 +127,22 @@ setInterval(() => {
         el.classList.toggle('low', d - (Date.now() + clockOffset) < 10_000);
     }
 }, 250);
+const teamOf = (v, id) => {
+    const t = v.players.find(p => p.id === id)?.team;
+    return t === null || t === undefined ? '' : TEAM_NAMES[t] ?? '';
+};
+function teamBoard(v) {
+    if (!v.teams)
+        return '';
+    const name = (id) => v.players.find(p => p.id === id)?.name ?? '';
+    return `<ol class="board teams">${v.teams.map((t, i) => `<li><span class="rank">${i + 1}</span><span class="who"><strong>Team ${esc(t.name)}</strong><br><small>${t.members.map(name).map(esc).join(', ') || 'No players yet'}</small></span><b>${t.score} pts</b></li>`).join('')}</ol>`;
+}
 function board(v, opts = {}) {
-    return `<ol class="board">${v.players.map((p, i) => `
+    return `${teamBoard(v)}<ol class="board">${v.players.map((p, i) => `
     <li class="${p.eliminated ? 'out' : ''} ${p.connected ? '' : 'offline'}">
       <span class="rank">${i + 1}</span>
       ${opts.status ? `<span class="status-dot ${p.locked ? 'done' : ''}" aria-hidden="true"></span>` : ''}
-      <span class="who">${esc(p.name)}${p.id === opts.you ? ' (you)' : ''}${p.eliminated ? ' · out' : ''}${opts.status ? (p.locked ? ' · locked in' : p.eliminated ? '' : ' · answering') : ''}</span>
+      <span class="who">${esc(p.name)}${p.id === opts.you ? ' (you)' : ''}${p.team !== null ? ` · ${esc(TEAM_NAMES[p.team] ?? '')}` : ''}${p.eliminated ? ' · out' : ''}${opts.status ? (p.locked ? ' · locked in' : p.eliminated ? '' : ' · answering') : ''}</span>
       ${v.rules.pub ? `<small>${p.drank} drunk${p.owes ? `, owes ${p.owes}` : ''}</small>` : ''}
       <b>${p.score} pts</b>
       ${opts.kick ? `<button class="link" data-kick="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button>` : ''}
@@ -181,6 +194,10 @@ async function setup() {
           <label>Hints per player per game (empty: any)<input id="hints" type="number" min="0" max="50" inputmode="numeric"></label>
           <label>Speed bonus, % of points<input id="speed" type="number" min="0" max="100" inputmode="numeric"></label>
         </div>
+        <div id="teamFields" class="fields" hidden>
+          <label>Number of teams<input id="teamCount" type="number" min="2" max="4" value="2"></label>
+          <label class="toggle"><input id="captain" type="checkbox"> The captain (first to join) decides</label>
+        </div>
         <label class="toggle"><input id="sudden" type="checkbox"> Sudden death</label>
         <div id="pubFields" hidden>
           <label class="toggle"><input id="soft" type="checkbox"> Soft drinks instead of alcohol</label>
@@ -204,6 +221,7 @@ async function setup() {
         $('speed').value = String(Math.round(r.speedBonus * 100));
         $('sudden').checked = r.suddenDeath;
         $('pubFields').hidden = !r.pub;
+        $('teamFields').hidden = !r.teams;
         const pub = PRESETS.pub.pub;
         $('loserSips').value = String(pub.loserSips);
         $('perfectGives').value = String(pub.perfectGives);
@@ -222,6 +240,7 @@ async function setup() {
         const rules = {
             preset, timer: num('timer'), hintsPerGame: num('hints'), speedBonus: (num('speed') ?? 0) / 100, suddenDeath: $('sudden').checked,
             pub: preset === 'pub' ? { softDrinks: $('soft').checked, loserSips: num('loserSips'), perfectGives: num('perfectGives'), skipCost: num('skipCost') } : null,
+            teams: preset === 'teams' ? { count: num('teamCount') ?? 2, captain: $('captain').checked } : null,
             adultsConfirmed: $('adults').checked,
         };
         const button = $('create');
@@ -291,7 +310,7 @@ function hostScreen(token) {
           <section><h2>This episode</h2><table class="results"><tr><th>Player</th><th>Points</th></tr>${v.players.filter(p => out[p.id]).map(p => {
                 const o = out[p.id];
                 const extra = [o.speedBonus ? `+${o.speedBonus} speed` : '', o.result.perfect ? 'perfect' : '', o.eliminated ? 'out' : '', o.drinks ? `drinks ${o.drinks}` : '', o.gives ? `hands out ${o.gives}` : ''].filter(Boolean).join(', ');
-                return `<tr><td>${esc(p.name)}${extra ? `<br><small>${esc(extra)}</small>` : ''}</td><td>${o.total >= 0 ? '+' : ''}${o.total}</td></tr>`;
+                return `<tr><td>${esc(p.name)}${p.team !== null ? ` <small>${esc(teamOf(v, p.id))}</small>` : ''}${extra ? `<br><small>${esc(extra)}</small>` : ''}</td><td>${o.total >= 0 ? '+' : ''}${o.total}</td></tr>`;
             }).join('')}</table></section>
           <section><h2>Scores</h2>${board(v)}</section>
           <button id="next">${last ? 'See final scores' : 'Next episode'}</button>
@@ -299,7 +318,7 @@ function hostScreen(token) {
             placeVideo(document.getElementById('videoSlot'), media?.original, 'Original clip');
         }
         else if (v.phase === 'final') {
-            const winner = v.players[0];
+            const winner = v.teams ? { name: `Team ${v.teams[0].name}` } : v.players[0];
             app.innerHTML = `${head}
         <h2>Final whistle${winner ? `: ${esc(winner.name)} wins` : ''}</h2>
         ${board(v)}
@@ -367,7 +386,9 @@ function phone() {
         const me = v.you;
         const player = v.players.find(p => p.id === me.id);
         const r = v.round;
-        const head = `<div class="row"><h2 tabindex="-1">${esc(player?.name ?? '')}</h2><strong>${player?.score ?? 0} pts</strong></div>
+        const myTeam = player && player.team !== null ? v.teams?.find(t => t.index === player.team) : undefined;
+        const head = `<div class="row"><h2 tabindex="-1">${esc(player?.name ?? '')}${myTeam ? ` · Team ${esc(myTeam.name)}` : ''}</h2><strong>${myTeam ? `Team ${myTeam.score}` : player?.score ?? 0} pts</strong></div>
+      ${myTeam && v.phase === 'answering' ? `<p><small>${v.rules.teams?.captain ? 'Your captain\'s answers count; if the captain does not lock in, the majority vote does.' : 'Each question goes to your team\'s majority vote.'}</small></p>` : ''}
       ${error ? `<p class="warn" role="alert">${esc(error)}</p>` : ''}`;
         error = '';
         const rank = v.players.findIndex(p => p.id === me.id) + 1;
@@ -440,9 +461,12 @@ function phone() {
         <p>${esc(r.reveal.text)}</p>
         ${r.episode.questions.map(q => {
                 const mine = me.entry?.answers?.[q.id]?.optionId;
+                const team = o?.teamAnswers?.[q.id]?.optionId;
                 const right = r.reveal.correct[q.id];
                 const label = (id) => q.options.find(x => x.id === id)?.label ?? '';
-                return `<div class="question"><strong>${esc(q.prompt)}</strong><p>${mine ? `${mine === right ? '✓' : '✗'} You said ${esc(label(mine))}.` : 'Not answered.'} Answer: <strong>${esc(label(right))}</strong></p></div>`;
+                const said = o?.teamAnswers ? (team ? `${team === right ? '✓' : '✗'} Your team said ${esc(label(team))}${mine && mine !== team ? ` (you said ${esc(label(mine))})` : ''}.` : 'Your team did not answer.')
+                    : mine ? `${mine === right ? '✓' : '✗'} You said ${esc(label(mine))}.` : 'Not answered.';
+                return `<div class="question"><strong>${esc(q.prompt)}</strong><p>${said} Answer: <strong>${esc(label(right))}</strong></p></div>`;
             }).join('')}
         <p><small>The host moves on to the next episode.</small></p>`;
             placeVideo(document.getElementById('videoSlot'), media?.original, 'Original clip');
@@ -454,7 +478,8 @@ function phone() {
                 skip.onclick = () => send({ type: 'sips', skip: true });
         }
         else if (v.phase === 'final') {
-            app.innerHTML = `${head}<h1 tabindex="-1">Final whistle</h1><p class="lead">You finished ${rank} of ${v.players.length} with ${player?.score ?? 0} points.</p>${board(v, { you: me.id })}
+            const teamRank = myTeam ? v.teams.indexOf(myTeam) + 1 : 0;
+            app.innerHTML = `${head}<h1 tabindex="-1">Final whistle</h1><p class="lead">${myTeam ? `Team ${esc(myTeam.name)} finished ${teamRank} of ${v.teams.length} with ${myTeam.score} points.` : `You finished ${rank} of ${v.players.length} with ${player?.score ?? 0} points.`}</p>${board(v, { you: me.id })}
         <p><a href="/quiz/party">Host or join another room</a></p>`;
         }
     };

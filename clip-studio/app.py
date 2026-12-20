@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.10.0'
-EDITOR_VERSION = '0.8.0'
-QUIZ_VERSION = '0.4.0'
+SERVICE_VERSION = '0.11.0'
+EDITOR_VERSION = '0.9.0'
+QUIZ_VERSION = '0.5.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -678,5 +678,13 @@ def studio_publish(pack_id):
         studio['published']={'url':result['url'],'at':result.get('publishedAt'),'episodes':{e['id']:e['version'] for e in result.get('episodes',[])}}
         write_json(folder/'studio.json',studio)
     return no_store(jsonify(result))
+
+@app.get('/quiz/studio/packs/<pack_id>/stats')
+def studio_stats(pack_id):
+    """Answer counts from online play; an unpublished pack has none yet."""
+    if not PACK_ID.match(pack_id): return jsonify(error='Pack not found'),404
+    try: return no_store(jsonify(cloud_publish.stats(local_packs_dir(),pack_id)))
+    except cloud_publish.NotConfigured as e: return jsonify(error=str(e),configured=False),503
+    except cloud_publish.Failed as e: return jsonify(error=str(e)),502
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)

@@ -1,4 +1,4 @@
-# Clip Studio 0.8.0
+# Clip Studio 0.9.0
 
 Run the loopback-only service with Python 3.10+, FFmpeg and ffprobe on PATH. From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
@@ -34,6 +34,8 @@ Select a kept episode on the timeline, then open **Quiz questions**.
 Drafts are kept in the browser for each source title and episode range, so a reload or an update does not lose them. `studio.json` next to `pack.json` records each episode's source range, render settings and masks. **Edit a saved episode** loads a saved episode back into the form. Open **Play in Quiz Arena** to check the result.
 
 **Publish pack to the cloud** sends the selected pack to the Football Quiz Worker, so it can be played online. Clips are stored once under their SHA-256, so publishing again uploads only clips that changed, and the pack goes up last. Episodes that did not change keep their version; changed ones get a new version, and games already running keep the version they started with. Set the cloud address and studio token once, either as `QUIZ_CLOUD_URL` and `QUIZ_CLOUD_TOKEN` in the environment or in `quiz-packs/cloud.local.json` as `{"url": "https://…", "token": "…"}` (git ignores `*.local.*`), then restart the service. The token never reaches the browser. See [cloud/README.md](../cloud/README.md).
+
+**Calibrated difficulty.** Once a pack is published, each question in **Quiz questions** shows how often it was played online and how many got it right, solo and in party rooms. After 8 answers it suggests the difficulty that fits (85% or more right is Easy, under 25% is Legend); **Use it** applies it, and publishing again makes it a new episode version, whose counts start fresh.
 
 ## Windows 11 app
 

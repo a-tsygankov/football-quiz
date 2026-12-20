@@ -1,4 +1,4 @@
-# Quiz Arena 0.4.0
+# Quiz Arena 0.5.0
 
 Quiz Arena plays quiz packs solo in the browser. Each episode shows a redacted clip that can be replayed freely, a set of multiple-choice questions and hints. Locking the answers reveals the original clip, the correct answers and the points.
 
@@ -14,10 +14,11 @@ The same app is also served by the cloud Worker (see [cloud/README.md](../cloud/
 | --- | --- |
 | Classic | Standard points, hints allowed, no timer. |
 | Blitz | 45 seconds per episode, a speed bonus of up to 20% of the episode's points, one hint per game. |
+| Teams | Two to four teams (players are spread as they join). Each question goes to the team's majority vote, ties to whoever locked in first; or the captain, the first to join, decides. Everyone on a team shares its points; no speed bonus. |
 | Sudden death | Get no question right in an episode and you are out; the game ends when one player is left. |
 | Pub rules | The lowest score of each episode drinks a sip; a perfect episode hands out two. Needs an 18+ confirmation, or the soft-drink variant. A player can skip their sips for 100 points each. |
 
-The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the shared screen and phones are `src/party.ts`. Finished games appear under **Recent games**, and every answer counts towards per-question statistics for difficulty calibration. Teams are not built yet.
+The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the shared screen and phones are `src/party.ts`. Finished games appear under **Recent games**, and every answer counts towards per-question statistics for difficulty calibration. Calibration counts each player's own answer, also in team games.
 
 ## Rules
 

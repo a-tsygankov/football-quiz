@@ -14,7 +14,7 @@ import { type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded,
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.2.0';
+const API_VERSION = '0.3.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -64,6 +64,9 @@ async function route(request: Request, env: Env): Promise<Response> {
       const key = `clips/${m[1]}.${m[2]}`;
       if (method === 'HEAD' || method === 'GET') return new Response(null, { status: (await env.CLIPS.head(key)) ? 200 : 404 });
       if (method === 'PUT') return json(await putClip(request, env, key, m[1]!, m[2]!));
+    }
+    if ((m = path.match(/^\/api\/studio\/packs\/([a-z0-9][a-z0-9-]{0,63})\/stats$/)) && method === 'GET') {
+      return json(await packStats(env, m[1]!));
     }
     if ((m = path.match(/^\/api\/studio\/packs\/([a-z0-9][a-z0-9-]{0,63})$/)) && method === 'PUT') {
       return json(await publish(env, m[1]!, await body(request)));
@@ -190,6 +193,23 @@ async function lock(env: Env, gameId: string, episodeId: string, req: LockReques
   ]);
   if (!writes[0]!.meta.changes || !writes[1]!.meta.changes) throw new HttpError(409, 'This episode was locked twice at once. Reload the game.');
   return { result, correct, reveal: episode.reveal, original, total, streak: result.streak, bestStreak: best };
+}
+
+// ---------- Difficulty calibration ----------
+
+/** How often each question of the published episode versions was answered and answered right, solo and in rooms. */
+async function packStats(env: Env, packId: string) {
+  const pack = await env.DB.prepare('SELECT episodes FROM packs WHERE id = ?').bind(packId).first<{ episodes: string }>();
+  if (!pack) throw new HttpError(404, 'This pack is not published.');
+  const refs = JSON.parse(pack.episodes) as [string, number][];
+  const stmt = env.DB.prepare('SELECT question_id, answered, correct FROM question_stats WHERE pack_id = ? AND episode_id = ? AND version = ?');
+  const rows = refs.length ? await env.DB.batch<{ question_id: string; answered: number; correct: number }>(refs.map(([id, v]) => stmt.bind(packId, id, v))) : [];
+  return {
+    episodes: Object.fromEntries(refs.map(([id, version], i) => [id, {
+      version,
+      questions: Object.fromEntries(rows[i]!.results.map(r => [r.question_id, { answered: r.answered, correct: r.correct }])),
+    }])),
+  };
 }
 
 // ---------- Party rooms ----------

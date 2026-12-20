@@ -110,7 +110,43 @@ try {
   await host.goto('/quiz/party');
   await host.getByRole('heading', {name: 'Recent games'}).waitFor();
   await host.getByText(/Classic · Ann \d+/).first().waitFor();
+
   // The only expected error: the refused Pub rules room (no 18+ confirmation).
+  // Teams: the same phones join a new room; each question goes to the team's majority vote.
+  await host.getByLabel('Pack').selectOption('sample-classics');
+  await host.getByRole('radio', {name: /^Teams/}).check();
+  await host.getByRole('button', {name: 'Create room'}).click();
+  await host.waitForURL(/host=1$/);
+  const teamCode = new URL(host.url()).searchParams.get('code');
+  for (const phone of phones) {
+    await phone.page.goto(`/quiz/party?code=${teamCode}`);
+    await phone.page.getByLabel('Your name').fill(phone.name);
+    await phone.page.getByRole('button', {name: 'Join'}).click();
+  }
+  await host.getByRole('heading', {name: '4 players'}).waitFor();
+  await host.getByText('Team Red').waitFor();
+  await host.getByRole('button', {name: 'Start the game'}).click();
+  const ep = pack.episodes[0];
+  // Red is Ann and Cy (both right); Blue is Ben and Dee (both wrong).
+  for (const [p, phone] of phones.entries()) {
+    await phone.page.getByText('majority vote').waitFor();
+    for (const q of ep.questions.filter(q => !q.optional)) await phone.page.locator(`#card-${q.id}`).getByLabel(label(q, p % 2 === 0), {exact: true}).check();
+    await phone.page.getByRole('button', {name: 'Lock in answers'}).click();
+    await phone.page.getByText(/Locked in|Revealing|Team Red said|Your team said/).first().waitFor();
+  }
+  await host.getByText(ep.reveal).waitFor();
+  await phones[0].page.getByText(`Your team said ${label(ep.questions[0], true)}`).first().waitFor();
+  await phones[3].page.getByText(`Your team said ${label(ep.questions[0], false)}`).first().waitFor();
+  const teams = await host.locator('.board.teams li').allTextContents();
+  assert.match(teams[0], /Team Red[\s\S]*Ann[\s\S]*Cy/);
+  assert.match(teams[1], /Team Blue[\s\S]*0 pts/);
+  host.once('dialog', d => d.accept());
+  await host.getByRole('button', {name: 'Next episode'}).waitFor();
+  await host.getByRole('button', {name: 'Next episode'}).click();
+  await host.getByRole('button', {name: 'End the game'}).click();
+  await host.getByRole('heading', {name: 'Final whistle: Team Red wins'}).waitFor();
+  await phones[2].page.getByText('Team Red finished 1 of 2').waitFor();
+
   assert.deepEqual(errors, ['host: Failed to load resource: the server responded with a status of 400 (Bad Request)']);
   console.log(`A ${names.length}-player party game ran all ${pack.episodes.length} episodes in room ${code} without a reload`);
 } finally {
