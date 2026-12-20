@@ -265,6 +265,9 @@ test('a party room: join by code, wait for everyone, reveal together, record the
   assert.equal(qr.headers.get('content-type'), 'image/svg+xml');
   assert.match(await qr.text(), /<svg/);
   assert.equal((await call('/api/rooms/ZZZZ/qr.svg')).status, 404);
+  const siteQr = await call('/quiz/qr.svg');
+  assert.equal(siteQr.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await siteQr.text(), /<svg/);
 
   const code = created.code;
   const bad = await connect(code, {type: 'hello', role: 'host', token: 'wrong'});

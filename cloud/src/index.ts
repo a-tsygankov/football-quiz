@@ -17,7 +17,7 @@ import { studioRoute } from './studio.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.9.0';
+const API_VERSION = '0.10.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -48,6 +48,10 @@ async function route(request: Request, env: Env): Promise<Response> {
     // The applied schema comes from the quiz's own version table, so a deploy can check its migrations ran.
     const applied = await env.DB.prepare('SELECT MAX(version) AS v FROM quiz_schema_migrations').first<{ v: number | null }>().then(r => r?.v ?? null, () => null);
     return json({ status: 'ok', ui: UI_VERSION, api: API_VERSION, build: BUILD, schema: { expected: SCHEMA_VERSION, applied } });
+  }
+  if (path === '/quiz/qr.svg' && method === 'GET') {
+    // Only this site's own quiz address, so the route cannot be used as a general QR generator.
+    return new Response(qrSvg(new URL('/quiz/', url).href), { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=3600' } });
   }
   if (path === '/quiz/packs.json' && method === 'GET') return json({ packs: await listPacks(env) });
   if (path === '/api/games' && method === 'POST') return json(await startGame(env, await body(request), url));

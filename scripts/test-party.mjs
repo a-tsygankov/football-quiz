@@ -62,6 +62,9 @@ try {
   for (const [i, ep] of pack.episodes.entries()) {
     await host.getByRole('heading', {name: `Episode ${i + 1} of ${pack.episodes.length}`}).waitFor();
     await host.waitForFunction(() => document.querySelector('#clip')?.readyState >= 2);
+    // Late players can still join: the shared screen keeps the room's QR code and code in view.
+    assert.equal(await host.locator('.join.small img').getAttribute('src'), `/api/rooms/${code}/qr.svg`);
+    assert.equal(await host.locator('.join.small .code').textContent(), code);
     assert.match(await host.locator('#clip').getAttribute('src'), /\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=/);
     if (i === 2) {
       // The host pauses: phones say so, then answering resumes.

@@ -7,8 +7,8 @@
   "assets": {
     "directory": "public",
     "binding": "ASSETS",
-    // The Worker answers the API, media, the pack list, the version manifests and the online studio's calls itself.
-    "run_worker_first": ["/api/*", "/media/*", "/quiz/packs.json", "/quiz/version.json", "/", "/quiz/studio/*", "/studio", "/studio/editor-version.json", "/studio/progress/*"]
+    // The Worker answers the API, media, the pack list, the version manifests, the site QR and the online studio's calls itself.
+    "run_worker_first": ["/api/*", "/media/*", "/quiz/packs.json", "/quiz/version.json", "/quiz/qr.svg", "/", "/quiz/studio/*", "/studio", "/studio/editor-version.json", "/studio/progress/*"]
   },
   "d1_databases": [
     // Shared with other apps (the fc26 app today; to be renamed football-apps-db). Quiz tables start

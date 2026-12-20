@@ -68,6 +68,8 @@ async function cloudGame(summary, player) {
     };
 }
 // ---------- Home ----------
+/** The online version, where party rooms and the share QR code work (not the local Clip Studio service). */
+const online = () => !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 async function home(message = '') {
     session = undefined;
     round = undefined;
@@ -79,8 +81,18 @@ async function home(message = '') {
       <div id="packs" class="packs" aria-busy="true"><p>Loading packs…</p></div>
       <p id="homeStatus" role="status">${esc(message)}</p>
     </section>
-    <section><h2>Play with friends</h2><p>On one device, type the other players in <strong>Pass and play</strong> above and take turns. With phones and a shared screen, host a <a href="/quiz/party">party room</a> (online version).</p></section>`;
+    <section aria-labelledby="friendsTitle"><h2 id="friendsTitle">Play with friends</h2>
+      <p>On one device, type the other players in <strong>Pass and play</strong> above and take turns.</p>
+      <p>With phones and a shared screen, host a party room: the screen shows a QR code, and players scan it with their phone camera to join.</p>
+      <p><a class="button" href="/quiz/party">Host a party room</a></p>
+      <form id="joinRoom" class="row" action="/quiz/party"><label style="flex:1">Got a room code?<input name="code" id="roomCode" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="ABCD" required pattern="[A-Za-z]{4}"></label><button>Join room</button></form>
+      ${online() ? `<div class="qr-share"><img src="/quiz/qr.svg" alt="QR code that opens this quiz"><p><small>Scan to open this quiz on another phone.</small></p></div>` : ''}
+    </section>`;
     focusHeading();
+    $('#joinRoom').onsubmit = event => {
+        event.preventDefault();
+        location.href = `/quiz/party?code=${encodeURIComponent($('#roomCode').value.trim().toUpperCase())}`;
+    };
     const list = $('#packs');
     try {
         const response = await fetch('/quiz/packs.json', { cache: 'no-store' });
