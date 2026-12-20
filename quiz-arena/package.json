@@ -1,6 +1,6 @@
 {
   "name": "football-quiz-arena",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "Solo quiz player for Football Quiz packs",
   "type": "module",

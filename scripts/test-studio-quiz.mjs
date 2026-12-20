@@ -158,6 +158,19 @@ try {
     assert.ok(await page.getByRole('button', {name: 'Render and save episode'}).isEnabled());
   }
 
+  // After a restart there is no footage, but a saved pack can still be published.
+  const fresh = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
+  await fresh.goto('/');
+  await fresh.locator('#quizSummary').filter({hasText: 'publish a saved pack'}).click();
+  await fresh.locator('#qPack').selectOption(packId);
+  const publishFresh = fresh.getByRole('button', {name: 'Publish pack to the cloud'});
+  await fresh.locator('#qPublish:enabled').waitFor({timeout: 10000});
+  if (!process.env.QUIZ_CLOUD_URL) {
+    await publishFresh.click();
+    await fresh.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+  }
+  await fresh.close();
+
   // The saved pack plays in Quiz Arena.
   const player = await browser.newPage({baseURL});
   await player.goto('/quiz/');
