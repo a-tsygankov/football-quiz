@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.11.0, service 0.15.0 and Quiz Arena 0.10.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.11.0, service 0.15.0 and Quiz Arena 0.11.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 

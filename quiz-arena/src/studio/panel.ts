@@ -140,7 +140,7 @@ async function loadPacks() {
   await loadPack();
 }
 /** Answer counts from online play, by episode and question id, for the selected pack. */
-let calibration: Record<string, { questions: Record<string, { answered: number; correct: number; reports?: Partial<Record<ReportReason, number>> }> }> = {};
+let calibration: Record<string, { questions: Record<string, { answered: number; correct: number; reports?: Partial<Record<ReportReason, number>>; review?: { pulled: boolean } }> }> = {};
 
 async function loadCalibration(id: string) {
   calibration = {};
@@ -309,7 +309,9 @@ function hintLine(q: QuestionDraft, i: number) {
 /** How players did online, and the difficulty that matches, once enough answers are in. */
 function calibrationLine(draft: EpisodeDraft, q: QuestionDraft, i: number) {
   const stats = calibration[draft.id]?.questions[q.kind];
-  const reports = reportLine(stats?.reports);
+  const reports = (stats?.review?.pulled
+    ? '<p class="quiz-note" data-pulled>Pulled from online play: enough players say the answer is wrong. Check the facts, fix the question and publish again; the new version goes back into play.</p>'
+    : '') + reportLine(stats?.reports);
   if (!stats?.answered) return reports;
   const rate = Math.round((100 * stats.correct) / stats.answered);
   const suggested = calibratedDifficulty(stats.answered, stats.correct);

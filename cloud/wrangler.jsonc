@@ -21,6 +21,8 @@
   // One Durable Object per party room (SQLite-backed, as the free plan requires).
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // The nightly question review (src/review.ts), at 03:17 UTC.
+  "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true }
   // Secrets (wrangler secret put): STUDIO_TOKEN (Clip Studio publishing), MEDIA_SECRET (signed clip URLs).
 }
