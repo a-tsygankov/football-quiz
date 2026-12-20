@@ -15,7 +15,7 @@ import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadE
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.5.0';
+const API_VERSION = '0.6.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {

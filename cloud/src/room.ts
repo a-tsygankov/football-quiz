@@ -5,6 +5,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   createRoom, join, start, hint, lock, tick, next, finish, kick, setConnected, settleSips, view, standings, RoomError,
+  pause, resume, closeAnswers, report,
   type Room as RoomState,
 } from '../../quiz-arena/src/room.js';
 import type { HintRequest } from '../../quiz-arena/src/protocol.js';
@@ -26,6 +27,7 @@ type ClientMessage =
   | { type: 'hello'; role: 'host'; token: string }
   | { type: 'hello'; role: 'player'; name?: string; token?: string }
   | { type: 'start' } | { type: 'next' } | { type: 'close' } | { type: 'finish' } | { type: 'kick'; playerId: string }
+  | { type: 'pause' } | { type: 'resume' } | { type: 'report'; questionId: string; reason: string }
   | { type: 'hint'; request: HintRequest } | { type: 'lock'; answers: unknown } | { type: 'sips'; skip: boolean }
   | { type: 'ping' };
 
@@ -41,7 +43,7 @@ export class Room extends DurableObject<Env> {
     const s = this.stored!;
     await this.ctx.storage.put('room', s);
     const r = s.room;
-    const deadline = r.phase === 'answering' ? r.round?.deadline : null;
+    const deadline = r.phase === 'answering' && r.round?.pausedAt == null ? r.round?.deadline : null;
     await this.ctx.storage.setAlarm(deadline ?? (r.finishedAt ?? r.createdAt) + ROOM_TTL);
   }
 
@@ -91,7 +93,9 @@ export class Room extends DurableObject<Env> {
         const r = s.room;
         if (msg.type === 'start') { start(r, now); await this.signRound(); }
         else if (msg.type === 'next') { next(r, now); if (r.phase === 'answering') await this.signRound(); }
-        else if (msg.type === 'close') { if (r.phase === 'answering') finishRound(r, now); }
+        else if (msg.type === 'close') closeAnswers(r, now);
+        else if (msg.type === 'pause') pause(r, now);
+        else if (msg.type === 'resume') resume(r, now);
         else if (msg.type === 'finish') finish(r, now);
         else if (msg.type === 'kick') {
           kick(r, msg.playerId, now);
@@ -107,6 +111,13 @@ export class Room extends DurableObject<Env> {
           hint(s.room, id, msg.request, random);
         } else if (msg.type === 'lock') lock(s.room, id, msg.answers, now);
         else if (msg.type === 'sips') settleSips(s.room, id, msg.skip === true);
+        else if (msg.type === 'report') {
+          const rep = report(s.room, id, msg.questionId, msg.reason);
+          // Stored at once, like a solo game's report: one per question for each player in this room.
+          await this.env.DB.prepare(`INSERT INTO quiz_question_reports (game_id, pack_id, episode_id, version, question_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (game_id, episode_id, question_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at`)
+            .bind(`room-${s.room.code}-${id}`, s.room.pack.id, rep.episodeId, rep.version, rep.questionId, rep.reason, new Date(now).toISOString()).run();
+        }
         else throw new RoomError('Players cannot do that.');
       }
     } catch (e) {
@@ -186,10 +197,4 @@ export class Room extends DurableObject<Env> {
     });
     await db.batch(stmts);
   }
-}
-
-/** Closing answers early is a reveal for whoever has locked in. */
-function finishRound(r: RoomState, now: number) {
-  if (r.round) r.round.deadline = now;
-  tick(r, now);
 }

@@ -8,7 +8,7 @@ The same app is also served by the cloud Worker (see [cloud/README.md](../cloud/
 
 ## Party rooms
 
-`/quiz/party` on the online version runs a party game. The host picks a published pack and a rule preset, then puts the page on a TV or laptop: it shows a QR code and a four-letter room code. Players join on their phones with their name. For each episode the shared screen plays the redacted clip and shows the questions; phones show the same questions (also with the clip, to rewatch) with 50/50, the era and competition hints and double or nothing. The reveal waits until every connected player has locked in, or the timer ends, or the host closes answers; then everyone sees the original clip, the right answers, how many picked each option, and the points. A phone that drops or reloads rejoins with its seat and score, and so does anyone who types the name of an offline player.
+`/quiz/party` on the online version runs a party game. The host picks a published pack and a rule preset, then puts the page on a TV or laptop: it shows a QR code and a four-letter room code. Players join on their phones with their name. For each episode the shared screen plays the redacted clip and shows the questions; phones show the same questions (also with the clip, to rewatch) with 50/50, the era and competition hints and double or nothing. The reveal waits until every connected player has locked in, or the timer ends, or the host closes answers; then everyone sees the original clip, the right answers, how many picked each option, and the points. The host can pause answering (the timer stands still and phones wait) and resume it. After the reveal, each phone can report a question, as in online solo games. A phone that drops or reloads rejoins with its seat and score, and so does anyone who types the name of an offline player.
 
 | Preset | Rules (every number can be changed) |
 | --- | --- |
@@ -35,7 +35,7 @@ The rules live in `src/room.ts`, which the cloud's room Durable Object runs; the
 - **Competition hint** shows the competition and stage (for example "FIFA World Cup, Quarter-final"). It costs 25% on the team and winner questions in that episode, and is offered only when the episode has a competition fact and no question asks for the competition or stage.
 - **Double or nothing** doubles a right answer. A wrong answer loses the question's points.
 - Wrong answers otherwise score zero. Optional questions can be skipped.
-- **Report a question:** in online games, after the reveal, each question has a *Report this question* menu (the answer is wrong, the question is unclear, the clip gives it away). Reports reach the pack's author in Clip Studio. Local packs don't show it.
+- **Report a question:** in online games, after the reveal, each question has a *Report this question* menu (the answer is wrong, the question is unclear, the clip gives it away). Reports reach the pack's author in Clip Studio. Party rooms have the same menu on the phones. Local packs don't show it.
 - **Streak bonus:** each perfect episode in a row adds 10% of that episode's points, up to 50%.
 
 ## Making a pack

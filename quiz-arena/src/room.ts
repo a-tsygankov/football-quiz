@@ -4,7 +4,7 @@
 
 import { episodeCompetition, episodeEra, type Episode } from './pack.js';
 import { canLock, fiftyFiftyRemovals, scoreEpisode, type Answers, type EpisodeHints, type EpisodeResult } from './scoring.js';
-import type { HintRequest, PublicQuestion } from './protocol.js';
+import { REPORT_REASONS, type HintRequest, type PublicQuestion, type ReportReason } from './protocol.js';
 
 export const PRESET_IDS = ['classic', 'blitz', 'teams', 'suddenDeath', 'pub'] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
@@ -148,6 +148,8 @@ export interface Round {
   /** Set at the reveal. */
   outcomes: Record<string, Outcome> | null;
   revealedAt: number | null;
+  /** Set while the host has paused answering; the timer stands still. */
+  pausedAt?: number | null;
 }
 
 export type Phase = 'lobby' | 'answering' | 'reveal' | 'final';
@@ -170,6 +172,8 @@ export interface Room {
   teamStreaks: number[];
   /** Per episode, per question: [answered, correct], for difficulty calibration. */
   stats: Record<string, [number, number]>[];
+  /** Questions players reported after a reveal: player id, then "episode index:question id", then the reason. */
+  reports?: Record<string, Record<string, ReportReason>>;
   createdAt: number;
   finishedAt: number | null;
 }
@@ -247,8 +251,46 @@ export function start(room: Room, now: number) {
 
 const episode = (room: Room) => {
   if (room.phase !== 'answering' || !room.round) throw new RoomError('Answers are closed.');
+  if (room.round.pausedAt != null) throw new RoomError('The host paused the game. Wait for it to resume.');
   return room.episodes[room.round.index]!;
 };
+
+/** The host stops the clock; players cannot answer or use hints until it resumes. */
+export function pause(room: Room, now: number) {
+  if (room.phase !== 'answering' || !room.round) throw new RoomError('Only answering can be paused.');
+  room.round.pausedAt ??= now;
+}
+
+/** Resumes answering; a timer gets back the time it was paused. */
+export function resume(room: Room, now: number) {
+  const round = room.round;
+  if (room.phase !== 'answering' || !round || round.pausedAt == null) return;
+  if (round.deadline != null) round.deadline += now - round.pausedAt;
+  round.pausedAt = null;
+  maybeReveal(room, now);
+}
+
+/** The host closes answers early: a reveal for whoever has locked in, paused or not. */
+export function closeAnswers(room: Room, now: number) {
+  if (room.phase !== 'answering' || !room.round) return;
+  room.round.pausedAt = null;
+  reveal(room, now);
+}
+
+export interface ReportRecord { episodeId: string; version: number; questionId: string; reason: ReportReason }
+
+/** A player flags a question of the episode just revealed. A second report on the same question replaces the first. */
+export function report(room: Room, playerId: string, questionId: unknown, reason: unknown): ReportRecord {
+  const round = room.round;
+  if (!round?.outcomes) throw new RoomError('Questions can be reported after the reveal.');
+  findPlayer(room, playerId);
+  const ep = room.episodes[round.index]!;
+  const q = ep.questions.find(x => x.id === questionId);
+  if (!q) throw new RoomError('Unknown question.');
+  if (!REPORT_REASONS.includes(reason as ReportReason)) throw new RoomError('Unknown reason.');
+  ((room.reports ??= {})[playerId] ??= {})[`${round.index}:${q.id}`] = reason as ReportReason;
+  return { episodeId: ep.id, version: room.refs[round.index]![1], questionId: q.id, reason: reason as ReportReason };
+}
 const entryFor = (room: Room, playerId: string): Entry => {
   const round = room.round!;
   return (round.entries[playerId] ??= { answers: {}, eraUsed: false, removed: {}, lockedAt: null });
@@ -319,12 +361,12 @@ export function waitingFor(room: Room): Player[] {
 }
 
 function maybeReveal(room: Room, now: number) {
-  if (room.phase === 'answering' && active(room).some(p => p.connected) && waitingFor(room).length === 0) reveal(room, now);
+  if (room.phase === 'answering' && room.round?.pausedAt == null && active(room).some(p => p.connected) && waitingFor(room).length === 0) reveal(room, now);
 }
 
 /** Called on a timer: reveals once the deadline passes. */
 export function tick(room: Room, now: number) {
-  if (room.phase === 'answering' && room.round?.deadline != null && now >= room.round.deadline) reveal(room, now);
+  if (room.phase === 'answering' && room.round?.pausedAt == null && room.round?.deadline != null && now >= room.round.deadline) reveal(room, now);
 }
 
 /**
@@ -490,6 +532,8 @@ export interface RoomView {
   round: null | {
     index: number;
     deadline: number | null;
+    /** Server time when the host paused answering; the timer shows deadline minus this. */
+    pausedAt?: number;
     episode: { id: string; eventType: Episode['eventType']; intro?: string; hasEra: boolean; hasCompetition?: boolean; questions: PublicQuestion[] };
     /** Filled in at the reveal. */
     reveal?: {
@@ -507,6 +551,8 @@ export interface RoomView {
     entry: Entry | null;
     /** The text of the episode hints this player used. */
     hints?: { era?: string; competition?: string };
+    /** This player's reports on the current episode's questions. */
+    reports?: Record<string, ReportReason>;
   };
   host?: boolean;
   serverTime: number;
@@ -536,7 +582,7 @@ export function view(room: Room, who: { host: true } | { playerId: string }, now
       members: standings(room).filter(p => p.team === t).map(p => p.id),
     })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
     round: round && ep ? {
-      index: round.index, deadline: round.deadline,
+      index: round.index, deadline: round.deadline, ...(round.pausedAt != null ? { pausedAt: round.pausedAt } : {}),
       episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), questions: publicQuestions(ep) },
       ...(revealed ? {
         reveal: {
@@ -559,6 +605,8 @@ export function view(room: Room, who: { host: true } | { playerId: string }, now
       hintsLeft: room.rules.hintsPerGame === null ? null : Math.max(0, room.rules.hintsPerGame - p.hintsUsed),
       entry: round?.entries[p.id] ?? null,
     };
+    const mine = p && round ? Object.entries(room.reports?.[p.id] ?? {}).filter(([k]) => k.startsWith(`${round.index}:`)) : [];
+    if (out.you && mine.length) out.you.reports = Object.fromEntries(mine.map(([k, reason]) => [k.slice(k.indexOf(':') + 1), reason]));
     const entry = (p ? round?.entries[p.id] : undefined);
     if (out.you && ep && (entry?.eraUsed || entry?.competitionUsed)) {
       out.you.hints = {

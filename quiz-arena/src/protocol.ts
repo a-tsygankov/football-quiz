@@ -44,6 +44,9 @@ export interface LockRequest { answers: Answers }
 /** Why a player flags a question after the reveal. */
 export type ReportReason = 'wrong' | 'unclear' | 'easy';
 export const REPORT_REASONS: readonly ReportReason[] = ['wrong', 'unclear', 'easy'];
+export const REPORT_LABELS: Record<ReportReason, string> = {
+  wrong: 'The answer is wrong', unclear: 'The question is unclear', easy: 'The clip gives it away',
+};
 export interface ReportRequest { questionId: string; reason: ReportReason }
 
 export interface LockResponse {

@@ -4,7 +4,7 @@ import {
   missingRequired, potential, scoreEpisode, shuffle, type Answers, type EpisodeResult, type EpisodeHints,
 } from './scoring.js';
 import {
-  publicFromEpisode, REPORT_REASONS, type ReportReason, type ReportRequest, type GameStart, type HintResponse, type LockResponse, type PublicEpisode, type PublicQuestion,
+  publicFromEpisode, REPORT_LABELS, REPORT_REASONS, type ReportReason, type ReportRequest, type GameStart, type HintResponse, type LockResponse, type PublicEpisode, type PublicQuestion,
 } from './protocol.js';
 import { wireShell } from './shell.js';
 
@@ -65,9 +65,7 @@ interface Round {
   reports?: Record<string, ReportReason>;
 }
 
-const REPORT_LABELS: Record<ReportReason, string> = {
-  wrong: 'The answer is wrong', unclear: 'The question is unclear', easy: 'The clip gives it away',
-};
+
 
 const EVENT_NAMES: Record<Episode['eventType'], string> = {
   goal: 'Goal', save: 'Save', penalty: 'Penalty', miss: 'Miss', card: 'Red card', skill: 'Skill',
