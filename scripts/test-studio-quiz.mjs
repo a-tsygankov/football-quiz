@@ -81,11 +81,11 @@ try {
   await page.route('**/quiz/studio/ai/suggest', async route => {
     aiRequest = route.request().postDataJSON();
     await held;
-    const pool = aiRequest.pools.scorer;
+    const pool = aiRequest.pools.scorer.candidates.map(c => c.label);
     await route.fulfill({contentType: 'application/json', body: JSON.stringify({
       facts: [{kind: 'stage', value: 'Quarter-final', confidence: 'medium', evidence: 'on-screen graphic'}],
       intro: 'A long ball, one touch, and a turn.', reveal: '', prompts: [{kind: 'scorer', prompt: 'Who scored this goal?'}],
-      picks: [{kind: 'scorer', labels: pool.slice(3, 6), reason: 'Forwards from the same tournament'}], notes: '', model: 'gemini-3.8-flash', frames: [1.25, 1.75, 2.25, 2.75]})}).catch(() => {});
+      picks: [{kind: 'scorer', options: pool.slice(3, 6).map(label => ({label, why: 'A forward from the same tournament', inPool: true}))}], notes: '', model: 'gemini-3.8-flash', frames: [1.25, 1.75, 2.25, 2.75]})}).catch(() => {});
   });
   await page.getByRole('button', {name: 'Suggest facts and wording'}).click();
   await page.getByText('Looking at four frames and the title').waitFor();
@@ -94,7 +94,10 @@ try {
   release();
   await page.getByRole('button', {name: 'Suggest facts and wording'}).click();
   await page.locator('.quiz-ai-list').waitFor();
-  assert.ok(aiRequest.pools.scorer.length >= 6, 'the AI gets a candidate pool');
+  assert.ok(aiRequest.pools.scorer.candidates.length >= 6, 'the AI gets a candidate pool');
+  assert.match(aiRequest.pools.scorer.candidates[0].about, /fame \d\/5/, 'each candidate comes with what the catalog knows');
+  assert.equal(aiRequest.pools.year.open, true, 'years may be the AI\'s own values');
+  assert.ok(aiRequest.questions.find(q => q.kind === 'teams').options.length === 4, 'the AI sees the other questions\' options');
   assert.equal(aiRequest.sourceTitle, 'Studio Fixture');
   const aiRow = label => page.locator('.quiz-ai-list li').filter({hasText: label}).getByRole('button', {name: 'Use'});
   await aiRow('Intro').click();
@@ -103,9 +106,27 @@ try {
   assert.equal(await page.getByLabel('Stage', {exact: true}).inputValue(), 'Quarter-final');
   assert.equal(await page.getByLabel('Stage verified').isChecked(), false);
   await aiRow('Wrong options (Scorer)').click();
-  assert.deepEqual(await page.locator('[data-q="0"][data-wrong]').evaluateAll(els => els.map(e => e.value)), aiRequest.pools.scorer.slice(3, 6));
+  assert.deepEqual(await page.locator('[data-q="0"][data-wrong]').evaluateAll(els => els.map(e => e.value)), aiRequest.pools.scorer.candidates.slice(3, 6).map(c => c.label));
   assert.equal(await page.locator('[data-q="0"] .badge').first().textContent(), 'suggested: AI pick');
   await page.getByLabel('Stage verified').check();
+
+  // Ask AI on one question: ranked options with reasons, concerns, and Use fills a free slot.
+  let optionsRequest = null;
+  await page.route('**/quiz/studio/ai/options', async route => {
+    optionsRequest = route.request().postDataJSON();
+    await route.fulfill({contentType: 'application/json', body: JSON.stringify({kind: 'year', model: 'gemini-3.8-flash',
+      options: [{label: '2006', why: 'The next World Cup but one', inPool: false}, {label: '1986', why: 'Argentina won', inPool: false}],
+      concerns: [{label: '1990', why: 'Players remember the 1990 final'}]})});
+  });
+  await page.locator('[data-ai-options="2"]').click();
+  await page.locator('[data-ai-result="2"]').waitFor();
+  assert.equal(optionsRequest.kind, 'year');
+  assert.equal(optionsRequest.pool.open, true);
+  assert.deepEqual(optionsRequest.questions.find(q => q.kind === 'year').options, ['1998', '1994', '2002', '1990']);
+  await page.locator('[data-ai-result="2"] .quiz-note').filter({hasText: 'Easy to rule out: 1990'}).waitFor();
+  await page.locator('[data-ai-option="2"][data-index="0"]').click();
+  assert.deepEqual(await page.locator('[data-q="2"][data-wrong]').evaluateAll(els => els.map(e => e.value)), ['1994', '2002', '2006']);
+  assert.equal(await page.locator('[data-q="2"] .quiz-options .badge').last().textContent(), 'suggested: AI idea, not in the catalog');
 
   // The designer's own options replace suggestions.
   for (const [q, labels] of [[0, ['Other One', 'Other Two', 'Other Three']], [3, ['UEFA European Championship', 'Copa América', 'Olympic football tournament']]]) {

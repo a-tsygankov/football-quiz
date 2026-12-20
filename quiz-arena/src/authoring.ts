@@ -93,6 +93,8 @@ export interface OptionDraft {
   source: Option['source'];
   locked?: boolean;
   rules?: string[];
+  /** Why the AI helper thinks players would believe this option; shown on the badge, not saved in the pack. */
+  why?: string;
 }
 
 export interface QuestionDraft {
