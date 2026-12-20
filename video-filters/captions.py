@@ -1,19 +1,23 @@
 """Find and hide the burned-in name captions of the World Cup compilation.
 
-The captions ("Rivellino (Brazil) v Zaire / 1974 FIFA World Cup ...") always
-use the same template: two lines of bold white text, left-aligned at about
-10% of the frame width, in the lower fifth of the frame. They fade in, stay
-still for a few seconds while the footage moves under them, and blur out.
+The captions ("Rivellino (Brazil) v Zaire / 1974 FIFA World Cup ...") follow
+one template per compilation: two lines of bold white text in the lower fifth
+of the frame, left-aligned on a fixed margin (about 10% of the frame width in
+the 1974-2014 compilation, about 15.5% in FIFA's 2026 "Best Goals" videos).
+They fade in, stay still for a few seconds while the footage moves under
+them, and blur out.
 
 Finding them takes a pass over the whole clip:
 
 1. In the caption zone, white strokes are pixels that are bright, colourless
    and brighter than their surroundings (a white top-hat).
-2. Strokes that stay put for several frames in a row are overlay, not footage;
-   a frame holds a caption when enough of them start at the caption's left
-   margin.
-3. Runs of such frames become caption events, each with one mask: the strokes
-   seen in at least a third of its frames.
+2. Strokes that stay put for several frames in a row are overlay, not footage.
+   Enough of them, starting on a common left edge, make a candidate caption;
+   candidates on the same edge close together in time form a run.
+3. A run is a caption event when it starts at the known margin, or when its
+   left edge recurs in other runs: a compilation repeats its caption
+   template, while a still pitch line or a one-off graphic does not. Each
+   event gets one mask: the strokes seen in at least a third of its frames.
 
 Hiding fills each event's mask, slightly dilated, from the surrounding
 pixels (normalised convolution), and widens the mask during the fade-in and
@@ -25,8 +29,13 @@ import cv2
 import numpy as np
 
 # Caption zone and left margin, as fractions of the frame width and height.
-ZONE = (.08, .74, .80, .94)  # x0, y0, x1, y1
+ZONE = (.04, .74, .80, .94)  # x0, y0, x1, y1
+# The 1974-2014 compilation's margin: accepted even for a single caption.
 LEFT_MARGIN = (.095, .115)
+# Where any other template's margin may lie, and how far one caption's left
+# edge may sit from another's on the same margin (first letters differ).
+LEFT_RANGE = (.05, .40)
+MARGIN_TOLERANCE = .012
 
 
 @dataclass
@@ -53,45 +62,82 @@ def strokes(frame):
     return (top_hat > 60) & (gray > 170) & (saturation < 60)
 
 
-def looks_like_caption(steady, width, height, min_share=.0025):
-    """Steady strokes that are numerous enough and start at the caption's left margin."""
+def caption_left(steady, width, height, min_share=.0025):
+    """Left edge, as a fraction of the width, of steady strokes that could be a caption, or None.
+
+    None when the strokes are too few or start outside `LEFT_RANGE`.
+    """
     x0 = zone_box(width, height)[0]
     if steady.sum() < min_share * width * height:
-        return False
+        return None
     columns = np.flatnonzero(steady.sum(axis=0) >= max(3, height // 200))
     if not len(columns):
-        return False
+        return None
     left = (columns[0] + x0) / width
-    return LEFT_MARGIN[0] <= left <= LEFT_MARGIN[1]
+    return left if LEFT_RANGE[0] <= left <= LEFT_RANGE[1] else None
 
 
-def caption_events(stroke_masks, width, height, steady_frames=8, max_gap=12, min_frames=15, min_share=1 / 3):
+def looks_like_caption(steady, width, height, min_share=.0025):
+    """Steady strokes that are numerous enough and start at the known caption margin."""
+    left = caption_left(steady, width, height, min_share)
+    return left is not None and LEFT_MARGIN[0] <= left <= LEFT_MARGIN[1]
+
+
+class _Run:
+    """Candidate caption frames on one left edge, close together in time."""
+
+    def __init__(self, start, shape):
+        self.start, self.end, self.lefts = start, start, []
+        self.hits, self.count = np.zeros(shape, np.uint16), 0
+
+    @property
+    def left(self):
+        return float(np.median(self.lefts))
+
+    def add(self, index, steady, left):
+        self.end = index
+        self.lefts.append(left)
+        self.hits += steady
+        self.count += 1
+
+
+def caption_events(stroke_masks, width, height, steady_frames=8, max_gap=12, min_frames=15, min_share=1 / 3,
+                   min_repeats=2):
     """Caption events from a sequence of per-frame stroke masks.
 
-    A frame counts when its strokes, ANDed with the previous
-    `steady_frames - 1` frames, look like a caption. Runs of counting frames
-    separated by at most `max_gap` frames are merged; runs shorter than
-    `min_frames` are dropped.
+    A frame is a candidate when its strokes, ANDed with the previous
+    `steady_frames - 1` frames, could be a caption (`caption_left`).
+    Candidates on the same left edge separated by at most `max_gap` frames
+    form a run; runs shorter than `min_frames` are dropped. A run is kept
+    when its edge is the known `LEFT_MARGIN`, or when at least `min_repeats`
+    runs share its edge.
     """
-    events, recent = [], []
-    run = None  # [start, end, hit count, frames]
+    recent, open_runs, runs = [], [], []
     for index, mask in enumerate(stroke_masks):
         recent = (recent + [mask])[-steady_frames:]
-        steady = np.logical_and.reduce(recent) if len(recent) == steady_frames else None
-        if steady is not None and looks_like_caption(steady, width, height):
-            first = index - steady_frames + 1
-            if run is not None and first - run[1] <= max_gap:
-                run[1] = index
-            else:
-                if run is not None:
-                    events.append(run)
-                run = [first, index, np.zeros(mask.shape, np.uint16), 0]
-            run[2] += steady
-            run[3] += 1
-    if run is not None:
-        events.append(run)
-    return [Caption(start, end, hits >= max(1, min_share * count))
-            for start, end, hits, count in events if end - start + 1 >= min_frames]
+        if len(recent) < steady_frames:
+            continue
+        first = index - steady_frames + 1
+        runs += [run for run in open_runs if first - run.end > max_gap]
+        open_runs = [run for run in open_runs if first - run.end <= max_gap]
+        steady = np.logical_and.reduce(recent)
+        left = caption_left(steady, width, height)
+        if left is None:
+            continue
+        run = next((run for run in open_runs if abs(run.left - left) <= MARGIN_TOLERANCE), None)
+        if run is None:
+            run = _Run(first, mask.shape)
+            open_runs.append(run)
+        run.add(index, steady, left)
+    runs = [run for run in runs + open_runs if run.end - run.start + 1 >= min_frames]
+
+    def kept(run):
+        if LEFT_MARGIN[0] <= run.left <= LEFT_MARGIN[1]:
+            return True
+        return sum(abs(other.left - run.left) <= MARGIN_TOLERANCE for other in runs) >= min_repeats
+
+    return sorted((Caption(run.start, run.end, run.hits >= max(1, min_share * run.count))
+                   for run in runs if kept(run)), key=lambda event: event.start)
 
 
 def find_captions(frames, **options):

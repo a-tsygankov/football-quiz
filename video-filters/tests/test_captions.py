@@ -77,3 +77,26 @@ def test_fill_gives_a_wide_hole_the_colour_around_it():
     frame[mask] = 255
     out = c.fill(frame, mask, sigma=3)
     assert np.abs(out[mask].astype(int) - (40, 130, 50)).max() <= 2
+
+
+def test_a_recurring_caption_margin_is_learned_from_the_clip():
+    # FIFA's 2026 compilations left-align captions at about 15.5% of the width.
+    x = int(.155 * W)
+    frames = [with_caption(grass(i), x=x) if 10 <= i < 50 or 70 <= i < 110 else grass(i) for i in range(120)]
+    events = c.find_captions(frames)
+    assert [(abs(e.start - s) <= 1, abs(e.end - t) <= 1) for e, (s, t) in zip(events, [(10, 49), (70, 109)])] == [(True, True)] * 2
+    hide = c.CaptionHider(events, W, H, fps=25)
+    assert caption_pixels(hide(frames[30], 30)) < 10 and caption_pixels(hide(frames[90], 90)) < 10
+
+
+def test_one_off_text_on_an_unknown_margin_is_not_a_caption():
+    frames = [with_caption(grass(i), x=int(.155 * W)) if 10 <= i < 50 else grass(i) for i in range(60)]
+    assert c.find_captions(frames) == []
+
+
+def test_different_margins_do_not_vouch_for_each_other():
+    def at(i):
+        if 10 <= i < 50: return with_caption(grass(i), x=int(.155 * W))
+        if 70 <= i < 110: return with_caption(grass(i), x=int(.3 * W))
+        return grass(i)
+    assert c.find_captions([at(i) for i in range(120)]) == []

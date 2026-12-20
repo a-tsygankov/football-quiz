@@ -137,9 +137,9 @@ Before the curve, the luma is blurred by 1.4 px per 720 px of frame (about 2.1 p
 
 That video's chapters mix colour broadcasts with black-and-white archive footage, and the grass brightness ranges from luma 46 to 141. Use `--pivot auto` for it.
 
-The compilation burns in a name caption for each goal (player, team, opponent, tournament), which would give quiz answers away. `--hide-captions` removes them (`captions.py`). Every caption uses the same template: two lines of white text, left-aligned at about 10% of the frame width, in the lower fifth of the frame, steady for about 4 s, fading in over about 15 frames and blurring out over about 4.
+The compilation burns in a name caption for each goal (player, team, opponent, tournament), which would give quiz answers away. `--hide-captions` removes them (`captions.py`). Each compilation uses one template: two lines of white text, left-aligned on a fixed margin (about 10% of the frame width in this compilation, about 15.5% in FIFA's 2026 "Best Goals" videos), in the lower fifth of the frame, steady for about 4 s, fading in over about 15 frames and blurring out over about 4.
 
-- **Finding them** takes a first pass over the clip. White strokes in the caption zone that stay still for 8 frames in a row while the footage moves, and that start at the caption's left margin, mark a caption frame. Runs of such frames become caption events, each with one stroke mask.
+- **Finding them** takes a first pass over the clip. White strokes in the caption zone that stay still for 8 frames in a row while the footage moves, and that start on a common left edge, mark a candidate frame; nearby candidates on the same edge form a run. A run is a caption event when it starts at this compilation's margin or when its left edge recurs in at least one other run, so a new template is learned from the clip while a still pitch line or one-off graphic is ignored. Each event gets one stroke mask.
 - **Hiding them** fills the mask, slightly grown, from the colours around it, with the glow ring around the text left out of the fill. The mask covers the fade-in from 0.25 s before the steady text and grows much wider for the blur-out.
 - **Limit:** the mask is fixed for the caption's 4 s, so a player running through the caption area loses part of their outline there.
 
