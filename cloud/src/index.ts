@@ -10,11 +10,11 @@ import {
 import qrcode from 'qrcode-generator';
 import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
 import { UI_VERSION, BUILD } from './generated/ui-version.js';
-import { type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
+import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.3.0';
+const API_VERSION = '0.3.1';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -37,7 +37,11 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   if (path === '/' ) return Response.redirect(new URL('/quiz/', url).href, 302);
   if (path === '/quiz/version.json') return json({ ui: UI_VERSION, api: API_VERSION, build: BUILD });
-  if (path === '/api/health') return json({ status: 'ok', ui: UI_VERSION, api: API_VERSION, build: BUILD });
+  if (path === '/api/health') {
+    // The applied schema comes from the quiz's own version table, so a deploy can check its migrations ran.
+    const applied = await env.DB.prepare('SELECT MAX(version) AS v FROM quiz_schema_migrations').first<{ v: number | null }>().then(r => r?.v ?? null, () => null);
+    return json({ status: 'ok', ui: UI_VERSION, api: API_VERSION, build: BUILD, schema: { expected: SCHEMA_VERSION, applied } });
+  }
   if (path === '/quiz/packs.json' && method === 'GET') return json({ packs: await listPacks(env) });
   if (path === '/api/games' && method === 'POST') return json(await startGame(env, await body(request), url));
   if ((m = path.match(/^\/api\/games\/([A-Za-z0-9_-]{16,64})\/episodes\/([a-z0-9][a-z0-9-]{0,63})\/(hint|lock)$/)) && method === 'POST') {
@@ -86,7 +90,7 @@ async function body(request: Request): Promise<any> {
 interface PackRow { id: string; title: string; description: string; episodes: string }
 
 async function listPacks(env: Env) {
-  const { results } = await env.DB.prepare('SELECT id, title, description, episodes FROM packs ORDER BY title').all<PackRow>();
+  const { results } = await env.DB.prepare('SELECT id, title, description, episodes FROM quiz_packs ORDER BY title').all<PackRow>();
   const out = [];
   for (const p of results) {
     const refs = JSON.parse(p.episodes) as [string, number][];
@@ -107,12 +111,12 @@ async function publicEpisode(env: Env, gameId: string, ep: Episode, url: URL): P
 
 async function startGame(env: Env, data: { packId?: unknown; player?: unknown }, url: URL): Promise<GameStart> {
   const packId = String(data.packId ?? '');
-  const pack = await env.DB.prepare('SELECT id, title, description, episodes FROM packs WHERE id = ?').bind(packId).first<PackRow>();
+  const pack = await env.DB.prepare('SELECT id, title, description, episodes FROM quiz_packs WHERE id = ?').bind(packId).first<PackRow>();
   if (!pack) throw new HttpError(404, 'This pack is not published.');
   const player = String(data.player ?? '').trim().slice(0, 30) || 'Guest';
   const gameId = randomId();
   const refs = JSON.parse(pack.episodes) as [string, number][];
-  await env.DB.prepare('INSERT INTO games (id, pack_id, player, episodes, created_at) VALUES (?, ?, ?, ?, ?)').bind(gameId, packId, player, pack.episodes, now()).run();
+  await env.DB.prepare('INSERT INTO quiz_games (id, pack_id, player, episodes, created_at) VALUES (?, ?, ?, ?, ?)').bind(gameId, packId, player, pack.episodes, now()).run();
   const episodes = await loadEpisodes(env, packId, refs);
   return { gameId, pack: { id: pack.id, title: pack.title, episodes: await Promise.all(episodes.map(ep => publicEpisode(env, gameId, ep, url))) } };
 }
@@ -122,17 +126,17 @@ interface PlayRow { hints: string; answers: string | null; result: string | null
 interface Hints { fiftyFifty?: Record<string, string[]>; era?: boolean }
 
 async function gameEpisode(env: Env, gameId: string, episodeId: string) {
-  const game = await env.DB.prepare('SELECT id, pack_id, episodes, total, streak, best_streak FROM games WHERE id = ?').bind(gameId).first<GameRow>();
+  const game = await env.DB.prepare('SELECT id, pack_id, episodes, total, streak, best_streak FROM quiz_games WHERE id = ?').bind(gameId).first<GameRow>();
   if (!game) throw new HttpError(404, 'This game has expired. Start the pack again.');
   const ref = (JSON.parse(game.episodes) as [string, number][]).find(([id]) => id === episodeId);
   if (!ref) throw new HttpError(404, 'This episode is not part of the game.');
   const [episode] = await loadEpisodes(env, game.pack_id, [ref]);
-  const play = await env.DB.prepare('SELECT hints, answers, result, version FROM plays WHERE game_id = ? AND episode_id = ?').bind(gameId, episodeId).first<PlayRow>();
+  const play = await env.DB.prepare('SELECT hints, answers, result, version FROM quiz_plays WHERE game_id = ? AND episode_id = ?').bind(gameId, episodeId).first<PlayRow>();
   return { game, episode: episode!, version: ref[1], play, hints: JSON.parse(play?.hints ?? '{}') as Hints };
 }
 
 async function saveHints(env: Env, gameId: string, episodeId: string, version: number, hints: Hints) {
-  await env.DB.prepare(`INSERT INTO plays (game_id, episode_id, version, hints) VALUES (?, ?, ?, ?)
+  await env.DB.prepare(`INSERT INTO quiz_plays (game_id, episode_id, version, hints) VALUES (?, ?, ?, ?)
     ON CONFLICT (game_id, episode_id) DO UPDATE SET hints = excluded.hints`).bind(gameId, episodeId, version, JSON.stringify(hints)).run();
 }
 
@@ -181,13 +185,13 @@ async function lock(env: Env, gameId: string, episodeId: string, req: LockReques
   const result = scoreEpisode(episode, answers, !!hints.era, game.streak);
   const total = game.total + result.total;
   const best = Math.max(game.best_streak, result.streak);
-  const stat = env.DB.prepare(`INSERT INTO question_stats (pack_id, episode_id, version, question_id, answered, correct) VALUES (?, ?, ?, ?, 1, ?)
+  const stat = env.DB.prepare(`INSERT INTO quiz_question_stats (pack_id, episode_id, version, question_id, answered, correct) VALUES (?, ?, ?, ?, 1, ?)
     ON CONFLICT (pack_id, episode_id, version, question_id) DO UPDATE SET answered = answered + 1, correct = correct + excluded.correct`);
   const writes = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO plays (game_id, episode_id, version, hints, answers, result, locked_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    env.DB.prepare(`INSERT INTO quiz_plays (game_id, episode_id, version, hints, answers, result, locked_at) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (game_id, episode_id) DO UPDATE SET answers = excluded.answers, result = excluded.result, locked_at = excluded.locked_at
-      WHERE plays.result IS NULL`).bind(gameId, episodeId, version, JSON.stringify(hints), JSON.stringify(answers), JSON.stringify(result), now()),
-    env.DB.prepare('UPDATE games SET total = ?, streak = ?, best_streak = ? WHERE id = ? AND total = ? AND streak = ?')
+      WHERE quiz_plays.result IS NULL`).bind(gameId, episodeId, version, JSON.stringify(hints), JSON.stringify(answers), JSON.stringify(result), now()),
+    env.DB.prepare('UPDATE quiz_games SET total = ?, streak = ?, best_streak = ? WHERE id = ? AND total = ? AND streak = ?')
       .bind(total, result.streak, best, gameId, game.total, game.streak),
     ...result.questions.filter(r => r.correct !== null).map(r => stat.bind(game.pack_id, episodeId, version, r.questionId, r.correct ? 1 : 0)),
   ]);
@@ -199,10 +203,10 @@ async function lock(env: Env, gameId: string, episodeId: string, req: LockReques
 
 /** How often each question of the published episode versions was answered and answered right, solo and in rooms. */
 async function packStats(env: Env, packId: string) {
-  const pack = await env.DB.prepare('SELECT episodes FROM packs WHERE id = ?').bind(packId).first<{ episodes: string }>();
+  const pack = await env.DB.prepare('SELECT episodes FROM quiz_packs WHERE id = ?').bind(packId).first<{ episodes: string }>();
   if (!pack) throw new HttpError(404, 'This pack is not published.');
   const refs = JSON.parse(pack.episodes) as [string, number][];
-  const stmt = env.DB.prepare('SELECT question_id, answered, correct FROM question_stats WHERE pack_id = ? AND episode_id = ? AND version = ?');
+  const stmt = env.DB.prepare('SELECT question_id, answered, correct FROM quiz_question_stats WHERE pack_id = ? AND episode_id = ? AND version = ?');
   const rows = refs.length ? await env.DB.batch<{ question_id: string; answered: number; correct: number }>(refs.map(([id, v]) => stmt.bind(packId, id, v))) : [];
   return {
     episodes: Object.fromEntries(refs.map(([id, version], i) => [id, {
@@ -227,7 +231,7 @@ function qrSvg(text: string) {
 
 async function createRoom(env: Env, data: { packId?: unknown; rules?: unknown }, url: URL) {
   const packId = String(data.packId ?? '');
-  const pack = await env.DB.prepare('SELECT id, title, description, episodes FROM packs WHERE id = ?').bind(packId).first<PackRow>();
+  const pack = await env.DB.prepare('SELECT id, title, description, episodes FROM quiz_packs WHERE id = ?').bind(packId).first<PackRow>();
   if (!pack) throw new HttpError(404, 'This pack is not published.');
   let rules;
   try { rules = rulesFrom(data.rules); } catch (e) { if (e instanceof RoomError) throw new HttpError(400, e.message); throw e; }
@@ -250,7 +254,7 @@ async function createRoom(env: Env, data: { packId?: unknown; rules?: unknown },
 }
 
 async function recentRooms(env: Env) {
-  const { results } = await env.DB.prepare('SELECT code, pack_id, preset, players, episodes, finished_at FROM room_results ORDER BY finished_at DESC LIMIT 20')
+  const { results } = await env.DB.prepare('SELECT code, pack_id, preset, players, episodes, finished_at FROM quiz_room_results ORDER BY finished_at DESC LIMIT 20')
     .all<{ code: string; pack_id: string; preset: string; players: string; episodes: number; finished_at: string }>();
   return results.map(r => ({ code: r.code, packId: r.pack_id, preset: r.preset, players: JSON.parse(r.players), episodes: r.episodes, finishedAt: r.finished_at }));
 }
@@ -339,14 +343,14 @@ async function publish(env: Env, packId: string, data: unknown) {
   for (const ep of pack.episodes) {
     const text = JSON.stringify(ep);
     const hash = await sha256(text);
-    const latest = await env.DB.prepare('SELECT version, hash FROM episodes WHERE pack_id = ? AND id = ? ORDER BY version DESC LIMIT 1').bind(packId, ep.id).first<{ version: number; hash: string }>();
+    const latest = await env.DB.prepare('SELECT version, hash FROM quiz_episodes WHERE pack_id = ? AND id = ? ORDER BY version DESC LIMIT 1').bind(packId, ep.id).first<{ version: number; hash: string }>();
     const changed = !latest || latest.hash !== hash;
     const version = changed ? (latest?.version ?? 0) + 1 : latest!.version;
-    if (changed) statements.push(env.DB.prepare('INSERT INTO episodes (pack_id, id, version, hash, data, published_at) VALUES (?, ?, ?, ?, ?, ?)').bind(packId, ep.id, version, hash, text, at));
+    if (changed) statements.push(env.DB.prepare('INSERT INTO quiz_episodes (pack_id, id, version, hash, data, published_at) VALUES (?, ?, ?, ?, ?, ?)').bind(packId, ep.id, version, hash, text, at));
     refs.push([ep.id, version]);
     status.push({ id: ep.id, version, changed });
   }
-  statements.push(env.DB.prepare(`INSERT INTO packs (id, title, description, language, episodes, published_at) VALUES (?, ?, ?, ?, ?, ?)
+  statements.push(env.DB.prepare(`INSERT INTO quiz_packs (id, title, description, language, episodes, published_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET title = excluded.title, description = excluded.description, language = excluded.language, episodes = excluded.episodes, published_at = excluded.published_at`)
     .bind(packId, pack.title, pack.description ?? '', pack.language ?? null, JSON.stringify(refs), at));
   await env.DB.batch(statements);

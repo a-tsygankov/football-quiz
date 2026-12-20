@@ -176,9 +176,9 @@ export class Room extends DurableObject<Env> {
     const r = this.stored!.room;
     const db = this.env.DB;
     const players = standings(r).map(p => ({ name: p.name, score: p.score, bestStreak: p.bestStreak, eliminated: p.eliminated, drank: p.drank }));
-    const stmts = [db.prepare('INSERT INTO room_results (code, pack_id, preset, players, episodes, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const stmts = [db.prepare('INSERT INTO quiz_room_results (code, pack_id, preset, players, episodes, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(r.code, r.pack.id, r.rules.preset, JSON.stringify(players), r.history.length, new Date(r.createdAt).toISOString(), new Date(r.finishedAt!).toISOString())];
-    const stat = db.prepare(`INSERT INTO question_stats (pack_id, episode_id, version, question_id, answered, correct) VALUES (?, ?, ?, ?, ?, ?)
+    const stat = db.prepare(`INSERT INTO quiz_question_stats (pack_id, episode_id, version, question_id, answered, correct) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (pack_id, episode_id, version, question_id) DO UPDATE SET answered = answered + excluded.answered, correct = correct + excluded.correct`);
     r.stats.forEach((stats, i) => {
       const [episodeId, version] = r.refs[i]!;

@@ -27,7 +27,6 @@ jobs:
           missing=""
           [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
-          grep -q '00000000-0000-0000-0000-000000000000' wrangler.jsonc && missing="$missing database_id(wrangler.jsonc)"
           if [ -n "$missing" ]; then
             echo "::notice title=Cloud deploy skipped::Not set up yet:$missing. See cloud/README.md."
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -45,7 +44,7 @@ jobs:
         run: npm test
       - name: Apply database migrations
         if: steps.ready.outputs.ready == 'true'
-        run: npx wrangler d1 migrations apply football-quiz --remote
+        run: npx wrangler d1 migrations apply DB --remote
       - name: Deploy (assets and code go live together)
         if: steps.ready.outputs.ready == 'true'
         run: |
@@ -63,8 +62,10 @@ jobs:
             live=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/quiz/version.json" || true)
             echo "live: $live"
             if echo "$live" | grep -q "\"ui\":\"$want_ui\"" && echo "$live" | grep -q "\"build\":\"$want_build\""; then
-              echo "::notice title=Deployed::$CLOUD_URL/quiz/ serves ui $want_ui build $want_build"
-              curl -fsS "$CLOUD_URL/api/health"
+              health=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/api/health")
+              echo "health: $health"
+              node -e 'const s=JSON.parse(process.argv[1]).schema; if (s.applied !== s.expected) { console.error(`schema ${s.applied} applied, ${s.expected} expected`); process.exit(1); }' "$health"
+              echo "::notice title=Deployed::$CLOUD_URL/quiz/ serves ui $want_ui build $want_build with quiz schema $(node -p 'JSON.parse(process.argv[1]).schema.applied' "$health")"
               exit 0
             fi
             sleep 3
