@@ -154,7 +154,7 @@ function packMeta() {
 function summary() {
     const s = bridge.state();
     const e = s.active ? entry() : null;
-    $('quizSummary').textContent = !s.source ? 'Import footage first'
+    $('quizSummary').textContent = !s.source ? 'Import footage, or publish a saved pack'
         : !s.active ? 'Select an episode'
             : `${s.active.name} · ${e.draft.questions.length} questions · ${draftProblems(e.draft).length ? 'draft' : 'ready to save'}`;
 }
@@ -172,8 +172,12 @@ function render() {
       <a href="/quiz/" target="_blank" rel="noopener">Play packs in Quiz Arena</a>
     </div>`;
     if (!s.source || !s.active) {
-        body.innerHTML = `${packRow}<p class="quiz-empty">${s.source ? 'Select an episode on the timeline to write its questions.' : 'Import footage and keep an episode to write its questions.'}</p>`;
+        // A saved pack can be published without footage, for example after a restart.
+        body.innerHTML = `${packRow}<p class="quiz-empty">${s.source ? 'Select an episode on the timeline to write its questions.' : 'Import footage and keep an episode to write its questions.'}</p>
+      <div class="quiz-save">${publishControls()}</div>`;
         wirePack();
+        $('qPublish').onclick = () => void publishPack();
+        renderPublish();
         drawMasks();
         return;
     }
@@ -220,8 +224,7 @@ function render() {
       <ul id="qProblems" aria-live="polite"></ul>
       <ul id="qLeaks" aria-live="polite"></ul>
       <button id="qSave" class="accent">Render and save episode</button>
-      <button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>
-      <p id="qMessage" role="status"></p>
+      ${publishControls()}
     </div>`;
     wirePack();
     wireEpisode();
@@ -292,12 +295,30 @@ function calibrationLine(draft, q, i) {
         ? ` Calibrated difficulty: <strong>${DIFFICULTY_LABELS[suggested]} · ${BASE_POINTS[suggested]}</strong> <button data-apply-calibration="${i}" data-difficulty="${suggested}">Use it</button>`
         : suggested ? ' The difficulty fits.' : ' More answers are needed for a suggestion.'}</p>`;
 }
+function publishControls() {
+    return `<button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>
+      <p id="qMessage" role="status"></p>`;
+}
+/** The publish button's state and the last message; works with or without an episode open. */
+function renderPublish() {
+    const s = bridge.state();
+    const publishButton = document.getElementById('qPublish');
+    if (publishButton)
+        publishButton.disabled = s.busy || packId === NEW || !packs.some(p => p.id === packId && p.episodes > 0);
+    const status = document.getElementById('qMessage');
+    if (status && message) {
+        status.dataset.error = String(message.error);
+        status.innerHTML = esc(message.text) + (message.links ?? []).map(([href, label]) => ` <a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join(' ·');
+    }
+}
 function renderProblems() {
     const list = document.getElementById('qProblems');
     const saveButton = document.getElementById('qSave');
     const e = entry();
-    if (!list || !saveButton || !e)
+    if (!list || !saveButton || !e) {
+        renderPublish();
         return;
+    }
     const problems = [...draftProblems(e.draft)];
     const meta = packMeta();
     if (!meta.title)
@@ -308,14 +329,7 @@ function renderProblems() {
         leaks.innerHTML = leakWarnings(e.draft).map(w => `<li>Possible giveaway: ${esc(w)}</li>`).join('');
     const s = bridge.state();
     saveButton.disabled = s.busy || problems.length > 0;
-    const publishButton = document.getElementById('qPublish');
-    if (publishButton)
-        publishButton.disabled = s.busy || packId === NEW || !packs.some(p => p.id === packId && p.episodes > 0);
-    const status = document.getElementById('qMessage');
-    if (message) {
-        status.dataset.error = String(message.error);
-        status.innerHTML = esc(message.text) + (message.links ?? []).map(([href, label]) => ` <a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join(' ·');
-    }
+    renderPublish();
 }
 // ---------- Events ----------
 function wirePack() {

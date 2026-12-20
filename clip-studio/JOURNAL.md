@@ -170,3 +170,6 @@ ai_helper.py has two providers. Gemini (default) calls generateContent on genera
 
 ## Service 0.13.1: publishing gets past Cloudflare
 Andrey's first real publish failed with 403 on HEAD /api/studio/clips/<hash>.mp4. The Worker never answers 403 there: Cloudflare's edge blocked Python's default User-Agent (Python-urllib) with "error code: 1010". Checked from his PC against football-quiz.atsyg-feedme.workers.dev: Python-urllib UA got 403 1010, "ClipStudio/0.13 (...)" reached the Worker (401 without a token). publish.py now sends its own User-Agent, and a 403 that isn't the Worker's JSON says Cloudflare blocked the request. test_publish's fake cloud blocks the Python UA the same way.
+
+## Quiz Arena 0.5.2: publish a saved pack without footage
+After a restart Andrey could not publish an already saved pack: the Publish button only rendered with footage imported and an episode selected. The Quiz questions panel now shows the pack picker and Publish with no footage (summary reads "Import footage, or publish a saved pack"). test-studio-quiz opens a fresh editor page, picks the saved pack and publishes it.
