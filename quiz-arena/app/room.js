@@ -3,15 +3,17 @@
 // tests run the same code. Every function takes `now` in milliseconds.
 import { episodeEra } from './pack.js';
 import { canLock, fiftyFiftyRemovals, scoreEpisode } from './scoring.js';
-export const PRESET_IDS = ['classic', 'blitz', 'suddenDeath', 'pub'];
+export const PRESET_IDS = ['classic', 'blitz', 'teams', 'suddenDeath', 'pub'];
+export const TEAM_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
 export const PRESETS = {
-    classic: { preset: 'classic', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: false, pub: null },
-    blitz: { preset: 'blitz', timer: 45, speedBonus: 0.2, hintsPerGame: 1, suddenDeath: false, pub: null },
-    suddenDeath: { preset: 'suddenDeath', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: true, pub: null },
-    pub: { preset: 'pub', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: false, pub: { softDrinks: false, loserSips: 1, perfectGives: 2, skipCost: 100 } },
+    classic: { preset: 'classic', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: false, pub: null, teams: null },
+    blitz: { preset: 'blitz', timer: 45, speedBonus: 0.2, hintsPerGame: 1, suddenDeath: false, pub: null, teams: null },
+    teams: { preset: 'teams', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: false, pub: null, teams: { count: 2, captain: false } },
+    suddenDeath: { preset: 'suddenDeath', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: true, pub: null, teams: null },
+    pub: { preset: 'pub', timer: null, speedBonus: 0, hintsPerGame: null, suddenDeath: false, pub: { softDrinks: false, loserSips: 1, perfectGives: 2, skipCost: 100 }, teams: null },
 };
 export const PRESET_LABELS = {
-    classic: 'Classic', blitz: 'Blitz', suddenDeath: 'Sudden death', pub: 'Pub rules',
+    classic: 'Classic', blitz: 'Blitz', teams: 'Teams', suddenDeath: 'Sudden death', pub: 'Pub rules',
 };
 export const MAX_PLAYERS = 16;
 export const NAME_MAX = 24;
@@ -48,12 +50,19 @@ export function rulesFrom(input) {
             skipCost: clampInt(p.skipCost ?? pb.skipCost, 0, 1000, pb.skipCost),
         };
     }
-    return { preset, timer, speedBonus, hintsPerGame, suddenDeath, pub };
+    let teams = null;
+    const wantsTeams = d.teams === undefined ? base.teams !== null : d.teams !== null && d.teams !== false;
+    if (wantsTeams) {
+        const t = (typeof d.teams === 'object' && d.teams !== null ? d.teams : {});
+        teams = { count: clampInt(t.count ?? 2, 2, TEAM_NAMES.length, 2), captain: t.captain === true };
+    }
+    // A speed bonus rewards one player's speed; it does not fit a team answer.
+    return { preset, timer, speedBonus: teams ? 0 : speedBonus, hintsPerGame, suddenDeath, pub, teams };
 }
 export function createRoom(init, now) {
     if (!init.episodes.length)
         throw new RoomError('This pack has no episodes.');
-    return { ...init, phase: 'lobby', round: null, players: [], history: [], stats: [], createdAt: now, finishedAt: null };
+    return { ...init, phase: 'lobby', round: null, players: [], history: [], teamScores: [], teamStreaks: [], stats: [], createdAt: now, finishedAt: null };
 }
 const cleanName = (name) => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 const active = (room) => room.players.filter(p => !p.eliminated);
@@ -93,8 +102,13 @@ export function join(room, data, makeId, now) {
         id: makeId(), name, token: makeId(), connected: true, score: 0, streak: 0, bestStreak: 0,
         // Joining after the start is allowed; under sudden death a late player starts out.
         eliminated: room.phase !== 'lobby' && room.rules.suddenDeath,
-        hintsUsed: 0, drank: 0, owes: 0, gives: 0, joinedAt: now,
+        hintsUsed: 0, drank: 0, owes: 0, gives: 0, joinedAt: now, team: null,
     };
+    if (room.rules.teams) {
+        // The smallest team gets the new player.
+        const sizes = Array.from({ length: room.rules.teams.count }, (_, t) => room.players.filter(p => p.team === t).length);
+        player.team = sizes.indexOf(Math.min(...sizes));
+    }
     room.players.push(player);
     return player;
 }
@@ -210,6 +224,43 @@ export function tick(room, now) {
     if (room.phase === 'answering' && room.round?.deadline != null && now >= room.round.deadline)
         reveal(room, now);
 }
+/**
+ * A team's answer to each question: the captain's when the rules say so and the captain
+ * locked in, otherwise the most-voted option, ties going to whoever locked in first.
+ * A hint counts if a member who chose that option used it; double or nothing counts if
+ * most of those members asked for it.
+ */
+export function teamAnswers(room, ep, members) {
+    const entries = members
+        .map(p => ({ p, e: room.round.entries[p.id] }))
+        .filter((x) => x.e?.lockedAt != null)
+        .sort((a, b) => a.e.lockedAt - b.e.lockedAt || a.p.joinedAt - b.p.joinedAt);
+    const captain = [...members].sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    const answers = {};
+    for (const q of ep.questions) {
+        const votes = entries.filter(x => x.e.answers[q.id]?.optionId);
+        if (!votes.length)
+            continue;
+        let chosen;
+        const fromCaptain = room.rules.teams?.captain ? votes.find(x => x.p.id === captain?.id) : undefined;
+        if (fromCaptain)
+            chosen = fromCaptain.e.answers[q.id].optionId;
+        else {
+            const count = new Map();
+            for (const v of votes)
+                count.set(v.e.answers[q.id].optionId, (count.get(v.e.answers[q.id].optionId) ?? 0) + 1);
+            const best = Math.max(...count.values());
+            chosen = votes.find(v => count.get(v.e.answers[q.id].optionId) === best).e.answers[q.id].optionId;
+        }
+        const backers = votes.filter(v => v.e.answers[q.id].optionId === chosen);
+        answers[q.id] = {
+            optionId: chosen,
+            ...(backers.some(v => v.e.answers[q.id].fiftyFifty) ? { fiftyFifty: true } : {}),
+            ...(backers.filter(v => v.e.answers[q.id].double).length * 2 > backers.length ? { double: true } : {}),
+        };
+    }
+    return { answers, eraUsed: entries.some(x => x.e.eraUsed) };
+}
 /** Scores everyone at once. Players who did not lock in score nothing for the episode. */
 export function reveal(room, now) {
     if (room.phase !== 'answering' || !room.round)
@@ -218,6 +269,22 @@ export function reveal(room, now) {
     const ep = room.episodes[round.index];
     const outcomes = {};
     const playing = active(room);
+    const individual = {};
+    const teamOutcome = new Map();
+    if (room.rules.teams) {
+        for (let t = 0; t < room.rules.teams.count; t++) {
+            const members = playing.filter(p => p.team === t);
+            if (!members.length)
+                continue;
+            const { answers, eraUsed } = teamAnswers(room, ep, members);
+            const streak = room.teamStreaks[t] ?? 0;
+            const result = scoreEpisode(ep, answers, eraUsed, streak);
+            room.teamStreaks[t] = result.streak;
+            const tookPart = members.some(p => p.connected || round.entries[p.id]?.lockedAt != null);
+            const eliminated = room.rules.suddenDeath && tookPart && !result.questions.some(q => q.correct === true);
+            teamOutcome.set(t, { result, speedBonus: 0, total: result.total, eliminated, drinks: 0, gives: 0, teamAnswers: answers });
+        }
+    }
     for (const p of playing) {
         const entry = round.entries[p.id];
         const locked = entry?.lockedAt != null;
@@ -230,13 +297,17 @@ export function reveal(room, now) {
         const total = result.total + speedBonus;
         // Out only if they took part: a phone that dropped does not knock its player out.
         const eliminated = room.rules.suddenDeath && (locked || p.connected) && !result.questions.some(q => q.correct === true);
-        outcomes[p.id] = { result, speedBonus, total, eliminated, drinks: 0, gives: 0 };
+        individual[p.id] = result;
+        const team = p.team !== null ? teamOutcome.get(p.team) : undefined;
+        outcomes[p.id] = team ? { ...team } : { result, speedBonus, total, eliminated, drinks: 0, gives: 0 };
     }
     if (room.rules.pub && playing.length) {
         const low = Math.min(...playing.map(p => outcomes[p.id].total));
+        // Players, or teams, that compete this episode.
+        const sides = new Set(playing.map(p => (room.rules.teams ? `t${p.team}` : p.id)));
         for (const p of playing) {
             const o = outcomes[p.id];
-            if (o.total === low && playing.length > 1)
+            if (o.total === low && sides.size > 1)
                 o.drinks = room.rules.pub.loserSips;
             if (o.result.perfect)
                 o.gives = room.rules.pub.perfectGives;
@@ -255,9 +326,14 @@ export function reveal(room, now) {
         points[p.id] = o.total;
     }
     room.history.push(points);
+    if (room.rules.teams) {
+        for (const [t, o] of teamOutcome)
+            room.teamScores[t] = (room.teamScores[t] ?? 0) + o.total;
+    }
+    // Calibration counts every player's own answers, also in team games.
     const stats = {};
-    for (const o of Object.values(outcomes))
-        for (const q of o.result.questions) {
+    for (const r of Object.values(individual))
+        for (const q of r.questions) {
             if (q.correct === null)
                 continue;
             const t = (stats[q.questionId] ??= [0, 0]);
@@ -286,8 +362,9 @@ export function next(room, now) {
     if (room.phase !== 'reveal' || !room.round)
         throw new RoomError('Reveal the episode first.');
     const last = room.round.index + 1 >= room.episodes.length;
-    const standing = active(room).length;
-    const decided = room.rules.suddenDeath && (room.players.length > 1 ? standing <= 1 : standing === 0);
+    const sides = (players) => new Set(players.map(p => (room.rules.teams ? `t${p.team}` : p.id))).size;
+    const standing = sides(active(room));
+    const decided = room.rules.suddenDeath && (sides(room.players) > 1 ? standing <= 1 : standing === 0);
     if (last || decided)
         finish(room, now);
     else
@@ -317,9 +394,13 @@ export function view(room, who, now) {
     const out = {
         code: room.code, pack: room.pack, rules: room.rules, phase: room.phase, episodeCount: room.episodes.length,
         players: standings(room).map(p => ({
-            id: p.id, name: p.name, connected: p.connected, score: p.score, streak: p.streak, eliminated: p.eliminated,
+            id: p.id, name: p.name, connected: p.connected, score: p.score, streak: p.streak, team: p.team, eliminated: p.eliminated,
             locked: round?.entries[p.id]?.lockedAt != null, drank: p.drank, owes: p.owes, gives: p.gives,
         })),
+        teams: room.rules.teams ? Array.from({ length: room.rules.teams.count }, (_, t) => ({
+            index: t, name: TEAM_NAMES[t], score: room.teamScores[t] ?? 0,
+            members: standings(room).filter(p => p.team === t).map(p => p.id),
+        })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
         round: round && ep ? {
             index: round.index, deadline: round.deadline,
             episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), questions: publicQuestions(ep) },

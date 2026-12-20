@@ -24,6 +24,10 @@ class FakeCloud(BaseHTTPRequestHandler):
             if self.command=='HEAD': return self.reply(200 if key in FakeCloud.clips else 404)
             if hashlib.sha256(body).hexdigest()!=key.split('/')[1].split('.')[0]: return self.reply(400,{'error':'sha mismatch'})
             FakeCloud.clips[key]=body; return self.reply(200,{'key':key})
+        if self.path.endswith('/stats') and self.command=='GET':
+            pid=self.path.split('/')[4]
+            if pid not in FakeCloud.packs: return self.reply(404,{'error':'This pack is not published.'})
+            return self.reply(200,{'episodes':{e['id']:{'version':1,'questions':{'scorer':{'answered':10,'correct':2}}} for e in FakeCloud.packs[pid]['episodes']}})
         if self.path.startswith('/api/studio/packs/'):
             pack=json.loads(body)
             for ep in pack['episodes']:
@@ -83,6 +87,13 @@ class PublishTest(unittest.TestCase):
             self.assertEqual(r.status_code,502); self.assertIn('token',r.get_json()['error'])
         with mock.patch.dict(os.environ,{'QUIZ_CLOUD_URL':'http://example.com'}):
             self.assertIn('https',self.client.post('/quiz/studio/packs/sample-classics/publish').get_json()['error'])
+
+    def test_stats_come_from_the_cloud(self):
+        r=self.client.get('/quiz/studio/packs/sample-classics/stats')
+        self.assertEqual(r.status_code,502); self.assertIn('not published',r.get_json()['error'])
+        self.client.post('/quiz/studio/packs/sample-classics/publish')
+        d=self.client.get('/quiz/studio/packs/sample-classics/stats').get_json()
+        self.assertEqual(d['episodes']['bergkamp-1998']['questions']['scorer'],{'answered':10,'correct':2})
 
     def test_unknown_pack(self):
         self.assertEqual(self.client.post('/quiz/studio/packs/nope/publish').status_code,404)

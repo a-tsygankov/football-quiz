@@ -4,7 +4,7 @@
 import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, generateQuestions, leakWarnings, slug, toEpisode, } from '../authoring.js';
 import { Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities, } from '../distractors.js';
 import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
-import { BASE_POINTS, DIFFICULTY_LABELS } from '../scoring.js';
+import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
 const bridge = window.clipStudio;
 const $ = (id) => document.getElementById(id);
 const body = $('quizBody');
@@ -116,8 +116,24 @@ async function loadPacks() {
         packId = NEW;
     await loadPack();
 }
+/** Answer counts from online play, by episode and question id, for the selected pack. */
+let calibration = {};
+async function loadCalibration(id) {
+    calibration = {};
+    if (id === NEW)
+        return; // the service answers 503 when publishing is not set up
+    try {
+        const r = await fetch(`/quiz/studio/packs/${encodeURIComponent(id)}/stats`, { cache: 'no-store' });
+        if (r.ok && id === packId) {
+            calibration = (await r.json()).episodes ?? {};
+            render();
+        }
+    }
+    catch { /* offline: no suggestions */ }
+}
 async function loadPack() {
     loaded = null;
+    void loadCalibration(packId);
     if (packId !== NEW) {
         try {
             const r = await fetch(`/quiz/studio/packs/${encodeURIComponent(packId)}`, { cache: 'no-store' });
@@ -225,6 +241,7 @@ function questionCard(draft, q, i) {
       <button data-remove-q="${i}" aria-label="Remove question ${i + 1}">Remove</button>
     </div>
     ${hintLine(q, i)}
+    ${calibrationLine(draft, q, i)}
     <ol class="quiz-options">
       <li class="correct"><span>✓ ${esc(correct || `fill in ${FACT_LABELS[q.kind]}`)}</span><small>from the ${esc(FACT_LABELS[q.kind].toLowerCase())} fact</small></li>
       ${wrong.map((o, j) => `<li>
@@ -263,6 +280,17 @@ function hintLine(q, i) {
         return '';
     return `<p class="quiz-hint">Suggested difficulty: <strong>${DIFFICULTY_LABELS[hint.difficulty]} · ${BASE_POINTS[hint.difficulty]}</strong>${hint.reasons.length ? ` (${esc(hint.reasons.join('; '))})` : ''}
     <button data-apply-hint="${i}">Use it</button></p>`;
+}
+/** How players did online, and the difficulty that matches, once enough answers are in. */
+function calibrationLine(draft, q, i) {
+    const stats = calibration[draft.id]?.questions[q.kind];
+    if (!stats?.answered)
+        return '';
+    const rate = Math.round((100 * stats.correct) / stats.answered);
+    const suggested = calibratedDifficulty(stats.answered, stats.correct);
+    return `<p class="quiz-hint">Played ${stats.answered} time${stats.answered === 1 ? '' : 's'} online, ${rate}% right.${suggested && suggested !== q.difficulty
+        ? ` Calibrated difficulty: <strong>${DIFFICULTY_LABELS[suggested]} · ${BASE_POINTS[suggested]}</strong> <button data-apply-calibration="${i}" data-difficulty="${suggested}">Use it</button>`
+        : suggested ? ' The difficulty fits.' : ' More answers are needed for a suggestion.'}</p>`;
 }
 function renderProblems() {
     const list = document.getElementById('qProblems');
@@ -399,6 +427,13 @@ function wireEpisode() {
     });
     body.querySelectorAll('[data-expand]').forEach(b => {
         b.onclick = () => void suggestOptions(Number(b.dataset.expand), true);
+    });
+    body.querySelectorAll('[data-apply-calibration]').forEach(b => {
+        b.onclick = () => update(e => {
+            const q = e.draft.questions[Number(b.dataset.applyCalibration)];
+            if (q)
+                q.difficulty = Number(b.dataset.difficulty);
+        }, true);
     });
     body.querySelectorAll('[data-apply-hint]').forEach(b => {
         b.onclick = () => update(e => {

@@ -58,6 +58,12 @@ def clip_key(path):
         for chunk in iter(lambda: f.read(1<<20), b''): h.update(chunk)
     return f'clips/{h.hexdigest()}{ext}'
 
+def stats(packs_dir, pack_id):
+    """How often players got each question of the published pack right, for difficulty calibration."""
+    c=config(packs_dir)
+    _,body=request(c,'GET',f'/api/studio/packs/{pack_id}/stats')
+    return json.loads(body)
+
 def publish(folder, report=lambda phase, percent=None: None, packs_dir=None):
     """Uploads missing clips, then the pack. Returns the cloud's per-episode result."""
     folder=Path(folder)

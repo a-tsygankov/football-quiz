@@ -274,3 +274,12 @@ test('a party room: join by code, wait for everyone, reveal together, record the
   assert.match((await late.next(m => m.type === 'error')).message, /finished/);
   for (const c of [host, ann, ben2, bad, late]) try { c.ws.close(); } catch {}
 });
+
+test('studio stats report answers per question of the published versions', async () => {
+  assert.equal((await call('/api/studio/packs/party-pack/stats')).status, 401);
+  const d = await (await studio('/api/studio/packs/party-pack/stats')).json();
+  // The party test above: Ann right and Ben wrong on the first episode's scorer.
+  assert.deepEqual(d.episodes['bergkamp-1998'].questions.scorer, {answered: 2, correct: 1});
+  assert.equal(d.episodes['bergkamp-1998'].version, 1);
+  assert.equal((await studio('/api/studio/packs/nope/stats')).status, 404);
+});

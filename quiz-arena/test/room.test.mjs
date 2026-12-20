@@ -148,3 +148,52 @@ test('finishing early reveals the open episode', () => {
   assert.equal(r.history.length, 1);
   assert.ok(new RoomError('x') instanceof Error);
 });
+
+test('teams: players are spread over teams and score on the majority vote', () => {
+  const [r, [ann, ben, cy, dee, eve]] = room(PRESETS.teams, ['Ann', 'Ben', 'Cy', 'Dee', 'Eve']);
+  assert.deepEqual([ann, ben, cy, dee, eve].map(p => p.team), [0, 1, 0, 1, 0]);
+  start(r, 0);
+  const ep = r.episodes[0];
+  // Red (Ann, Cy, Eve): two right, one wrong on every question, so the majority is right.
+  lock(r, ann.id, all(ep, correct), 1);
+  lock(r, cy.id, all(ep, wrong), 2);
+  lock(r, eve.id, all(ep, correct), 3);
+  // Blue (Ben, Dee): a tie on every question goes to whoever locked in first (Dee, wrong).
+  lock(r, dee.id, all(ep, wrong), 4);
+  lock(r, ben.id, all(ep, correct), 5);
+  assert.equal(r.phase, 'reveal');
+  const red = r.round.outcomes[ann.id], blue = r.round.outcomes[ben.id];
+  assert.equal(red.result.perfect, true);
+  assert.equal(r.round.outcomes[cy.id].total, red.total); // the whole team shares the result
+  assert.equal(blue.total, 0);
+  assert.equal(blue.teamAnswers.scorer.optionId, wrong(ep.questions[0]));
+  const v = view(r, {host: true}, 0);
+  assert.deepEqual(v.teams.map(t => [t.name, t.score]), [['Red', red.total], ['Blue', 0]]);
+  // Calibration still counts each player's own answer: 3 of 5 got the scorer right.
+  assert.deepEqual(r.stats[0].scorer, [5, 3]);
+});
+
+test('teams: the captain decides when the rules say so; teams get no speed bonus', () => {
+  const rules = rulesFrom({preset: 'teams', teams: {count: 2, captain: true}, timer: 30, speedBonus: 0.5});
+  assert.equal(rules.speedBonus, 0);
+  const [r, [ann, ben, cy, dee]] = room(rules, ['Ann', 'Ben', 'Cy', 'Dee']);
+  start(r, 0);
+  const ep = r.episodes[0];
+  lock(r, ann.id, all(ep, wrong), 1);   // Red captain, outvoted but decides
+  lock(r, cy.id, all(ep, correct), 1);
+  lock(r, ben.id, all(ep, correct), 1); // Blue captain
+  lock(r, dee.id, all(ep, wrong), 1);
+  assert.equal(r.round.outcomes[ann.id].total, 0);
+  assert.ok(r.round.outcomes[ben.id].total > 0);
+});
+
+test('teams with sudden death end when one team is left', () => {
+  const [r, [ann, ben, cy, dee]] = room(rulesFrom({preset: 'teams', suddenDeath: true}), ['Ann', 'Ben', 'Cy', 'Dee']);
+  start(r, 0);
+  const ep = r.episodes[0];
+  for (const p of [ann, cy]) lock(r, p.id, all(ep, correct), 1);
+  for (const p of [ben, dee]) lock(r, p.id, all(ep, wrong), 1);
+  assert.equal(ben.eliminated && dee.eliminated, true);
+  next(r, 2);
+  assert.equal(r.phase, 'final');
+});

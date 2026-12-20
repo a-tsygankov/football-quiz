@@ -110,3 +110,16 @@ export function shuffle<T>(items: readonly T[], random: () => number = Math.rand
   }
   return copy;
 }
+
+/** Answers needed before real play suggests a difficulty. */
+export const CALIBRATION_MIN_ANSWERS = 8;
+
+/**
+ * The difficulty that matches how often players get a question right: most players
+ * right means Easy, few means Legend. Null until enough answers are in.
+ */
+export function calibratedDifficulty(answered: number, correct: number): Difficulty | null {
+  if (answered < CALIBRATION_MIN_ANSWERS) return null;
+  const rate = correct / answered;
+  return rate >= 0.85 ? 1 : rate >= 0.65 ? 2 : rate >= 0.45 ? 3 : rate >= 0.25 ? 4 : 5;
+}
