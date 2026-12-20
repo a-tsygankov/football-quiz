@@ -5,6 +5,7 @@ import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSu
 import { Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities, } from '../distractors.js';
 import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
+import { REPORT_REASONS } from '../protocol.js';
 const bridge = window.clipStudio;
 const $ = (id) => document.getElementById(id);
 const body = $('quizBody');
@@ -292,13 +293,27 @@ function hintLine(q, i) {
 /** How players did online, and the difficulty that matches, once enough answers are in. */
 function calibrationLine(draft, q, i) {
     const stats = calibration[draft.id]?.questions[q.kind];
+    const reports = reportLine(stats?.reports);
     if (!stats?.answered)
-        return '';
+        return reports;
     const rate = Math.round((100 * stats.correct) / stats.answered);
     const suggested = calibratedDifficulty(stats.answered, stats.correct);
     return `<p class="quiz-hint">Played ${stats.answered} time${stats.answered === 1 ? '' : 's'} online, ${rate}% right.${suggested && suggested !== q.difficulty
         ? ` Calibrated difficulty: <strong>${DIFFICULTY_LABELS[suggested]} · ${BASE_POINTS[suggested]}</strong> <button data-apply-calibration="${i}" data-difficulty="${suggested}">Use it</button>`
-        : suggested ? ' The difficulty fits.' : ' More answers are needed for a suggestion.'}</p>`;
+        : suggested ? ' The difficulty fits.' : ' More answers are needed for a suggestion.'}</p>${reports}`;
+}
+const REPORT_TEXT = {
+    wrong: ['says the answer is wrong', 'say the answer is wrong'],
+    unclear: ['finds the question unclear', 'find the question unclear'],
+    easy: ['says the clip gives it away', 'say the clip gives it away'],
+};
+/** Player reports from online games, for example "2 players say the answer is wrong". */
+function reportLine(reports) {
+    const parts = REPORT_REASONS.filter(r => reports?.[r]).map(r => {
+        const n = reports[r];
+        return `${n} player${n === 1 ? '' : 's'} ${REPORT_TEXT[r][n === 1 ? 0 : 1]}`;
+    });
+    return parts.length ? `<p class="quiz-note" data-reports>Reported: ${esc(parts.join('; '))}.</p>` : '';
 }
 function publishControls() {
     return `<button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>

@@ -44,7 +44,7 @@ before(async () => {
     serviceBindings: {ASSETS: () => new Response('static asset', {headers: {'content-type': 'text/plain'}})},
   });
   const db = await mf.getD1Database('DB');
-  for (const file of ['0001_init.sql', '0002_rooms.sql']) {
+  for (const file of ['0001_init.sql', '0002_rooms.sql', '0003_reports.sql']) {
     const sql = readFileSync(new URL(`migrations/${file}`, root), 'utf8').replace(/--.*$/gm, '');
     for (const stmt of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
   }
@@ -56,7 +56,7 @@ test('version manifest, health and static assets', async () => {
   const ui = JSON.parse(readFileSync(new URL('../../quiz-arena/package.json', import.meta.url), 'utf8')).version;
   assert.equal(v.ui, ui);
   assert.match(v.api, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 2, applied: 2});
+  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 3, applied: 3});
   assert.equal((await call('/quiz/version.json')).headers.get('cache-control'), 'no-store');
   assert.equal((await call('/', {redirect: 'manual'})).headers.get('location'), 'https://quiz.test/quiz/');
   assert.equal(await (await call('/quiz/app/main.js')).text(), 'static asset');
@@ -132,6 +132,8 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   assert.equal(ep.hasCompetition, true);
   assert.equal((await (await post(`${base}/hint`, {type: 'competition'})).json()).competition, 'FIFA World Cup, Quarter-final');
 
+  // Reports are only taken after the reveal.
+  assert.equal((await post(`${base}/report`, {questionId: q0.id, reason: 'wrong'})).status, 409);
   // Missing answers are refused.
   assert.equal((await post(`${base}/lock`, {answers: {}})).status, 400);
   // Answer everything right, with double or nothing on the first question.
@@ -146,6 +148,14 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   // A repeated lock returns the stored outcome; hints after lock are refused.
   assert.deepEqual((await (await post(`${base}/lock`, {answers: {}})).json()).result, expected);
   assert.equal((await post(`${base}/hint`, {type: 'era'})).status, 409);
+
+  // After the reveal a player can flag a question; a second report replaces the first.
+  assert.equal((await post(`${base}/report`, {questionId: q0.id, reason: 'nonsense'})).status, 400);
+  assert.equal((await post(`${base}/report`, {questionId: 'nope', reason: 'wrong'})).status, 400);
+  assert.deepEqual(await (await post(`${base}/report`, {questionId: q0.id, reason: 'easy'})).json(), {reported: true});
+  assert.deepEqual(await (await post(`${base}/report`, {questionId: q0.id, reason: 'wrong'})).json(), {reported: true});
+  const reportStats = await (await studio('/api/studio/packs/server-game/stats')).json();
+  assert.deepEqual(reportStats.episodes[ep.id].questions[q0.id].reports, {wrong: 1});
 
   // Option order is fixed per game and differs between games.
   const again = await (await post('/api/games', {packId: 'server-game', player: 'Ben'})).json();

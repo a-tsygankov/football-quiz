@@ -2,6 +2,7 @@
 // In cloud games the server holds the answers: the player gets questions without
 // the correct flag, asks the server for hints, and learns the answers at lock-in.
 import { episodeCompetition } from './pack.js';
+export const REPORT_REASONS = ['wrong', 'unclear', 'easy'];
 /** The episode as the player UI needs it, from either a local pack or a cloud game. */
 export function publicFromEpisode(ep, hasEra, media) {
     return {

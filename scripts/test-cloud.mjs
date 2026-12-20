@@ -71,6 +71,11 @@ try {
   assert.equal(await page.locator('.option.correct').count(), ep1.questions.length);
   assert.match(await video.getAttribute('src'), /\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=/);
   await page.getByText(ep1.reveal).waitFor();
+  // After the reveal a player can report a question; the author sees it in the studio stats.
+  await card(year).getByLabel(/Something off/).selectOption('unclear');
+  await card(year).getByText('Reported: the question is unclear. Thanks.').waitFor();
+  const stats = await (await fetch(`${baseURL}/api/studio/packs/sample-classics/stats`, {headers: {authorization: `Bearer ${token}`}})).json();
+  assert.ok(stats.episodes[ep1.id].questions[year.id].reports.unclear >= 1, JSON.stringify(stats.episodes[ep1.id]));
 
   await page.getByRole('button', {name: 'Next episode'}).click();
   await page.getByRole('button', {name: 'Watch and answer'}).click();

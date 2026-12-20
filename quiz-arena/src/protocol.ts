@@ -41,6 +41,11 @@ export type HintResponse = { removed: string[] } | { era: string } | { competiti
 
 export interface LockRequest { answers: Answers }
 
+/** Why a player flags a question after the reveal. */
+export type ReportReason = 'wrong' | 'unclear' | 'easy';
+export const REPORT_REASONS: readonly ReportReason[] = ['wrong', 'unclear', 'easy'];
+export interface ReportRequest { questionId: string; reason: ReportReason }
+
 export interface LockResponse {
   result: EpisodeResult;
   /** The correct option id for every question. */
