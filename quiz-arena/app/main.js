@@ -1,5 +1,5 @@
-import { episodeEra, validatePack } from './pack.js';
-import { BASE_POINTS, DIFFICULTY_LABELS, HINT_COST, ERA_KINDS, canLock, fiftyFiftyRemovals, maxEpisodePoints, missingRequired, potential, scoreEpisode, shuffle, } from './scoring.js';
+import { episodeCompetition, episodeEra, validatePack } from './pack.js';
+import { BASE_POINTS, DIFFICULTY_LABELS, HINT_COST, ERA_KINDS, COMPETITION_KINDS, canLock, fiftyFiftyRemovals, maxEpisodePoints, missingRequired, potential, scoreEpisode, shuffle, } from './scoring.js';
 import { publicFromEpisode, } from './protocol.js';
 import { wireShell } from './shell.js';
 const EVENT_NAMES = {
@@ -29,10 +29,11 @@ function localGame(pack, base) {
         episodes,
         fiftyFifty: async (ep, qid) => fiftyFiftyRemovals(full.get(ep.id).questions.find(q => q.id === qid)),
         era: async (ep) => episodeEra(full.get(ep.id)) ?? '',
-        lock: async (ep, answers, eraUsed, streak) => {
+        competition: async (ep) => episodeCompetition(full.get(ep.id)) ?? '',
+        lock: async (ep, answers, hints, streak) => {
             const episode = full.get(ep.id);
             return {
-                result: scoreEpisode(episode, answers, eraUsed, streak),
+                result: scoreEpisode(episode, answers, hints, streak),
                 correct: Object.fromEntries(episode.questions.map(q => [q.id, q.options.find(o => o.correct).id])),
                 reveal: episode.reveal,
                 original: base + episode.media.original,
@@ -55,6 +56,7 @@ async function cloudGame(summary, player) {
         episodes: start.pack.episodes,
         fiftyFifty: async (ep, questionId) => (await api(at(ep, 'hint'), { type: 'fiftyFifty', questionId })).removed,
         era: async (ep) => (await api(at(ep, 'hint'), { type: 'era' })).era,
+        competition: async (ep) => (await api(at(ep, 'hint'), { type: 'competition' })).competition,
         lock: async (ep, answers) => {
             const r = await api(at(ep, 'lock'), { answers });
             return { result: r.result, correct: r.correct, reveal: r.reveal, original: r.original };
@@ -156,6 +158,7 @@ function intro() {
     $('#watch').onclick = play;
 }
 // ---------- Play ----------
+const used = (r) => ({ era: r.eraUsed, competition: !!r.competitionUsed });
 function play() {
     const ep = session.game.episodes[session.index];
     round = { episode: ep, hidden: {}, answers: {}, eraUsed: false };
@@ -204,7 +207,7 @@ function questionCard(q, index) {
       </label>`;
     }).join('');
     const fifty = q.allowFiftyFifty !== false;
-    const value = potential(q, answer, r.eraUsed);
+    const value = potential(q, answer, used(r));
     const result = outcome
         ? `<p class="delta ${outcome.correct ? 'up' : outcome.correct === false ? 'down' : ''}">${outcome.correct === null ? 'Skipped' : outcome.correct ? 'Right' : 'Wrong'} · ${pts(outcome.delta)}</p>`
         : '';
@@ -229,8 +232,9 @@ function renderRound(focusId, status = '') {
     const ep = r.episode;
     const locked = !!r.outcome;
     const eraKinds = ep.questions.some(q => ERA_KINDS.has(q.kind));
+    const competitionKinds = ep.questions.some(q => COMPETITION_KINDS.has(q.kind));
     const missing = missingRequired(ep, r.answers).length;
-    const potentialTotal = ep.questions.reduce((sum, q) => sum + (r.answers[q.id]?.optionId ? potential(q, r.answers[q.id], r.eraUsed) : 0), 0);
+    const potentialTotal = ep.questions.reduce((sum, q) => sum + (r.answers[q.id]?.optionId ? potential(q, r.answers[q.id], used(r)) : 0), 0);
     const video = document.querySelector('#clip');
     const keepTime = video && !locked ? video.currentTime : 0;
     app.innerHTML = `${progressBar(s)}
@@ -239,6 +243,7 @@ function renderRound(focusId, status = '') {
     ${locked ? revealSummary() : `<section class="hints">
       <div class="row"><strong>Potential</strong><span class="points small" id="potential" aria-live="polite">${plain(potentialTotal)}</span></div>
       ${ep.hasEra && eraKinds ? `<p>${r.eraUsed ? `Era hint: <strong>${esc(r.era ?? '')}</strong>` : `<button type="button" class="secondary" id="era" ${r.busy ? 'disabled' : ''}>Era hint (−${HINT_COST.era * 100}% on year and team questions)</button>`}</p>` : ''}
+      ${ep.hasCompetition && competitionKinds ? `<p>${r.competitionUsed ? `Competition hint: <strong>${esc(r.competition ?? '')}</strong>` : `<button type="button" class="secondary" id="competitionHint" ${r.busy ? 'disabled' : ''}>Competition hint (−${HINT_COST.competition * 100}% on team questions)</button>`}</p>` : ''}
     </section>`}
     <form id="answers" novalidate>
       ${ep.questions.map(questionCard).join('')}
@@ -314,6 +319,9 @@ function wireAnswers() {
     const eraButton = app.querySelector('#era');
     if (eraButton)
         eraButton.onclick = () => void busy(async () => { r.era = await session.game.era(r.episode); r.eraUsed = true; }, '#lock');
+    const competitionButton = app.querySelector('#competitionHint');
+    if (competitionButton)
+        competitionButton.onclick = () => void busy(async () => { r.competition = await session.game.competition(r.episode); r.competitionUsed = true; }, '#lock');
     form.onsubmit = event => {
         event.preventDefault();
         if (r.busy)
@@ -332,7 +340,7 @@ async function lock() {
     const s = session;
     const r = round;
     await busy(async () => {
-        const outcome = await s.game.lock(r.episode, r.answers, r.eraUsed, s.streak);
+        const outcome = await s.game.lock(r.episode, r.answers, used(r), s.streak);
         r.outcome = outcome;
         s.total += outcome.result.total;
         s.streak = outcome.result.streak;

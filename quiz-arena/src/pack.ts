@@ -182,6 +182,19 @@ export function validatePack(data: unknown): string[] {
 }
 
 /** The decade of an episode, from its year or date fact, for the era hint. */
+/**
+ * The competition hint: the competition (and stage, when known). Offered only when no
+ * question asks for the competition or stage, since the hint would give that answer away.
+ */
+export function episodeCompetition(ep: Episode): string | undefined {
+  if (ep.questions.some(q => q.kind === 'competition' || q.kind === 'stage')) return undefined;
+  const value = (kind: FactKind) => String(ep.facts.find(f => f.kind === kind)?.value ?? '').trim();
+  const competition = value('competition');
+  if (!competition) return undefined;
+  const stage = value('stage');
+  return stage ? `${competition}, ${stage}` : competition;
+}
+
 export function episodeEra(ep: Episode): string | undefined {
   const fact = ep.facts.find(f => f.kind === 'year' || f.kind === 'date');
   if (!fact) return undefined;

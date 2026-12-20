@@ -1,7 +1,7 @@
 // The party-game rules: one room, a shared screen run by the host, and phones as controllers.
 // Pure state transitions with no I/O, so the cloud's Durable Object (cloud/src/room.ts) and the
 // tests run the same code. Every function takes `now` in milliseconds.
-import { episodeEra } from './pack.js';
+import { episodeCompetition, episodeEra } from './pack.js';
 import { canLock, fiftyFiftyRemovals, scoreEpisode } from './scoring.js';
 export const PRESET_IDS = ['classic', 'blitz', 'teams', 'suddenDeath', 'pub'];
 export const TEAM_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
@@ -171,6 +171,16 @@ export function hint(room, playerId, req, random) {
         }
         return { era };
     }
+    if (req.type === 'competition') {
+        const competition = episodeCompetition(ep);
+        if (!competition)
+            throw new RoomError('This episode has no competition hint.');
+        if (!entry.competitionUsed) {
+            allowance();
+            entry.competitionUsed = true;
+        }
+        return { competition };
+    }
     const q = ep.questions.find(x => x.id === req.questionId);
     if (!q)
         throw new RoomError('Unknown question.');
@@ -259,7 +269,7 @@ export function teamAnswers(room, ep, members) {
             ...(backers.filter(v => v.e.answers[q.id].double).length * 2 > backers.length ? { double: true } : {}),
         };
     }
-    return { answers, eraUsed: entries.some(x => x.e.eraUsed) };
+    return { answers, hints: { era: entries.some(x => x.e.eraUsed), competition: entries.some(x => !!x.e.competitionUsed) } };
 }
 /** Scores everyone at once. Players who did not lock in score nothing for the episode. */
 export function reveal(room, now) {
@@ -276,9 +286,9 @@ export function reveal(room, now) {
             const members = playing.filter(p => p.team === t);
             if (!members.length)
                 continue;
-            const { answers, eraUsed } = teamAnswers(room, ep, members);
+            const { answers, hints } = teamAnswers(room, ep, members);
             const streak = room.teamStreaks[t] ?? 0;
-            const result = scoreEpisode(ep, answers, eraUsed, streak);
+            const result = scoreEpisode(ep, answers, hints, streak);
             room.teamStreaks[t] = result.streak;
             const tookPart = members.some(p => p.connected || round.entries[p.id]?.lockedAt != null);
             const eliminated = room.rules.suddenDeath && tookPart && !result.questions.some(q => q.correct === true);
@@ -288,7 +298,7 @@ export function reveal(room, now) {
     for (const p of playing) {
         const entry = round.entries[p.id];
         const locked = entry?.lockedAt != null;
-        const result = scoreEpisode(ep, locked ? entry.answers : {}, entry?.eraUsed ?? false, p.streak);
+        const result = scoreEpisode(ep, locked ? entry.answers : {}, { era: entry?.eraUsed ?? false, competition: !!entry?.competitionUsed }, p.streak);
         let speedBonus = 0;
         if (locked && round.deadline !== null && room.rules.speedBonus > 0 && result.total > 0) {
             const left = Math.max(0, round.deadline - entry.lockedAt) / (round.deadline - round.startedAt);
@@ -403,7 +413,7 @@ export function view(room, who, now) {
         })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
         round: round && ep ? {
             index: round.index, deadline: round.deadline,
-            episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), questions: publicQuestions(ep) },
+            episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), questions: publicQuestions(ep) },
             ...(revealed ? {
                 reveal: {
                     text: ep.reveal,
@@ -427,6 +437,13 @@ export function view(room, who, now) {
                 hintsLeft: room.rules.hintsPerGame === null ? null : Math.max(0, room.rules.hintsPerGame - p.hintsUsed),
                 entry: round?.entries[p.id] ?? null,
             };
+        const entry = (p ? round?.entries[p.id] : undefined);
+        if (out.you && ep && (entry?.eraUsed || entry?.competitionUsed)) {
+            out.you.hints = {
+                ...(entry.eraUsed ? { era: episodeEra(ep) } : {}),
+                ...(entry.competitionUsed ? { competition: episodeCompetition(ep) } : {}),
+            };
+        }
     }
     return out;
 }

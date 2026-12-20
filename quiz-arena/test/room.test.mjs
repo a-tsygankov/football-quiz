@@ -64,6 +64,25 @@ test('the reveal waits for every connected player, then scores like solo play', 
   assert.equal(v.players[0].name, 'Ann');
 });
 
+test('competition hint: shown to the player who used it, costs team questions, counts for the team', () => {
+  const [r, [ann, ben]] = room(PRESETS.classic, ['Ann', 'Ben']);
+  start(r, 0);
+  const ep = r.episodes[0];
+  assert.equal(view(r, {playerId: ann.id}, 0).round.episode.hasCompetition, true);
+  assert.deepEqual(hint(r, ann.id, {type: 'competition'}, Math.random), {competition: 'FIFA World Cup, Quarter-final'});
+  hint(r, ann.id, {type: 'era'}, Math.random);
+  assert.deepEqual(view(r, {playerId: ann.id}, 0).you.hints, {era: '1990s', competition: 'FIFA World Cup, Quarter-final'});
+  assert.equal(view(r, {playerId: ben.id}, 0).you.hints, undefined);
+  lock(r, ann.id, all(ep, correct), 1);
+  lock(r, ben.id, all(ep, correct), 1);
+  const diff = r.round.outcomes[ben.id].result.subtotal - r.round.outcomes[ann.id].result.subtotal;
+  // teams (200) loses 25% to each hint; year (200) loses 25% to era; the bonus winner question is unanswered.
+  assert.equal(diff, 100 + 50);
+  next(r, 2);
+  assert.equal(view(r, {playerId: ann.id}, 0).round.episode.hasCompetition, undefined);
+  assert.throws(() => hint(r, ann.id, {type: 'competition'}, Math.random), /no competition hint/);
+});
+
 test('blitz: the timer reveals, hints are limited, quick answers earn a speed bonus', () => {
   const [r, [ann, ben]] = room(PRESETS.blitz, ['Ann', 'Ben']);
   start(r, 0);

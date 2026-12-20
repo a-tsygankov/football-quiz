@@ -129,13 +129,15 @@ test('a game hides answers until lock-in, scores on the server and signs clips',
   assert.deepEqual((await (await post(`${base}/hint`, {type: 'fiftyFifty', questionId: q0.id})).json()).removed, fifty.removed);
   const era = await (await post(`${base}/hint`, {type: 'era'})).json();
   assert.match(era.era, /\d{4}s/);
+  assert.equal(ep.hasCompetition, true);
+  assert.equal((await (await post(`${base}/hint`, {type: 'competition'})).json()).competition, 'FIFA World Cup, Quarter-final');
 
   // Missing answers are refused.
   assert.equal((await post(`${base}/lock`, {answers: {}})).status, 400);
   // Answer everything right, with double or nothing on the first question.
   const answers = Object.fromEntries(full.questions.map((q, i) => [q.id, {optionId: q.options.find(o => o.correct).id, ...(i === 0 ? {double: true} : {}), fiftyFifty: false}]));
   const locked = await (await post(`${base}/lock`, {answers})).json();
-  const expected = scoreEpisode(full, Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, {...a, fiftyFifty: k === q0.id}])), true, 0);
+  const expected = scoreEpisode(full, Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, {...a, fiftyFifty: k === q0.id}])), {era: true, competition: true}, 0);
   assert.deepEqual(locked.result, expected);
   assert.equal(locked.total, expected.total);
   assert.equal(locked.reveal, full.reveal);

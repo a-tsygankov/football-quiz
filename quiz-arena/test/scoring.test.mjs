@@ -20,6 +20,17 @@ test('hints reduce the stake; era applies only to year and team kinds', () => {
   assert.equal(stake(year, {fiftyFifty: true}, true), 50);
 });
 
+test('the competition hint costs a quarter of team questions only; hints combine', () => {
+  const teams = q('t', 'teams', 2), winner = q('w', 'winner', 1), year = q('y', 'year', 2), scorer = q('s', 'scorer', 3);
+  assert.equal(stake(teams, {}, {competition: true}), 150);
+  assert.equal(stake(winner, {}, {competition: true}), 75);
+  assert.equal(stake(year, {}, {competition: true}), 200);
+  assert.equal(stake(scorer, {}, {competition: true}), 300);
+  assert.equal(stake(teams, {}, {era: true, competition: true}), 100);
+  assert.equal(stake(teams, {fiftyFifty: true}, {era: true, competition: true}), 0);
+  assert.equal(stake(year, {}, true), stake(year, {}, {era: true}));
+});
+
 test('double or nothing doubles a right answer and costs the stake on a wrong one', () => {
   const scorer = q('s', 'scorer', 3);
   assert.equal(potential(scorer, {double: true}, false), 600);

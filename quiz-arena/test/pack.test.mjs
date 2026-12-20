@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync, existsSync} from 'node:fs';
 import {Ajv2020} from 'ajv/dist/2020.js';
-import {validatePack, episodeEra} from '../app/pack.js';
+import {validatePack, episodeEra, episodeCompetition} from '../app/pack.js';
 
 const root = new URL('../', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
@@ -52,6 +52,12 @@ test('the validator catches what the schema cannot', () => {
   const allOptional = clone(sample);
   allOptional.episodes[0].questions.forEach(q => { q.optional = true; });
   assert.match(validatePack(allOptional).join(), /not optional/);
+});
+
+test('the competition hint names competition and stage, unless a question asks for them', () => {
+  assert.equal(episodeCompetition(sample.episodes[0]), 'FIFA World Cup, Quarter-final');
+  assert.equal(episodeCompetition(sample.episodes[1]), undefined); // asks "Which competition?"
+  assert.equal(episodeCompetition(sample.episodes[2]), undefined); // no competition fact
 });
 
 test('era comes from the year fact', () => {

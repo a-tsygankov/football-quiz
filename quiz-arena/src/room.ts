@@ -2,8 +2,8 @@
 // Pure state transitions with no I/O, so the cloud's Durable Object (cloud/src/room.ts) and the
 // tests run the same code. Every function takes `now` in milliseconds.
 
-import { episodeEra, type Episode } from './pack.js';
-import { canLock, fiftyFiftyRemovals, scoreEpisode, type Answers, type EpisodeResult } from './scoring.js';
+import { episodeCompetition, episodeEra, type Episode } from './pack.js';
+import { canLock, fiftyFiftyRemovals, scoreEpisode, type Answers, type EpisodeHints, type EpisodeResult } from './scoring.js';
 import type { HintRequest, PublicQuestion } from './protocol.js';
 
 export const PRESET_IDS = ['classic', 'blitz', 'teams', 'suddenDeath', 'pub'] as const;
@@ -121,6 +121,8 @@ export interface Player {
 export interface Entry {
   answers: Answers;
   eraUsed: boolean;
+  /** Missing in rooms saved before the competition hint existed. */
+  competitionUsed?: boolean;
   /** Options removed by 50/50, by question. */
   removed: Record<string, string[]>;
   lockedAt: number | null;
@@ -252,7 +254,7 @@ const entryFor = (room: Room, playerId: string): Entry => {
   return (round.entries[playerId] ??= { answers: {}, eraUsed: false, removed: {}, lockedAt: null });
 };
 
-export type HintResult = { removed: string[] } | { era: string };
+export type HintResult = { removed: string[] } | { era: string } | { competition: string };
 
 /** Hints are recorded here, so they always cost points. Asking again for the same hint is free. */
 export function hint(room: Room, playerId: string, req: HintRequest, random: () => number): HintResult {
@@ -271,6 +273,12 @@ export function hint(room: Room, playerId: string, req: HintRequest, random: () 
     if (!era) throw new RoomError('This episode has no era hint.');
     if (!entry.eraUsed) { allowance(); entry.eraUsed = true; }
     return { era };
+  }
+  if (req.type === 'competition') {
+    const competition = episodeCompetition(ep);
+    if (!competition) throw new RoomError('This episode has no competition hint.');
+    if (!entry.competitionUsed) { allowance(); entry.competitionUsed = true; }
+    return { competition };
   }
   const q = ep.questions.find(x => x.id === req.questionId);
   if (!q) throw new RoomError('Unknown question.');
@@ -325,7 +333,7 @@ export function tick(room: Room, now: number) {
  * A hint counts if a member who chose that option used it; double or nothing counts if
  * most of those members asked for it.
  */
-export function teamAnswers(room: Room, ep: Episode, members: Player[]): { answers: Answers; eraUsed: boolean } {
+export function teamAnswers(room: Room, ep: Episode, members: Player[]): { answers: Answers; hints: EpisodeHints } {
   const entries = members
     .map(p => ({ p, e: room.round!.entries[p.id] }))
     .filter((x): x is { p: Player; e: Entry } => x.e?.lockedAt != null)
@@ -351,7 +359,7 @@ export function teamAnswers(room: Room, ep: Episode, members: Player[]): { answe
       ...(backers.filter(v => v.e.answers[q.id]!.double).length * 2 > backers.length ? { double: true } : {}),
     };
   }
-  return { answers, eraUsed: entries.some(x => x.e.eraUsed) };
+  return { answers, hints: { era: entries.some(x => x.e.eraUsed), competition: entries.some(x => !!x.e.competitionUsed) } };
 }
 
 /** Scores everyone at once. Players who did not lock in score nothing for the episode. */
@@ -367,9 +375,9 @@ export function reveal(room: Room, now: number) {
     for (let t = 0; t < room.rules.teams.count; t++) {
       const members = playing.filter(p => p.team === t);
       if (!members.length) continue;
-      const { answers, eraUsed } = teamAnswers(room, ep, members);
+      const { answers, hints } = teamAnswers(room, ep, members);
       const streak = room.teamStreaks[t] ?? 0;
-      const result = scoreEpisode(ep, answers, eraUsed, streak);
+      const result = scoreEpisode(ep, answers, hints, streak);
       room.teamStreaks[t] = result.streak;
       const tookPart = members.some(p => p.connected || round.entries[p.id]?.lockedAt != null);
       const eliminated = room.rules.suddenDeath && tookPart && !result.questions.some(q => q.correct === true);
@@ -379,7 +387,7 @@ export function reveal(room: Room, now: number) {
   for (const p of playing) {
     const entry = round.entries[p.id];
     const locked = entry?.lockedAt != null;
-    const result = scoreEpisode(ep, locked ? entry!.answers : {}, entry?.eraUsed ?? false, p.streak);
+    const result = scoreEpisode(ep, locked ? entry!.answers : {}, { era: entry?.eraUsed ?? false, competition: !!entry?.competitionUsed }, p.streak);
     let speedBonus = 0;
     if (locked && round.deadline !== null && room.rules.speedBonus > 0 && result.total > 0) {
       const left = Math.max(0, round.deadline - entry!.lockedAt!) / (round.deadline - round.startedAt);
@@ -482,7 +490,7 @@ export interface RoomView {
   round: null | {
     index: number;
     deadline: number | null;
-    episode: { id: string; eventType: Episode['eventType']; intro?: string; hasEra: boolean; questions: PublicQuestion[] };
+    episode: { id: string; eventType: Episode['eventType']; intro?: string; hasEra: boolean; hasCompetition?: boolean; questions: PublicQuestion[] };
     /** Filled in at the reveal. */
     reveal?: {
       text: string;
@@ -497,6 +505,8 @@ export interface RoomView {
   you?: {
     id: string; token: string; hintsLeft: number | null;
     entry: Entry | null;
+    /** The text of the episode hints this player used. */
+    hints?: { era?: string; competition?: string };
   };
   host?: boolean;
   serverTime: number;
@@ -527,7 +537,7 @@ export function view(room: Room, who: { host: true } | { playerId: string }, now
     })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
     round: round && ep ? {
       index: round.index, deadline: round.deadline,
-      episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), questions: publicQuestions(ep) },
+      episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), questions: publicQuestions(ep) },
       ...(revealed ? {
         reveal: {
           text: ep.reveal,
@@ -549,6 +559,13 @@ export function view(room: Room, who: { host: true } | { playerId: string }, now
       hintsLeft: room.rules.hintsPerGame === null ? null : Math.max(0, room.rules.hintsPerGame - p.hintsUsed),
       entry: round?.entries[p.id] ?? null,
     };
+    const entry = (p ? round?.entries[p.id] : undefined);
+    if (out.you && ep && (entry?.eraUsed || entry?.competitionUsed)) {
+      out.you.hints = {
+        ...(entry.eraUsed ? { era: episodeEra(ep) } : {}),
+        ...(entry.competitionUsed ? { competition: episodeCompetition(ep) } : {}),
+      };
+    }
   }
   return out;
 }

@@ -2,7 +2,7 @@
 // with the answers kept on the server, signs clip URLs, and accepts packs that
 // Clip Studio publishes with its token. Players never reach D1 or R2 directly.
 
-import { episodeEra, validatePack, type Episode, type Pack } from '../../quiz-arena/src/pack.js';
+import { episodeCompetition, episodeEra, validatePack, type Episode, type Pack } from '../../quiz-arena/src/pack.js';
 import { scoreEpisode, shuffle, fiftyFiftyRemovals, type Answers } from '../../quiz-arena/src/scoring.js';
 import {
   publicFromEpisode, type GameStart, type HintRequest, type LockRequest, type LockResponse, type PublicEpisode,
@@ -14,7 +14,7 @@ import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadE
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.3.1';
+const API_VERSION = '0.4.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -123,7 +123,7 @@ async function startGame(env: Env, data: { packId?: unknown; player?: unknown },
 
 interface GameRow { id: string; pack_id: string; episodes: string; total: number; streak: number; best_streak: number }
 interface PlayRow { hints: string; answers: string | null; result: string | null; version: number }
-interface Hints { fiftyFifty?: Record<string, string[]>; era?: boolean }
+interface Hints { fiftyFifty?: Record<string, string[]>; era?: boolean; competition?: boolean }
 
 async function gameEpisode(env: Env, gameId: string, episodeId: string) {
   const game = await env.DB.prepare('SELECT id, pack_id, episodes, total, streak, best_streak FROM quiz_games WHERE id = ?').bind(gameId).first<GameRow>();
@@ -148,6 +148,12 @@ async function hint(env: Env, gameId: string, episodeId: string, req: HintReques
     if (!era) throw new HttpError(400, 'This episode has no era hint.');
     if (!hints.era) await saveHints(env, gameId, episodeId, version, { ...hints, era: true });
     return { era };
+  }
+  if (req?.type === 'competition') {
+    const competition = episodeCompetition(episode);
+    if (!competition) throw new HttpError(400, 'This episode has no competition hint.');
+    if (!hints.competition) await saveHints(env, gameId, episodeId, version, { ...hints, competition: true });
+    return { competition };
   }
   if (req?.type === 'fiftyFifty') {
     const q = episode.questions.find(x => x.id === req.questionId);
@@ -182,7 +188,7 @@ async function lock(env: Env, gameId: string, episodeId: string, req: LockReques
     };
   }
   if (episode.questions.some(q => !q.optional && !answers[q.id]?.optionId)) throw new HttpError(400, 'Answer every required question first.');
-  const result = scoreEpisode(episode, answers, !!hints.era, game.streak);
+  const result = scoreEpisode(episode, answers, { era: !!hints.era, competition: !!hints.competition }, game.streak);
   const total = game.total + result.total;
   const best = Math.max(game.best_streak, result.streak);
   const stat = env.DB.prepare(`INSERT INTO quiz_question_stats (pack_id, episode_id, version, question_id, answered, correct) VALUES (?, ?, ?, ?, 1, ?)

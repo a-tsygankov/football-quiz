@@ -1,31 +1,37 @@
 export const BASE_POINTS = { 1: 100, 2: 200, 3: 300, 4: 500, 5: 800 };
 export const DIFFICULTY_LABELS = { 1: 'Easy', 2: 'Fair', 3: 'Hard', 4: 'Expert', 5: 'Legend' };
 /** Share of a question's points that each hint takes away. */
-export const HINT_COST = { fiftyFifty: 0.5, era: 0.25 };
+export const HINT_COST = { fiftyFifty: 0.5, era: 0.25, competition: 0.25 };
 /** Question kinds that the era hint makes easier, so they pay its cost. */
 export const ERA_KINDS = new Set([
     'year', 'date', 'teams', 'home-team', 'away-team', 'winner', 'competition', 'stage',
 ]);
+/** Question kinds that the competition hint makes easier: the team questions. */
+export const COMPETITION_KINDS = new Set(['teams', 'home-team', 'away-team', 'winner']);
+export const hintsOf = (h) => (typeof h === 'boolean' ? { era: h } : h ?? {});
 export const STREAK_STEP = 0.1;
 export const STREAK_CAP = 0.5;
-export function stake(q, answer, eraUsed) {
+export function stake(q, answer, hints) {
+    const used = hintsOf(hints);
     let share = 1;
     if (answer?.fiftyFifty)
         share -= HINT_COST.fiftyFifty;
-    if (eraUsed && ERA_KINDS.has(q.kind))
+    if (used.era && ERA_KINDS.has(q.kind))
         share -= HINT_COST.era;
+    if (used.competition && COMPETITION_KINDS.has(q.kind))
+        share -= HINT_COST.competition;
     return Math.round(BASE_POINTS[q.difficulty] * Math.max(share, 0));
 }
 /** What a correct answer would earn right now; shown to the player as potential points. */
-export function potential(q, answer, eraUsed) {
-    return stake(q, answer, eraUsed) * (answer?.double ? 2 : 1);
+export function potential(q, answer, hints) {
+    return stake(q, answer, hints) * (answer?.double ? 2 : 1);
 }
-export function scoreQuestion(q, answer, eraUsed) {
+export function scoreQuestion(q, answer, hints) {
     if (!answer?.optionId)
         return { questionId: q.id, correct: null, delta: 0 };
     const chosen = q.options.find(o => o.id === answer.optionId);
     const correct = chosen?.correct === true;
-    const points = stake(q, answer, eraUsed);
+    const points = stake(q, answer, hints);
     const delta = correct ? points * (answer.double ? 2 : 1) : answer.double ? -points : 0;
     return { questionId: q.id, correct, delta };
 }
@@ -40,8 +46,8 @@ export function canLock(ep, answers) {
  * and every required one was answered. Each perfect episode in a row adds 10% of the
  * episode's points, up to 50%; any other episode resets the streak.
  */
-export function scoreEpisode(ep, answers, eraUsed, streakBefore) {
-    const questions = ep.questions.map(q => scoreQuestion(q, answers[q.id], eraUsed));
+export function scoreEpisode(ep, answers, hints, streakBefore) {
+    const questions = ep.questions.map(q => scoreQuestion(q, answers[q.id], hints));
     const subtotal = questions.reduce((sum, r) => sum + r.delta, 0);
     const perfect = canLock(ep, answers) && questions.every(r => r.correct !== false) && questions.some(r => r.correct);
     const streak = perfect ? streakBefore + 1 : 0;
