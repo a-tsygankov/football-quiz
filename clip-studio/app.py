@@ -6,8 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.5.1'
+SERVICE_VERSION = '0.6.0'
 EDITOR_VERSION = '0.5.0'
+QUIZ_VERSION = '0.2.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -112,11 +113,60 @@ def editor_version():
 def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
 
+QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
+QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js'}
+PACK_ID=re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
+
+def pack_dirs():
+    """Pack folders by id: bundled samples first, then local packs, which win on a clash."""
+    local=Path(os.environ.get('QUIZ_PACKS_DIR') or QUIZ_DIR.parent/'quiz-packs')
+    found={}
+    for origin,base in (('sample',QUIZ_DIR/'packs'),('local',local)):
+        if not base.is_dir(): continue
+        for d in sorted(base.iterdir()):
+            if d.is_dir() and PACK_ID.match(d.name) and (d/'pack.json').is_file(): found[d.name]=(origin,d)
+    return found
+
+def no_store(response):
+    response.cache_control.no_store=True
+    return response
+
 @app.get('/quiz/')
-def quiz(): return send_from_directory(Path(__file__).resolve().parent.parent/'quiz-arena','index.html')
+def quiz(): return no_store(send_from_directory(QUIZ_DIR,'index.html'))
+
+@app.get('/quiz/version.json')
+def quiz_version(): return no_store(jsonify(ui=QUIZ_VERSION))
+
+@app.get('/quiz/<path:name>')
+def quiz_asset(name):
+    if name not in QUIZ_ASSETS: return jsonify(error='Not found'),404
+    response=send_from_directory(QUIZ_DIR,name)
+    return no_store(response) if name=='quiz-worker.js' else response
+
+@app.get('/quiz/packs.json')
+def quiz_packs():
+    import json
+    packs=[]
+    for pack_id,(origin,d) in pack_dirs().items():
+        try: data=json.loads((d/'pack.json').read_text(encoding='utf-8'))
+        except (OSError,ValueError): continue
+        episodes=data.get('episodes') if isinstance(data.get('episodes'),list) else []
+        packs.append({'id':pack_id,'title':str(data.get('title') or pack_id),'description':str(data.get('description') or ''),
+            'episodes':len(episodes),'questions':sum(len(e.get('questions') or []) for e in episodes if isinstance(e,dict)),
+            'origin':origin,'base':f'/quiz/packs/{pack_id}/'})
+    packs.sort(key=lambda p:(p['origin']!='local',p['title'].lower()))
+    return no_store(jsonify(packs=packs))
+
+@app.get('/quiz/packs/<pack_id>/<path:name>')
+def quiz_pack_file(pack_id,name):
+    entry=pack_dirs().get(pack_id)
+    if not entry: return jsonify(error='Pack not found'),404
+    if name!='pack.json' and not re.fullmatch(r'[A-Za-z0-9._/-]+\.(mp4|webm|jpg|jpeg|png|webp)',name): return jsonify(error='Not found'),404
+    response=send_from_directory(entry[1],name)
+    return no_store(response) if name=='pack.json' else response
 
 @app.get('/health')
-def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz='0.1.1')
+def health(): return jsonify(status='ok',service=SERVICE_VERSION,editor=EDITOR_VERSION,quiz=QUIZ_VERSION)
 
 @app.get('/media/<key>')
 def media(key): return send_from_directory(root,source(key).name)

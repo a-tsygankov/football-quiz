@@ -1,0 +1,946 @@
+{
+  "format": "football-quiz/pack",
+  "formatVersion": 1,
+  "id": "sample-classics",
+  "title": "Classic moments (sample)",
+  "description": "Five famous moments with placeholder clips. Replace the media files with your own Clip Studio exports.",
+  "language": "en",
+  "episodes": [
+    {
+      "id": "bergkamp-1998",
+      "eventType": "goal",
+      "intro": "A long ball, a perfect first touch, a late winner.",
+      "media": {
+        "redacted": "media/ep1-redacted.mp4",
+        "original": "media/ep1-original.mp4"
+      },
+      "facts": [
+        {
+          "id": "scorer",
+          "kind": "scorer",
+          "value": "Dennis Bergkamp",
+          "source": "https://en.wikipedia.org/wiki/1998_FIFA_World_Cup_knockout_stage",
+          "verified": true
+        },
+        {
+          "id": "teams",
+          "kind": "teams",
+          "value": "Netherlands v Argentina",
+          "source": "https://en.wikipedia.org/wiki/1998_FIFA_World_Cup_knockout_stage",
+          "verified": true
+        },
+        {
+          "id": "year",
+          "kind": "year",
+          "value": 1998,
+          "source": "https://en.wikipedia.org/wiki/1998_FIFA_World_Cup_knockout_stage",
+          "verified": true
+        },
+        {
+          "id": "winner",
+          "kind": "winner",
+          "value": "Netherlands",
+          "source": "https://en.wikipedia.org/wiki/1998_FIFA_World_Cup_knockout_stage",
+          "verified": true
+        },
+        {
+          "id": "competition",
+          "kind": "competition",
+          "value": "FIFA World Cup",
+          "source": "https://en.wikipedia.org/wiki/1998_FIFA_World_Cup_knockout_stage",
+          "verified": true
+        },
+        {
+          "id": "stage",
+          "kind": "stage",
+          "value": "Quarter-final",
+          "source": "https://en.wikipedia.org/wiki/1998_FIFA_World_Cup_knockout_stage",
+          "verified": true
+        }
+      ],
+      "reveal": "Dennis Bergkamp, 90th minute: Netherlands 2–1 Argentina, 1998 World Cup quarter-final in Marseille.",
+      "questions": [
+        {
+          "id": "scorer",
+          "prompt": "Who scored?",
+          "kind": "scorer",
+          "factId": "scorer",
+          "difficulty": 3,
+          "options": [
+            {
+              "id": "dennis-bergkamp",
+              "label": "Dennis Bergkamp",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "patrick-kluivert",
+              "label": "Patrick Kluivert",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "marc-overmars",
+              "label": "Marc Overmars",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "gabriel-batistuta",
+              "label": "Gabriel Batistuta",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "teams",
+          "prompt": "Which teams played?",
+          "kind": "teams",
+          "factId": "teams",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "netherlands-v-argentina",
+              "label": "Netherlands v Argentina",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "netherlands-v-brazil",
+              "label": "Netherlands v Brazil",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "argentina-v-england",
+              "label": "Argentina v England",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "netherlands-v-mexico",
+              "label": "Netherlands v Mexico",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "year",
+          "prompt": "Which year?",
+          "kind": "year",
+          "factId": "year",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "1998",
+              "label": "1998",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "1994",
+              "label": "1994",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "2002",
+              "label": "2002",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1990",
+              "label": "1990",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "winner",
+          "prompt": "Who won the match?",
+          "kind": "winner",
+          "factId": "winner",
+          "difficulty": 1,
+          "optional": true,
+          "options": [
+            {
+              "id": "netherlands",
+              "label": "Netherlands",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "argentina",
+              "label": "Argentina",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "netherlands-on-penalties",
+              "label": "Netherlands, on penalties",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "argentina-on-penalties",
+              "label": "Argentina, on penalties",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zidane-2002",
+      "eventType": "goal",
+      "intro": "A high ball drops at the edge of the box in a European final.",
+      "media": {
+        "redacted": "media/ep2-redacted.mp4",
+        "original": "media/ep2-original.mp4"
+      },
+      "facts": [
+        {
+          "id": "scorer",
+          "kind": "scorer",
+          "value": "Zinedine Zidane",
+          "source": "https://en.wikipedia.org/wiki/2002_UEFA_Champions_League_final",
+          "verified": true
+        },
+        {
+          "id": "teams",
+          "kind": "teams",
+          "value": "Real Madrid v Bayer Leverkusen",
+          "source": "https://en.wikipedia.org/wiki/2002_UEFA_Champions_League_final",
+          "verified": true
+        },
+        {
+          "id": "year",
+          "kind": "year",
+          "value": 2002,
+          "source": "https://en.wikipedia.org/wiki/2002_UEFA_Champions_League_final",
+          "verified": true
+        },
+        {
+          "id": "competition",
+          "kind": "competition",
+          "value": "UEFA Champions League",
+          "source": "https://en.wikipedia.org/wiki/2002_UEFA_Champions_League_final",
+          "verified": true
+        },
+        {
+          "id": "winner",
+          "kind": "winner",
+          "value": "Real Madrid",
+          "source": "https://en.wikipedia.org/wiki/2002_UEFA_Champions_League_final",
+          "verified": true
+        }
+      ],
+      "reveal": "Zinedine Zidane's volley: Real Madrid 2–1 Bayer Leverkusen, 2002 Champions League final at Hampden Park, Glasgow.",
+      "questions": [
+        {
+          "id": "scorer",
+          "prompt": "Who scored?",
+          "kind": "scorer",
+          "factId": "scorer",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "zinedine-zidane",
+              "label": "Zinedine Zidane",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "ra-l",
+              "label": "Raúl",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "lu-s-figo",
+              "label": "Luís Figo",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "michael-ballack",
+              "label": "Michael Ballack",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "teams",
+          "prompt": "Which teams played?",
+          "kind": "teams",
+          "factId": "teams",
+          "difficulty": 3,
+          "options": [
+            {
+              "id": "real-madrid-v-bayer-leverkusen",
+              "label": "Real Madrid v Bayer Leverkusen",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "real-madrid-v-valencia",
+              "label": "Real Madrid v Valencia",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "bayern-munich-v-valencia",
+              "label": "Bayern Munich v Valencia",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "juventus-v-bayer-leverkusen",
+              "label": "Juventus v Bayer Leverkusen",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "year",
+          "prompt": "Which year?",
+          "kind": "year",
+          "factId": "year",
+          "difficulty": 3,
+          "options": [
+            {
+              "id": "2002",
+              "label": "2002",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "2000",
+              "label": "2000",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "2001",
+              "label": "2001",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "2003",
+              "label": "2003",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "competition",
+          "prompt": "Which competition?",
+          "kind": "competition",
+          "factId": "competition",
+          "difficulty": 1,
+          "optional": true,
+          "options": [
+            {
+              "id": "uefa-champions-league",
+              "label": "UEFA Champions League",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "uefa-cup",
+              "label": "UEFA Cup",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "uefa-super-cup",
+              "label": "UEFA Super Cup",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "intercontinental-cup",
+              "label": "Intercontinental Cup",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "banks-1970",
+      "eventType": "save",
+      "intro": "A downward header heads for the corner.",
+      "media": {
+        "redacted": "media/ep3-redacted.mp4",
+        "original": "media/ep3-original.mp4"
+      },
+      "facts": [
+        {
+          "id": "goalkeeper",
+          "kind": "goalkeeper",
+          "value": "Gordon Banks",
+          "source": "https://en.wikipedia.org/wiki/Gordon_Banks",
+          "verified": true
+        },
+        {
+          "id": "shooter",
+          "kind": "shooter",
+          "value": "Pelé",
+          "source": "https://en.wikipedia.org/wiki/Gordon_Banks",
+          "verified": true
+        },
+        {
+          "id": "teams",
+          "kind": "teams",
+          "value": "England v Brazil",
+          "source": "https://en.wikipedia.org/wiki/Gordon_Banks",
+          "verified": true
+        },
+        {
+          "id": "year",
+          "kind": "year",
+          "value": 1970,
+          "source": "https://en.wikipedia.org/wiki/Gordon_Banks",
+          "verified": true
+        },
+        {
+          "id": "winner",
+          "kind": "winner",
+          "value": "Brazil",
+          "source": "https://en.wikipedia.org/wiki/Gordon_Banks",
+          "verified": true
+        }
+      ],
+      "reveal": "Gordon Banks saves Pelé's header: Brazil 1–0 England, 1970 World Cup group stage in Guadalajara.",
+      "questions": [
+        {
+          "id": "goalkeeper",
+          "prompt": "Who is the goalkeeper?",
+          "kind": "goalkeeper",
+          "factId": "goalkeeper",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "gordon-banks",
+              "label": "Gordon Banks",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "peter-shilton",
+              "label": "Peter Shilton",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "dino-zoff",
+              "label": "Dino Zoff",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "lev-yashin",
+              "label": "Lev Yashin",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "shooter",
+          "prompt": "Who took the header?",
+          "kind": "shooter",
+          "factId": "shooter",
+          "difficulty": 3,
+          "options": [
+            {
+              "id": "pel",
+              "label": "Pelé",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "jairzinho",
+              "label": "Jairzinho",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "tost-o",
+              "label": "Tostão",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "rivellino",
+              "label": "Rivellino",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "teams",
+          "prompt": "Which teams played?",
+          "kind": "teams",
+          "factId": "teams",
+          "difficulty": 1,
+          "options": [
+            {
+              "id": "england-v-brazil",
+              "label": "England v Brazil",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "england-v-west-germany",
+              "label": "England v West Germany",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "brazil-v-italy",
+              "label": "Brazil v Italy",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "brazil-v-uruguay",
+              "label": "Brazil v Uruguay",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "year",
+          "prompt": "Which year?",
+          "kind": "year",
+          "factId": "year",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "1970",
+              "label": "1970",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "1966",
+              "label": "1966",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1974",
+              "label": "1974",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1962",
+              "label": "1962",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "winner",
+          "prompt": "Who won the match?",
+          "kind": "winner",
+          "factId": "winner",
+          "difficulty": 3,
+          "optional": true,
+          "options": [
+            {
+              "id": "brazil",
+              "label": "Brazil",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "england",
+              "label": "England",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "draw-0-0",
+              "label": "Draw, 0–0",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "draw-1-1",
+              "label": "Draw, 1–1",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maradona-1986",
+      "eventType": "goal",
+      "intro": "A run from his own half past half a team.",
+      "media": {
+        "redacted": "media/ep4-redacted.mp4",
+        "original": "media/ep4-original.mp4"
+      },
+      "facts": [
+        {
+          "id": "scorer",
+          "kind": "scorer",
+          "value": "Diego Maradona",
+          "source": "https://en.wikipedia.org/wiki/Argentina_v_England_(1986_FIFA_World_Cup)",
+          "verified": true
+        },
+        {
+          "id": "teams",
+          "kind": "teams",
+          "value": "Argentina v England",
+          "source": "https://en.wikipedia.org/wiki/Argentina_v_England_(1986_FIFA_World_Cup)",
+          "verified": true
+        },
+        {
+          "id": "year",
+          "kind": "year",
+          "value": 1986,
+          "source": "https://en.wikipedia.org/wiki/Argentina_v_England_(1986_FIFA_World_Cup)",
+          "verified": true
+        },
+        {
+          "id": "final-score",
+          "kind": "final-score",
+          "value": "2–1",
+          "source": "https://en.wikipedia.org/wiki/Argentina_v_England_(1986_FIFA_World_Cup)",
+          "verified": true
+        }
+      ],
+      "reveal": "Diego Maradona's solo goal: Argentina 2–1 England, 1986 World Cup quarter-final at the Estadio Azteca.",
+      "questions": [
+        {
+          "id": "scorer",
+          "prompt": "Who scored?",
+          "kind": "scorer",
+          "factId": "scorer",
+          "difficulty": 1,
+          "options": [
+            {
+              "id": "diego-maradona",
+              "label": "Diego Maradona",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "jorge-valdano",
+              "label": "Jorge Valdano",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "jorge-burruchaga",
+              "label": "Jorge Burruchaga",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "gary-lineker",
+              "label": "Gary Lineker",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "teams",
+          "prompt": "Which teams played?",
+          "kind": "teams",
+          "factId": "teams",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "argentina-v-england",
+              "label": "Argentina v England",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "argentina-v-west-germany",
+              "label": "Argentina v West Germany",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "argentina-v-belgium",
+              "label": "Argentina v Belgium",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "england-v-west-germany",
+              "label": "England v West Germany",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "year",
+          "prompt": "Which year?",
+          "kind": "year",
+          "factId": "year",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "1986",
+              "label": "1986",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "1982",
+              "label": "1982",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1990",
+              "label": "1990",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1978",
+              "label": "1978",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "final-score",
+          "prompt": "What was the final score?",
+          "kind": "final-score",
+          "factId": "final-score",
+          "difficulty": 3,
+          "optional": true,
+          "options": [
+            {
+              "id": "2-1",
+              "label": "2–1",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "1-0",
+              "label": "1–0",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "2-0",
+              "label": "2–0",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "3-2",
+              "label": "3–2",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "van-basten-1988",
+      "eventType": "goal",
+      "intro": "A cross from the left, a volley from a tight angle.",
+      "media": {
+        "redacted": "media/ep5-redacted.mp4",
+        "original": "media/ep5-original.mp4"
+      },
+      "facts": [
+        {
+          "id": "scorer",
+          "kind": "scorer",
+          "value": "Marco van Basten",
+          "source": "https://en.wikipedia.org/wiki/UEFA_Euro_1988_final",
+          "verified": true
+        },
+        {
+          "id": "teams",
+          "kind": "teams",
+          "value": "Netherlands v Soviet Union",
+          "source": "https://en.wikipedia.org/wiki/UEFA_Euro_1988_final",
+          "verified": true
+        },
+        {
+          "id": "year",
+          "kind": "year",
+          "value": 1988,
+          "source": "https://en.wikipedia.org/wiki/UEFA_Euro_1988_final",
+          "verified": true
+        },
+        {
+          "id": "competition",
+          "kind": "competition",
+          "value": "UEFA European Championship",
+          "source": "https://en.wikipedia.org/wiki/UEFA_Euro_1988_final",
+          "verified": true
+        }
+      ],
+      "reveal": "Marco van Basten's volley: Netherlands 2–0 Soviet Union, Euro 1988 final in Munich.",
+      "questions": [
+        {
+          "id": "scorer",
+          "prompt": "Who scored?",
+          "kind": "scorer",
+          "factId": "scorer",
+          "difficulty": 2,
+          "options": [
+            {
+              "id": "marco-van-basten",
+              "label": "Marco van Basten",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "ruud-gullit",
+              "label": "Ruud Gullit",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "frank-rijkaard",
+              "label": "Frank Rijkaard",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "ronald-koeman",
+              "label": "Ronald Koeman",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "teams",
+          "prompt": "Which teams played?",
+          "kind": "teams",
+          "factId": "teams",
+          "difficulty": 3,
+          "options": [
+            {
+              "id": "netherlands-v-soviet-union",
+              "label": "Netherlands v Soviet Union",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "netherlands-v-west-germany",
+              "label": "Netherlands v West Germany",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "netherlands-v-republic-of-ireland",
+              "label": "Netherlands v Republic of Ireland",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "italy-v-soviet-union",
+              "label": "Italy v Soviet Union",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "year",
+          "prompt": "Which year?",
+          "kind": "year",
+          "factId": "year",
+          "difficulty": 3,
+          "options": [
+            {
+              "id": "1988",
+              "label": "1988",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "1984",
+              "label": "1984",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1992",
+              "label": "1992",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "1996",
+              "label": "1996",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        },
+        {
+          "id": "competition",
+          "prompt": "Which competition?",
+          "kind": "competition",
+          "factId": "competition",
+          "difficulty": 2,
+          "optional": true,
+          "options": [
+            {
+              "id": "uefa-european-championship",
+              "label": "UEFA European Championship",
+              "correct": true,
+              "source": "designer"
+            },
+            {
+              "id": "fifa-world-cup",
+              "label": "FIFA World Cup",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "olympic-football-tournament",
+              "label": "Olympic football tournament",
+              "correct": false,
+              "source": "designer"
+            },
+            {
+              "id": "european-cup",
+              "label": "European Cup",
+              "correct": false,
+              "source": "designer"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

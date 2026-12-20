@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/a-tsygankov/football-quiz/quiz-arena/schema/pack-v1.schema.json",
+  "title": "Football Quiz pack, format 1",
+  "description": "Mirrors quiz-arena/src/pack.ts. validatePack() adds checks JSON Schema cannot express: unique ids, distinct labels, and factId references.",
+  "type": "object",
+  "required": ["format", "formatVersion", "id", "title", "episodes"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "football-quiz/pack"},
+    "formatVersion": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "title": {"$ref": "#/$defs/text"},
+    "description": {"type": "string"},
+    "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$"},
+    "episodes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/episode"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "text": {"type": "string", "pattern": "\\S"},
+    "mediaPath": {"type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+\\.(mp4|webm|jpg|jpeg|png|webp)$"},
+    "factKind": {"enum": ["scorer", "assister", "goalkeeper", "shooter", "player", "home-team", "away-team", "teams", "winner", "final-score", "date", "year", "competition", "stage", "minute", "venue"]},
+    "episode": {
+      "type": "object",
+      "required": ["id", "eventType", "media", "facts", "reveal", "questions"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "eventType": {"enum": ["goal", "save", "penalty", "miss", "card", "skill"]},
+        "intro": {"type": "string"},
+        "media": {
+          "type": "object",
+          "required": ["redacted", "original"],
+          "additionalProperties": false,
+          "properties": {
+            "redacted": {"$ref": "#/$defs/mediaPath"},
+            "original": {"$ref": "#/$defs/mediaPath"},
+            "poster": {"$ref": "#/$defs/mediaPath"}
+          }
+        },
+        "facts": {"type": "array", "items": {"$ref": "#/$defs/fact"}},
+        "reveal": {"$ref": "#/$defs/text"},
+        "questions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/question"}}
+      }
+    },
+    "fact": {
+      "type": "object",
+      "required": ["id", "kind", "value", "verified"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/factKind"},
+        "value": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "number"}]},
+        "entityId": {"type": "string"},
+        "source": {"type": "string"},
+        "verified": {"const": true}
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": ["id", "prompt", "kind", "difficulty", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "prompt": {"$ref": "#/$defs/text"},
+        "kind": {"$ref": "#/$defs/factKind"},
+        "factId": {"$ref": "#/$defs/id"},
+        "difficulty": {"enum": [1, 2, 3, 4, 5]},
+        "optional": {"type": "boolean"},
+        "allowFiftyFifty": {"type": "boolean"},
+        "options": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/option"}, "contains": {"type": "object", "properties": {"correct": {"const": true}}, "required": ["correct"]}, "minContains": 1, "maxContains": 1}
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": ["id", "label", "correct", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "label": {"$ref": "#/$defs/text"},
+        "correct": {"type": "boolean"},
+        "source": {"enum": ["designer", "studio", "server"]},
+        "locked": {"type": "boolean"},
+        "rules": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
