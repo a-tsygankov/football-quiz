@@ -2,6 +2,7 @@ import { episodeCompetition, episodeEra, validatePack } from './pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, HINT_COST, ERA_KINDS, COMPETITION_KINDS, canLock, fiftyFiftyRemovals, maxEpisodePoints, missingRequired, potential, scoreEpisode, shuffle, } from './scoring.js';
 import { publicFromEpisode, REPORT_LABELS, REPORT_REASONS, } from './protocol.js';
 import { wireShell } from './shell.js';
+const MAX_SEATS = 8;
 const EVENT_NAMES = {
     goal: 'Goal', save: 'Save', penalty: 'Penalty', miss: 'Miss', card: 'Red card', skill: 'Skill',
 };
@@ -72,10 +73,11 @@ async function home(message = '') {
     <p>Watch a redacted clip as often as you like, answer the questions, then see the real footage and your points.</p>
     <section aria-labelledby="packsTitle"><h2 id="packsTitle">Choose a pack</h2>
       <label>Your name<input id="name" maxlength="30" placeholder="Guest" autocomplete="nickname"></label>
+      <label>Pass and play: more players on this device <small>(optional, separated by commas)</small><input id="others" maxlength="200" placeholder="Ben, Cy" autocomplete="off"></label>
       <div id="packs" class="packs" aria-busy="true"><p>Loading packs…</p></div>
       <p id="homeStatus" role="status">${esc(message)}</p>
     </section>
-    <section><h2>Play with friends</h2><p>Rooms with a shared screen and phones come in a later version.</p></section>`;
+    <section><h2>Play with friends</h2><p>On one device, type the other players in <strong>Pass and play</strong> above and take turns. With phones and a shared screen, host a <a href="/quiz/party">party room</a> (online version).</p></section>`;
     focusHeading();
     const list = $('#packs');
     try {
@@ -97,7 +99,7 @@ async function home(message = '') {
             button.onclick = () => {
                 const summary = packs.find(p => p.id === button.dataset.pack);
                 if (summary)
-                    void start(summary, ($('#name').value.trim() || 'Guest'));
+                    void start(summary, ($('#name').value.trim() || 'Guest'), undefined, others());
             };
         });
     }
@@ -106,13 +108,23 @@ async function home(message = '') {
         list.innerHTML = '<p>Packs could not be loaded. Check your connection (or that the local service is running), then reload.</p>';
     }
 }
-async function start(summary, player, preview) {
+/** Names typed for pass and play, without duplicates of each other or of the first player. */
+function others() {
+    const first = ($('#name').value.trim() || 'Guest').toLowerCase();
+    const seen = new Set([first]);
+    return $('#others').value.split(',').map(n => n.replace(/\s+/g, ' ').trim().slice(0, 30))
+        .filter(n => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).slice(0, MAX_SEATS - 1);
+}
+async function start(summary, player, preview, more = []) {
     const status = $('#homeStatus');
     status.textContent = `Opening ${summary.title}…`;
     try {
-        let game;
+        const names = [player, ...more];
+        const games = [];
         if (summary.mode === 'server') {
-            game = await cloudGame(summary, player);
+            // Each player gets their own cloud game, so the server scores everyone.
+            for (const name of names)
+                games.push(await cloudGame(summary, name));
         }
         else {
             const response = await fetch(`${summary.base}pack.json`, { cache: 'no-store' });
@@ -124,16 +136,23 @@ async function start(summary, player, preview) {
                 status.textContent = `This pack has ${errors.length} problem${errors.length > 1 ? 's' : ''}: ${errors.slice(0, 3).join('; ')}`;
                 return;
             }
-            game = localGame(data, summary.base ?? '');
+            for (const _ of names)
+                games.push(localGame(data, summary.base ?? ''));
         }
         if (preview?.episode) {
-            game.episodes = game.episodes.filter(ep => ep.id === preview.episode);
-            if (!game.episodes.length) {
+            for (const game of games)
+                game.episodes = game.episodes.filter(ep => ep.id === preview.episode);
+            if (!games[0].episodes.length) {
                 status.textContent = `${summary.title} has no saved episode "${preview.episode}". Save it in Clip Studio first.`;
                 return;
             }
         }
-        session = { game, summary, player, index: 0, total: 0, streak: 0, bestStreak: 0, results: [], ...(preview ? { preview: true } : {}) };
+        const fresh = (game, name) => ({ game, player: name, total: 0, streak: 0, bestStreak: 0, results: [] });
+        session = { ...fresh(games[0], player), summary, index: 0, ...(preview ? { preview: true } : {}) };
+        if (names.length > 1) {
+            session.seats = names.map((name, i) => fresh(games[i], name));
+            session.turn = 0;
+        }
         intro();
     }
     catch (error) {
@@ -144,7 +163,7 @@ async function start(summary, player, preview) {
 function progressBar(s) {
     const n = s.game.episodes.length;
     return `${s.preview ? `<p class="preview-note" role="note"><span class="pill">Preview</span> ${esc(s.summary.title)}, as a player sees it. Nothing is saved.</p>` : ''}
-    <div class="row"><small>EPISODE ${s.index + 1} / ${n}</small><small>${plain(s.total)}</small></div>
+    <div class="row"><small>EPISODE ${s.index + 1} / ${n}</small><small>${s.seats ? esc(s.player) + ' · ' : ''}${plain(s.total)}</small></div>
     <div class="progress" role="progressbar" aria-label="Pack progress" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${s.index + 1}"><i style="width:${(100 * (s.index + 1)) / n}%"></i></div>`;
 }
 function intro() {
@@ -158,13 +177,91 @@ function intro() {
       <dl class="facts">
         <div><dt>Questions</dt><dd>${ep.questions.length}${optional ? ` (${optional} optional)` : ''}</dd></div>
         <div><dt>Up to</dt><dd>${plain(maxEpisodePoints(ep))}</dd></div>
-        ${s.streak ? `<div><dt>Streak</dt><dd>${s.streak} perfect</dd></div>` : ''}
+        ${s.streak && !s.seats ? `<div><dt>Streak</dt><dd>${s.streak} perfect</dd></div>` : ''}
       </dl>
       <p>The clip is redacted. Replay it as often as you like before you lock your answers.</p>
-      <button id="watch">Watch and answer</button>
+      ${s.seats ? `<p>Players take turns on this device: ${esc(s.seats.map(x => x.player).join(', '))}. Nobody sees the answers until everyone has locked in.</p>
+        <button id="watch">Start with ${esc(s.seats[0].player)}</button>` : '<button id="watch">Watch and answer</button>'}
     </section>`;
     focusHeading();
-    $('#watch').onclick = play;
+    $('#watch').onclick = s.seats ? () => takeTurn(0) : play;
+}
+// ---------- Pass and play ----------
+const seatState = (s) => ({ game: s.game, player: s.player, total: s.total, streak: s.streak, bestStreak: s.bestStreak, results: s.results });
+/** Hands the device to the next player: their scores move into the session, without showing anyone's answers. */
+function takeTurn(turn) {
+    const s = session;
+    Object.assign(s.seats[s.turn], seatState(s));
+    s.turn = turn;
+    Object.assign(s, seatState(s.seats[turn]));
+    round = undefined;
+    app.innerHTML = `${progressBar(s)}
+    <h1 tabindex="-1">Pass the device to ${esc(s.player)}</h1>
+    <section class="intro"><p class="lead">${esc(s.player)}, it's your turn. Your answers stay hidden from the others.</p>
+      <button id="ready">I'm ${esc(s.player)}, show the clip</button></section>`;
+    focusHeading();
+    $('#ready').onclick = play;
+}
+/** Locks the current player's answers; the reveal waits for the last player. */
+async function lockTurn() {
+    const s = session;
+    const r = round;
+    if (r.busy)
+        return;
+    r.busy = true;
+    renderRound('#lock');
+    try {
+        r.outcome = await s.game.lock(r.episode, r.answers, used(r), s.streak);
+    }
+    catch (error) {
+        r.busy = false;
+        renderRound('#lock', `${error.message} Try again.`);
+        return;
+    }
+    r.busy = false;
+    s.total += r.outcome.result.total;
+    s.streak = r.outcome.result.streak;
+    s.bestStreak = Math.max(s.bestStreak, s.streak);
+    s.results.push({ episode: r.episode, result: r.outcome.result, reveal: r.outcome.reveal });
+    Object.assign(s.seats[s.turn], seatState(s), { pending: r });
+    if (s.turn + 1 < s.seats.length)
+        takeTurn(s.turn + 1);
+    else
+        groupReveal();
+}
+/** Everyone has locked in: the original clip, the answers and each player's points. */
+function groupReveal() {
+    const s = session;
+    const seats = s.seats;
+    const first = seats[0].pending;
+    const ep = first.episode;
+    const ranked = [...seats].sort((a, b) => b.total - a.total);
+    round = first;
+    app.innerHTML = `${progressBar(s)}
+    <h1 tabindex="-1">${esc(EVENT_NAMES[ep.eventType])}: the answers</h1>
+    ${videoBlock(ep, 'original')}
+    <section class="reveal" aria-labelledby="revealTitle">
+      <h2 id="revealTitle" tabindex="-1">Everyone has locked in</h2>
+      <p class="lead">${esc(first.outcome.reveal)}</p>
+      <table class="results"><thead><tr><th>Player</th><th>This episode</th><th>Total</th></tr></thead><tbody>
+        ${ranked.map(x => `<tr><td>${esc(x.player)}${x.pending.outcome.result.perfect ? ' <span class="pill">Perfect</span>' : ''}</td><td>${pts(x.pending.outcome.result.total)}</td><td>${plain(x.total)}</td></tr>`).join('')}
+      </tbody></table>
+    </section>
+    ${ep.questions.map((q, i) => {
+        const right = first.outcome.correct[q.id];
+        const label = (id) => q.options.find(o => o.id === id)?.label ?? '';
+        return `<section class="question"><h3><span class="num">${i + 1}</span> ${esc(q.prompt)}</h3>
+        <p>Answer: <strong>${esc(label(right))}</strong></p>
+        <ul class="seat-picks">${seats.map(x => {
+            const picked = x.pending.answers[q.id]?.optionId;
+            const res = x.pending.outcome.result.questions.find(y => y.questionId === q.id);
+            return `<li>${esc(x.player)}: ${picked ? `${picked === right ? '✓' : '✗'} ${esc(label(picked))}` : 'skipped'}${res ? ` · ${pts(res.delta)}` : ''}</li>`;
+        }).join('')}</ul></section>`;
+    }).join('')}
+    <button type="button" id="next">${s.index === s.game.episodes.length - 1 ? 'See final scores' : 'Next episode'}</button>`;
+    wireVideo();
+    $('#next').onclick = next;
+    $('#revealTitle').focus();
 }
 // ---------- Play ----------
 const used = (r) => ({ era: r.eraUsed, competition: !!r.competitionUsed });
@@ -351,7 +448,7 @@ function wireAnswers() {
             app.querySelector(`#card-${CSS.escape(missing[0].id)} input:not(:disabled)`)?.focus();
             return;
         }
-        void lock();
+        void (session.seats ? lockTurn() : lock());
     };
 }
 // ---------- Reveal ----------
@@ -396,6 +493,14 @@ function revealSummary() {
 function next() {
     const s = session;
     s.index++;
+    if (s.seats) {
+        for (const seat of s.seats)
+            delete seat.pending;
+        // Each episode starts with the first player; the intro shows their score.
+        Object.assign(s.seats[s.turn], seatState(s));
+        s.turn = 0;
+        Object.assign(s, seatState(s.seats[0]));
+    }
     if (s.index < s.game.episodes.length)
         intro();
     else
@@ -404,6 +509,10 @@ function next() {
 // ---------- Summary ----------
 function finish() {
     const s = session;
+    if (s.seats) {
+        finishSeats();
+        return;
+    }
     const best = s.results
         .flatMap(({ episode, result }) => result.questions.filter(q => q.correct).map(q => episode.questions.find(x => x.id === q.questionId)))
         .sort((a, b) => b.difficulty - a.difficulty)[0];
@@ -420,6 +529,25 @@ function finish() {
     $('#player').textContent = s.player;
     focusHeading();
     $('#again').onclick = () => void start(s.summary, s.player, s.preview ? { episode: previewEpisode() } : undefined).catch(() => { });
+    $('#packsBack').onclick = () => void home();
+}
+/** Pass and play: the final table for everyone who took turns. */
+function finishSeats() {
+    const s = session;
+    const seats = s.seats;
+    const ranked = [...seats].sort((a, b) => b.total - a.total);
+    const top = ranked.filter(x => x.total === ranked[0].total);
+    app.innerHTML = `<h1 tabindex="-1">Final whistle</h1>
+    <section><h2 id="winner"></h2>
+      <table class="results"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Best streak</th></tr></thead><tbody>
+        ${ranked.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.player)}</td><td>${plain(x.total)}</td><td>${x.bestStreak}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="row"><button id="again">Play again</button><button class="secondary" id="packsBack">Other packs</button></div>
+      <p id="homeStatus" role="status"></p>
+    </section>`;
+    $('#winner').textContent = top.length > 1 ? `A draw: ${top.map(x => x.player).join(' and ')}` : `${top[0].player} wins`;
+    focusHeading();
+    $('#again').onclick = () => void start(s.summary, seats[0].player, s.preview ? { episode: previewEpisode() } : undefined, seats.slice(1).map(x => x.player)).catch(() => { });
     $('#packsBack').onclick = () => void home();
 }
 // ---------- Updates and install ----------

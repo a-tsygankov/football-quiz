@@ -6,6 +6,10 @@ Open <http://127.0.0.1:8765/quiz/> while the Clip Studio service is running. The
 
 The same app is also served by the cloud Worker (see [cloud/README.md](../cloud/README.md)). There, packs are listed with `"mode": "server"`: the browser gets questions without the answers, hints and lock-in go to `/api/games/…`, and the server scores with this same `scoring.ts`. Clip URLs are signed and expire after six hours; the original clip's URL is only sent after lock-in. Local packs keep scoring in the browser.
 
+## Pass and play
+
+Several players can share one device. On the home screen, type your name, then the other players under **Pass and play** (separated by commas), and pick a pack. For each episode every player takes a turn: the device asks to be passed on, the player watches the redacted clip and locks in, and nobody sees the answers until the last player has locked in. Then everyone sees the original clip, the answers, what each player picked and the points. Hints, double or nothing and streaks work per player. It works with local packs offline; with an online pack each player gets their own server-scored game.
+
 ## Party rooms
 
 `/quiz/party` on the online version runs a party game. The host picks a published pack and a rule preset, then puts the page on a TV or laptop: it shows a QR code and a four-letter room code. Players join on their phones with their name. For each episode the shared screen plays the redacted clip and shows the questions; phones show the same questions (also with the clip, to rewatch) with 50/50, the era and competition hints and double or nothing. The reveal waits until every connected player has locked in, or the timer ends, or the host closes answers; then everyone sees the original clip, the right answers, how many picked each option, and the points. The host can pause answering (the timer stands still and phones wait) and resume it. After the reveal, each phone can report a question, as in online solo games. A phone that drops or reloads rejoins with its seat and score, and so does anyone who types the name of an offline player.
