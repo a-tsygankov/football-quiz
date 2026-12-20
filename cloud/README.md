@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.5.0
+# Football Quiz cloud 0.6.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -23,7 +23,7 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | `POST /api/games/:id/episodes/:eid/report` | Player | After lock-in, flags one question (`{questionId, reason}`, reason `wrong`, `unclear` or `easy`). One report per question and game; a new one replaces it. |
 | `GET /media/clips/…?exp&sig` | Player | A signed clip (HMAC, 6 hours), with Range support. |
 | `POST /api/rooms` | Host | Creates a room from a pack and rules (`{packId, rules}`); returns the code, the host token and the join link. Everyone in a room sees the same option order. |
-| `GET /api/rooms/<code>/ws` | Host, players | The room's WebSocket. The first message says hello as host (with the token) or as a player (name, or the token to rejoin). |
+| `GET /api/rooms/<code>/ws` | Host, players | The room's WebSocket. The first message says hello as host (with the token) or as a player (name, or the token to rejoin). The host then sends `start`, `pause`, `resume`, `close`, `next`, `finish` or `kick`; players send `hint`, `lock`, `sips` or, after a reveal, `report`. A report is stored in `quiz_question_reports` at once, one per question for each player in the room. |
 | `GET /api/rooms/<code>/qr.svg` | Shared screen | QR code of the join link. |
 | `GET /api/rooms/recent` | Anyone | The last 20 finished rooms. |
 | `HEAD/PUT /api/studio/clips/<sha256>.<ext>` | Clip Studio | Checks or uploads one clip (at most 80 MB). The hash is verified. |

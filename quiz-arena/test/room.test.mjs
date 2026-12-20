@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createRoom, join, start, hint, lock, tick, next, finish, kick, setConnected, settleSips, rulesFrom, view, waitingFor, standings, RoomError, PRESETS} from '../app/room.js';
+import {createRoom, join, start, hint, lock, tick, next, finish, kick, setConnected, settleSips, rulesFrom, view, waitingFor, standings, RoomError, PRESETS, pause, resume, closeAnswers, report} from '../app/room.js';
 
 const pack = JSON.parse(readFileSync(new URL('../packs/sample-classics/pack.json', import.meta.url), 'utf8'));
 const correct = q => q.options.find(o => o.correct).id;
@@ -215,4 +215,52 @@ test('teams with sudden death end when one team is left', () => {
   assert.equal(ben.eliminated && dee.eliminated, true);
   next(r, 2);
   assert.equal(r.phase, 'final');
+});
+
+test('the host can pause: answers and hints wait, the timer stands still, then resumes', () => {
+  const [r, [ann, ben]] = room(PRESETS.blitz, ['Ann', 'Ben']);
+  start(r, 0);
+  const ep = r.episodes[0];
+  lock(r, ann.id, all(ep, correct), 1_000);
+  pause(r, 10_000);
+  assert.equal(view(r, {host: true}, 12_000).round.pausedAt, 10_000);
+  assert.throws(() => lock(r, ben.id, all(ep, correct), 11_000), /paused/);
+  assert.throws(() => hint(r, ben.id, {type: 'era'}, Math.random), /paused/);
+  tick(r, 60_000); // past the old deadline, but paused
+  assert.equal(r.phase, 'answering');
+  resume(r, 70_000); // 60 s paused: the deadline moves from 45 s to 105 s
+  assert.equal(r.round.deadline, 105_000);
+  assert.equal(view(r, {host: true}, 70_000).round.pausedAt, undefined);
+  tick(r, 104_999);
+  assert.equal(r.phase, 'answering');
+  lock(r, ben.id, all(ep, correct), 80_000);
+  assert.equal(r.phase, 'reveal');
+});
+
+test('closing answers works while paused', () => {
+  const [r, [ann]] = room(PRESETS.classic, ['Ann', 'Ben']);
+  start(r, 0);
+  lock(r, ann.id, all(r.episodes[0], correct), 1);
+  pause(r, 2);
+  closeAnswers(r, 3);
+  assert.equal(r.phase, 'reveal');
+  assert.equal(r.round.pausedAt, null);
+  assert.throws(() => pause(r, 4), /Only answering/);
+});
+
+test('players report a question after the reveal; it shows on their own view only', () => {
+  const [r, [ann, ben]] = room(PRESETS.classic, ['Ann', 'Ben']);
+  start(r, 0);
+  const ep = r.episodes[0];
+  assert.throws(() => report(r, ann.id, 'scorer', 'wrong'), /after the reveal/);
+  lock(r, ann.id, all(ep, correct), 1);
+  lock(r, ben.id, all(ep, wrong), 2);
+  assert.throws(() => report(r, ann.id, 'scorer', 'nonsense'), /Unknown reason/);
+  assert.throws(() => report(r, ann.id, 'nope', 'wrong'), /Unknown question/);
+  report(r, ann.id, 'scorer', 'easy');
+  assert.deepEqual(report(r, ann.id, 'scorer', 'wrong'), {episodeId: ep.id, version: 1, questionId: 'scorer', reason: 'wrong'});
+  assert.deepEqual(view(r, {playerId: ann.id}, 3).you.reports, {scorer: 'wrong'});
+  assert.equal(view(r, {playerId: ben.id}, 3).you.reports, undefined);
+  next(r, 4);
+  assert.equal(view(r, {playerId: ann.id}, 5).you.reports, undefined); // a new episode
 });

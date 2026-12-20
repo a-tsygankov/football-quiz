@@ -1,10 +1,7 @@
 import { episodeCompetition, episodeEra, validatePack } from './pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, HINT_COST, ERA_KINDS, COMPETITION_KINDS, canLock, fiftyFiftyRemovals, maxEpisodePoints, missingRequired, potential, scoreEpisode, shuffle, } from './scoring.js';
-import { publicFromEpisode, REPORT_REASONS, } from './protocol.js';
+import { publicFromEpisode, REPORT_LABELS, REPORT_REASONS, } from './protocol.js';
 import { wireShell } from './shell.js';
-const REPORT_LABELS = {
-    wrong: 'The answer is wrong', unclear: 'The question is unclear', easy: 'The clip gives it away',
-};
 const EVENT_NAMES = {
     goal: 'Goal', save: 'Save', penalty: 'Penalty', miss: 'Miss', card: 'Red card', skill: 'Skill',
 };

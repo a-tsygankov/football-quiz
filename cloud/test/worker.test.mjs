@@ -241,6 +241,14 @@ test('a party room: join by code, wait for everyone, reveal together, record the
   ann.send({type: 'hint', request: {type: 'fiftyFifty', questionId: 'scorer'}});
   const hinted = await ann.state(v => v.you.entry?.removed?.scorer);
   assert.equal(hinted.view.you.entry.removed.scorer.length, 2);
+  // The host pauses: phones cannot lock in until it resumes.
+  host.send({type: 'pause'});
+  await ann.state(v => v.round?.pausedAt);
+  ann.send({type: 'lock', answers: right});
+  assert.match((await ann.next(m => m.type === 'error')).message, /paused/);
+  ann.inbox.length = 0; // only states after the resume count below
+  host.send({type: 'resume'});
+  await ann.state(v => v.round.pausedAt === undefined);
   ann.send({type: 'lock', answers: right});
   await host.state(v => v.players.find(p => p.name === 'Ann').locked && v.phase === 'answering');
   ben.send({type: 'lock', answers: wrongA});
@@ -252,6 +260,11 @@ test('a party room: join by code, wait for everyone, reveal together, record the
   // 150 (50/50 on a 300 question) + 200 + 200 = 550, +10% for a perfect episode = 605.
   assert.equal(out.outcomes[annId].total, 605);
   assert.equal(out.picks.scorer['dennis-bergkamp'], 1);
+  // After the reveal Ann reports a question; it is stored like a solo game's report.
+  ann.send({type: 'report', questionId: 'scorer', reason: 'unclear'});
+  assert.deepEqual((await ann.state(v => v.you.reports)).view.you.reports, {scorer: 'unclear'});
+  const partyReports = await (await studio('/api/studio/packs/party-pack/stats')).json();
+  assert.deepEqual(partyReports.episodes['bergkamp-1998'].questions.scorer.reports, {unclear: 1});
 
   // Ben's phone drops and comes back with the same name; his seat and score are kept.
   const benId = (await ben.state()).view.you?.id ?? revealed.view.players.find(p => p.name === 'Ben').id;
@@ -292,7 +305,7 @@ test('studio stats report answers per question of the published versions', async
   assert.equal((await call('/api/studio/packs/party-pack/stats')).status, 401);
   const d = await (await studio('/api/studio/packs/party-pack/stats')).json();
   // The party test above: Ann right and Ben wrong on the first episode's scorer.
-  assert.deepEqual(d.episodes['bergkamp-1998'].questions.scorer, {answered: 2, correct: 1});
+  assert.deepEqual(d.episodes['bergkamp-1998'].questions.scorer, {answered: 2, correct: 1, reports: {unclear: 1}});
   assert.equal(d.episodes['bergkamp-1998'].version, 1);
   assert.equal((await studio('/api/studio/packs/nope/stats')).status, 404);
 });

@@ -3,6 +3,7 @@
 // tests run the same code. Every function takes `now` in milliseconds.
 import { episodeCompetition, episodeEra } from './pack.js';
 import { canLock, fiftyFiftyRemovals, scoreEpisode } from './scoring.js';
+import { REPORT_REASONS } from './protocol.js';
 export const PRESET_IDS = ['classic', 'blitz', 'teams', 'suddenDeath', 'pub'];
 export const TEAM_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
 export const PRESETS = {
@@ -140,8 +141,48 @@ export function start(room, now) {
 const episode = (room) => {
     if (room.phase !== 'answering' || !room.round)
         throw new RoomError('Answers are closed.');
+    if (room.round.pausedAt != null)
+        throw new RoomError('The host paused the game. Wait for it to resume.');
     return room.episodes[room.round.index];
 };
+/** The host stops the clock; players cannot answer or use hints until it resumes. */
+export function pause(room, now) {
+    if (room.phase !== 'answering' || !room.round)
+        throw new RoomError('Only answering can be paused.');
+    room.round.pausedAt ??= now;
+}
+/** Resumes answering; a timer gets back the time it was paused. */
+export function resume(room, now) {
+    const round = room.round;
+    if (room.phase !== 'answering' || !round || round.pausedAt == null)
+        return;
+    if (round.deadline != null)
+        round.deadline += now - round.pausedAt;
+    round.pausedAt = null;
+    maybeReveal(room, now);
+}
+/** The host closes answers early: a reveal for whoever has locked in, paused or not. */
+export function closeAnswers(room, now) {
+    if (room.phase !== 'answering' || !room.round)
+        return;
+    room.round.pausedAt = null;
+    reveal(room, now);
+}
+/** A player flags a question of the episode just revealed. A second report on the same question replaces the first. */
+export function report(room, playerId, questionId, reason) {
+    const round = room.round;
+    if (!round?.outcomes)
+        throw new RoomError('Questions can be reported after the reveal.');
+    findPlayer(room, playerId);
+    const ep = room.episodes[round.index];
+    const q = ep.questions.find(x => x.id === questionId);
+    if (!q)
+        throw new RoomError('Unknown question.');
+    if (!REPORT_REASONS.includes(reason))
+        throw new RoomError('Unknown reason.');
+    ((room.reports ??= {})[playerId] ??= {})[`${round.index}:${q.id}`] = reason;
+    return { episodeId: ep.id, version: room.refs[round.index][1], questionId: q.id, reason: reason };
+}
 const entryFor = (room, playerId) => {
     const round = room.round;
     return (round.entries[playerId] ??= { answers: {}, eraUsed: false, removed: {}, lockedAt: null });
@@ -226,12 +267,12 @@ export function waitingFor(room) {
     return active(room).filter(p => p.connected && room.round.entries[p.id]?.lockedAt == null);
 }
 function maybeReveal(room, now) {
-    if (room.phase === 'answering' && active(room).some(p => p.connected) && waitingFor(room).length === 0)
+    if (room.phase === 'answering' && room.round?.pausedAt == null && active(room).some(p => p.connected) && waitingFor(room).length === 0)
         reveal(room, now);
 }
 /** Called on a timer: reveals once the deadline passes. */
 export function tick(room, now) {
-    if (room.phase === 'answering' && room.round?.deadline != null && now >= room.round.deadline)
+    if (room.phase === 'answering' && room.round?.pausedAt == null && room.round?.deadline != null && now >= room.round.deadline)
         reveal(room, now);
 }
 /**
@@ -412,7 +453,7 @@ export function view(room, who, now) {
             members: standings(room).filter(p => p.team === t).map(p => p.id),
         })).sort((a, b) => b.score - a.score || a.index - b.index) : null,
         round: round && ep ? {
-            index: round.index, deadline: round.deadline,
+            index: round.index, deadline: round.deadline, ...(round.pausedAt != null ? { pausedAt: round.pausedAt } : {}),
             episode: { id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra: !!episodeEra(ep), ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), questions: publicQuestions(ep) },
             ...(revealed ? {
                 reveal: {
@@ -437,6 +478,9 @@ export function view(room, who, now) {
                 hintsLeft: room.rules.hintsPerGame === null ? null : Math.max(0, room.rules.hintsPerGame - p.hintsUsed),
                 entry: round?.entries[p.id] ?? null,
             };
+        const mine = p && round ? Object.entries(room.reports?.[p.id] ?? {}).filter(([k]) => k.startsWith(`${round.index}:`)) : [];
+        if (out.you && mine.length)
+            out.you.reports = Object.fromEntries(mine.map(([k, reason]) => [k.slice(k.indexOf(':') + 1), reason]));
         const entry = (p ? round?.entries[p.id] : undefined);
         if (out.you && ep && (entry?.eraUsed || entry?.competitionUsed)) {
             out.you.hints = {

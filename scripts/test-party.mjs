@@ -63,6 +63,13 @@ try {
     await host.getByRole('heading', {name: `Episode ${i + 1} of ${pack.episodes.length}`}).waitFor();
     await host.waitForFunction(() => document.querySelector('#clip')?.readyState >= 2);
     assert.match(await host.locator('#clip').getAttribute('src'), /\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=/);
+    if (i === 2) {
+      // The host pauses: phones say so, then answering resumes.
+      await host.getByRole('button', {name: 'Pause'}).click();
+      await phones[0].page.getByText('The host paused the game.').waitFor();
+      await host.getByRole('button', {name: 'Resume'}).click();
+      await phones[0].page.getByRole('button', {name: 'Lock in answers'}).waitFor();
+    }
     for (const [p, phone] of phones.entries()) {
       const page = phone.page;
       // Episode 2: Cy's phone reloads mid-answer and rejoins with the same seat.
@@ -92,6 +99,9 @@ try {
     if (i === 0) {
       // 150 (50/50) + 200 + 200 = 550, +10% perfect = 605.
       await phones[0].page.locator('.points').filter({hasText: '+605 pts'}).waitFor();
+      // Ben reports a question after the reveal.
+      await phones[1].page.getByLabel(/Something off/).first().selectOption('wrong');
+      await phones[1].page.getByText('Reported: the answer is wrong. Thanks.').waitFor();
     }
     await host.getByRole('button', {name: i + 1 < pack.episodes.length ? 'Next episode' : 'See final scores'}).click();
   }

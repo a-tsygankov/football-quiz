@@ -2,7 +2,7 @@
 // Durable Object over a WebSocket (cloud/src/room.ts); the rules live in room.ts.
 
 import { BASE_POINTS, DIFFICULTY_LABELS } from './scoring.js';
-import type { PublicQuestion } from './protocol.js';
+import { REPORT_LABELS, REPORT_REASONS, type PublicQuestion } from './protocol.js';
 import { PRESETS, PRESET_IDS, PRESET_LABELS, TEAM_NAMES, type PresetId, type RoomView, type Rules } from './room.js';
 import { wireShell } from './shell.js';
 
@@ -101,15 +101,16 @@ function placeVideo(slot: HTMLElement | null, src: string | undefined, label: st
   slot.replaceChildren(v);
 }
 
-function timerText(deadline: number | null) {
-  if (deadline === null) return '';
-  const left = Math.max(0, Math.ceil((deadline - (Date.now() + clockOffset)) / 1000));
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+/** Time left; while paused it stands at what was left when the host paused. */
+function timerText(deadline: number | null, pausedAt?: number) {
+  if (deadline === null) return pausedAt !== undefined ? 'Paused' : '';
+  const left = Math.max(0, Math.ceil((deadline - (pausedAt ?? Date.now() + clockOffset)) / 1000));
+  return `${pausedAt !== undefined ? 'Paused · ' : ''}${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 }
 setInterval(() => {
   const el = document.querySelector<HTMLElement>('#timer');
   const d = latest?.view.round?.deadline ?? null;
-  if (el && latest?.view.phase === 'answering' && d !== null) {
+  if (el && latest?.view.phase === 'answering' && d !== null && latest.view.round?.pausedAt === undefined) {
     el.textContent = timerText(d);
     el.classList.toggle('low', d - (Date.now() + clockOffset) < 10_000);
   }
@@ -265,12 +266,13 @@ function hostScreen(token: string) {
       const waiting = v.players.filter(p => !p.eliminated && p.connected && !p.locked).length;
       app.innerHTML = `${head}
         <div class="stage"><div>
-          <div class="row"><h2>Episode ${r.index + 1} of ${v.episodeCount}</h2><span id="timer" class="timer">${timerText(r.deadline)}</span></div>
+          <div class="row"><h2>Episode ${r.index + 1} of ${v.episodeCount}</h2><span id="timer" class="timer">${timerText(r.deadline, r.pausedAt)}</span></div>
           ${r.episode.intro ? `<p class="lead">${esc(r.episode.intro)}</p>` : ''}
           <figure class="clip" id="videoSlot"></figure>
           ${questionList(r.episode.questions)}
         </div><aside>
           <section><h2>${waiting ? `Waiting for ${waiting}` : 'Everyone is in'}</h2>${board(v, { status: true, kick: true })}</section>
+          ${r.pausedAt !== undefined ? '<p class="lead" role="status">Paused. Phones cannot answer until you resume.</p><button id="resume">Resume</button>' : '<button id="pause" class="secondary">Pause</button>'}
           <button id="close" class="secondary">Close answers now</button> <button id="end" class="link">End the game</button>
         </aside></div>`;
       placeVideo(document.getElementById('videoSlot'), media?.redacted, 'Redacted clip');
@@ -306,6 +308,8 @@ function hostScreen(token: string) {
     on('start', () => send({ type: 'start' }));
     on('next', () => send({ type: 'next' }));
     on('close', () => send({ type: 'close' }));
+    on('pause', () => send({ type: 'pause' }));
+    on('resume', () => send({ type: 'resume' }));
     on('end', () => { if (confirm('End the game for everyone now?')) send({ type: 'finish' }); });
     document.querySelectorAll<HTMLButtonElement>('[data-kick]').forEach(b => { b.onclick = () => send({ type: 'kick', playerId: b.dataset.kick }); });
   };
@@ -371,18 +375,20 @@ function phone() {
       app.innerHTML = `${head}<section><p class="lead">You're in room ${code}. Waiting for the host to start.</p><p><small>${esc(describeRules(v.rules))}</small></p></section>${board(v, { you: me.id })}`;
     } else if (v.phase === 'answering' && r) {
       const entry = me.entry;
-      if (player?.eliminated) {
+      if (r.pausedAt !== undefined && !player?.eliminated) {
+        app.innerHTML = `${head}<section><p class="lead" role="status">The host paused the game. Your answers so far are kept.</p><span id="timer" class="timer">${timerText(r.deadline, r.pausedAt)}</span></section>`;
+      } else if (player?.eliminated) {
         app.innerHTML = `${head}<section><p class="lead">You're out of this game. Watch the big screen and cheer.</p></section>${board(v, { you: me.id })}`;
       } else if (entry?.lockedAt) {
         const waiting = v.players.filter(p => !p.eliminated && p.connected && !p.locked).length;
-        app.innerHTML = `${head}<section><p class="lead">Locked in. ${waiting ? `Waiting for ${waiting} more.` : 'Revealing…'}</p><span id="timer" class="timer">${timerText(r.deadline)}</span></section>`;
+        app.innerHTML = `${head}<section><p class="lead">Locked in. ${waiting ? `Waiting for ${waiting} more.` : 'Revealing…'}</p><span id="timer" class="timer">${timerText(r.deadline, r.pausedAt)}</span></section>`;
       } else {
         const d = draftFor(r.episode.id);
         const removed = entry?.removed ?? {};
         const hintsLeft = me.hintsLeft;
         const canHint = hintsLeft === null || hintsLeft > 0;
         app.innerHTML = `${head}
-          <div class="row"><strong>Episode ${r.index + 1} of ${v.episodeCount}</strong><span id="timer" class="timer">${timerText(r.deadline)}</span></div>
+          <div class="row"><strong>Episode ${r.index + 1} of ${v.episodeCount}</strong><span id="timer" class="timer">${timerText(r.deadline, r.pausedAt)}</span></div>
           ${r.episode.intro ? `<p>${esc(r.episode.intro)}</p>` : ''}
           <figure class="clip" id="videoSlot"></figure>
           ${r.episode.hasEra ? `<p>${entry?.eraUsed ? `<span class="pill">Era: ${esc(me.hints?.era ?? 'hint used')}</span>` : `<button class="chip" id="era" ${canHint ? '' : 'disabled'}>Era hint (−25%)</button>`}</p>` : ''}
@@ -436,10 +442,17 @@ function phone() {
           const label = (id?: string) => q.options.find(x => x.id === id)?.label ?? '';
           const said = o?.teamAnswers ? (team ? `${team === right ? '✓' : '✗'} Your team said ${esc(label(team))}${mine && mine !== team ? ` (you said ${esc(label(mine))})` : ''}.` : 'Your team did not answer.')
             : mine ? `${mine === right ? '✓' : '✗'} You said ${esc(label(mine))}.` : 'Not answered.';
-          return `<div class="question"><strong>${esc(q.prompt)}</strong><p>${said} Answer: <strong>${esc(label(right))}</strong></p></div>`;
+          const reported = me.reports?.[q.id];
+          const reportBox = reported
+            ? `<p><small role="status">Reported: ${esc(REPORT_LABELS[reported].toLowerCase())}. Thanks.</small></p>`
+            : `<label class="small report">Something off? <select data-report="${esc(q.id)}"><option value="">Report this question…</option>${REPORT_REASONS.map(x => `<option value="${x}">${REPORT_LABELS[x]}</option>`).join('')}</select></label>`;
+          return `<div class="question"><strong>${esc(q.prompt)}</strong><p>${said} Answer: <strong>${esc(label(right))}</strong></p>${reportBox}</div>`;
         }).join('')}
         <p><small>The host moves on to the next episode.</small></p>`;
       placeVideo(document.getElementById('videoSlot'), media?.original, 'Original clip');
+      app.querySelectorAll<HTMLSelectElement>('[data-report]').forEach(select => {
+        select.onchange = () => { if (select.value) send({ type: 'report', questionId: select.dataset.report, reason: select.value }); };
+      });
       const drink = document.getElementById('drink');
       if (drink) drink.onclick = () => send({ type: 'sips', skip: false });
       const skip = document.getElementById('skip');
