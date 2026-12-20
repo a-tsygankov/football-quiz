@@ -174,7 +174,9 @@ Andrey's first real publish failed with 403 on HEAD /api/studio/clips/<hash>.mp4
 ## Quiz Arena 0.5.2: publish a saved pack without footage
 After a restart Andrey could not publish an already saved pack: the Publish button only rendered with footage imported and an episode selected. The Quiz questions panel now shows the pack picker and Publish with no footage (summary reads "Import footage, or publish a saved pack"). test-studio-quiz opens a fresh editor page, picks the saved pack and publishes it.
 
-## Editor 0.10.0, service 0.14.0: rendering in the browser, no FFmpeg
+## Editor 0.10.0, service 0.14.0, Quiz Arena 0.5.3: rendering in the browser, no FFmpeg
+Quiz Arena 0.5.3 carries the studio panel changes this release needs: the AI helper sends frames from the page for browser-only sources, and the panel hands each episode's masks to the editor for the live preview and for exports.
+
 The editor now imports, filters, encodes and zips MP4 and MOV files in the browser (`clip-studio/browser/`): WebCodecs decodes and encodes H.264, WebGL2 runs crop, night pitch (luma blur and tone curve with the notch following the grass), neutral uniforms, grayscale, masks, transitions, resize and the caption fill (push-pull on a mip chain), and plain JavaScript demuxes MP4 (progressive and fragmented), writes fast-start MP4 and stored ZIPs. Local files are never uploaded. YouTube downloads skip FFmpeg (`/import?raw=1` prefers one H.264 MP4 stream) and open in the browser. Quiz saves render both clips in the browser and upload them; the service checks them first (`check: true`) and then only stores them. The AI helper gets its frames from the page. FFmpeg is now optional: the service renderer stays for other containers, older browsers and `?engine=service`. The editor's service worker keeps the editor shell, so the installed app edits local files while the service is stopped.
 
 Verified on macOS (Apple M4 Max) with no FFmpeg installed:
