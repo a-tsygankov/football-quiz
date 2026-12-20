@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.8.0, service 0.10.0 and Quiz Arena 0.4.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.9.0, service 0.11.0 and Quiz Arena 0.5.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -15,7 +15,7 @@ Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765
 
 With Playwright and Chromium installed and the service running, run `node scripts/test-ui.mjs` and `node scripts/test-scrub.mjs` from the repository root. Set `CLIP_BASE_URL` to point them at a separate candidate service and `CLIP_BROWSER_CHANNEL` to select an installed browser such as `msedge`. The [CI workflow](.github/workflows/local-tests.yml) gives the dependency installation commands.
 
-For the cloud Worker, run `npm ci && npm test` in `cloud/` (typecheck, build and API tests in Miniflare). For the end-to-end check, start a local Worker with `npm run dev` in `cloud/` (put `STUDIO_TOKEN=dev-token` and `MEDIA_SECRET=…` in `cloud/.dev.vars` and run `npx wrangler d1 migrations apply football-quiz --local` once), then run `node scripts/test-cloud.mjs`. It publishes the sample pack with Clip Studio's publisher and plays it in an iPhone-sized browser. Then run `node scripts/test-party.mjs`: a shared screen and four phones play the whole pack in a party room. Run `npx wrangler d1 migrations apply football-quiz --local` again whenever `cloud/migrations/` gains a file.
+For the cloud Worker, run `npm ci && npm test` in `cloud/` (typecheck, build and API tests in Miniflare). For the end-to-end check, start a local Worker with `npm run dev` in `cloud/` (put `STUDIO_TOKEN=dev-token` and `MEDIA_SECRET=…` in `cloud/.dev.vars` and run `npx wrangler d1 migrations apply football-quiz --local` once), then run `node scripts/test-cloud.mjs`. It publishes the sample pack with Clip Studio's publisher and plays it in an iPhone-sized browser. Then run `node scripts/test-party.mjs`: a shared screen and four phones play the whole pack in a party room, then one episode as two teams. Run `npx wrangler d1 migrations apply football-quiz --local` again whenever `cloud/migrations/` gains a file.
 
 ## AI helper sign-in
 

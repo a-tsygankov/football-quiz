@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.2.0
+# Football Quiz cloud 0.3.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 
@@ -26,6 +26,7 @@ A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. C
 | `GET /api/rooms/<code>/qr.svg` | Shared screen | QR code of the join link. |
 | `GET /api/rooms/recent` | Anyone | The last 20 finished rooms. |
 | `HEAD/PUT /api/studio/clips/<sha256>.<ext>` | Clip Studio | Checks or uploads one clip (at most 80 MB). The hash is verified. |
+| `GET /api/studio/packs/:id/stats` | Clip Studio | Answers and right answers per question of the published episode versions, for difficulty calibration. |
 | `PUT /api/studio/packs/:id` | Clip Studio | Publishes a pack whose clips are uploaded. Only changed episodes get a new version; games keep the versions they started with. |
 
 Studio routes need `Authorization: Bearer <STUDIO_TOKEN>`.
