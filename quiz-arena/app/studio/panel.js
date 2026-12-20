@@ -7,6 +7,11 @@ import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
 import { REPORT_REASONS } from '../protocol.js';
 const bridge = window.clipStudio;
+/** The online studio (/studio/ on the quiz Worker): packs are cloud drafts, and the designer signs in. */
+const CLOUD = document.documentElement.dataset.host === 'cloud';
+const SERVER = CLOUD ? 'The quiz server' : 'The local service';
+/** Online only: whether this browser holds a studio session. */
+let session = { configured: true, signedIn: !CLOUD };
 const $ = (id) => document.getElementById(id);
 const body = $('quizBody');
 const layer = $('maskLayer');
@@ -86,7 +91,63 @@ function update(change, rerender = false) {
     }
 }
 // ---------- Packs ----------
+async function loadSession() {
+    if (!CLOUD)
+        return;
+    try {
+        session = await (await fetch('/quiz/studio/session', { cache: 'no-store' })).json();
+    }
+    catch {
+        session = { configured: true, signedIn: false, error: 'The quiz server could not be reached. Check the connection and reload.' };
+    }
+}
+async function signIn(token) {
+    try {
+        const r = await fetch('/quiz/studio/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+        const d = await r.json();
+        session = r.ok ? { configured: true, signedIn: true } : { configured: r.status !== 503, signedIn: false, error: d.error || 'Sign-in failed.' };
+    }
+    catch {
+        session = { configured: true, signedIn: false, error: 'The quiz server could not be reached.' };
+    }
+    if (session.signedIn) {
+        await loadCatalog();
+        await loadPacks();
+    }
+    else
+        render();
+}
+async function signOut() {
+    try {
+        await fetch('/quiz/studio/session', { method: 'DELETE' });
+    }
+    catch { /* the cookie expires anyway */ }
+    session = { configured: true, signedIn: false };
+    catalog = null;
+    rules = null;
+    packs = [];
+    loaded = null;
+    render();
+}
+/** Online sign-in: the studio token is exchanged for a session cookie and never stored by the page. */
+function renderSignIn() {
+    body.innerHTML = `<form class="quiz-signin" id="qSignIn">
+      <p>${session.configured ? 'Sign in to save episodes into online packs, use the AI helper and publish. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
+      ${session.configured ? `<label>Studio token<input id="qToken" type="password" autocomplete="current-password" required></label>
+      <div class="buttons"><button class="accent" type="submit">Sign in</button></div>` : ''}
+      ${session.error ? `<p class="quiz-ai-status" role="alert" data-error="true">${esc(session.error)}</p>` : ''}
+    </form>`;
+    const form = document.getElementById('qSignIn');
+    form.onsubmit = ev => {
+        ev.preventDefault();
+        const token = document.getElementById('qToken')?.value ?? '';
+        if (token)
+            void signIn(token);
+    };
+}
 async function loadCatalog() {
+    if (!session.signedIn)
+        return;
     try {
         const r = await fetch('/quiz/studio/catalog', { cache: 'no-store' });
         const d = (await r.json());
@@ -101,16 +162,20 @@ async function loadCatalog() {
         aiAvailable = await (await fetch('/quiz/studio/ai', { cache: 'no-store' })).json();
     }
     catch {
-        aiAvailable = { available: false, reason: 'The local service is not running.' };
+        aiAvailable = { available: false, reason: `${SERVER} could not be reached.` };
     }
     try {
         cloud = await (await fetch('/quiz/studio/cloud', { cache: 'no-store' })).json();
     }
     catch {
-        cloud = { configured: false, error: 'The local service is not running.' };
+        cloud = { configured: false, error: `${SERVER} could not be reached.` };
     }
 }
 async function loadPacks() {
+    if (!session.signedIn) {
+        render();
+        return;
+    }
     try {
         const r = await fetch('/quiz/studio/packs', { cache: 'no-store' });
         const d = (await r.json());
@@ -167,6 +232,11 @@ function summary() {
 }
 function render() {
     summary();
+    if (!session.signedIn) {
+        renderSignIn();
+        drawMasks();
+        return;
+    }
     const s = bridge.state();
     const meta = packMeta();
     const packRow = `<div class="quiz-row">
@@ -175,9 +245,10 @@ function render() {
         <option value="${NEW}" ${packId === NEW ? 'selected' : ''}>New pack…</option>
       </select></label>
       ${packId === NEW ? `<label>New pack title<input id="qPackTitle" value="${esc(newTitle)}" maxlength="80" placeholder="World Cup goals"></label>
-        <small>Folder: quiz-packs/${esc(meta.id || '…')}</small>` : ''}
+        <small>${folderLabel(meta.id)}</small>` : ''}
       <a href="/quiz/" target="_blank" rel="noopener">Play packs in Quiz Arena</a>
-      ${packId !== NEW && packs.some(p => p.id === packId && p.episodes > 0) ? `<a id="qPreviewPack" href="${previewUrl(packId)}" target="_blank" rel="noopener">Preview pack as player</a>` : ''}
+      ${!CLOUD && packId !== NEW && packs.some(p => p.id === packId && p.episodes > 0) ? `<a id="qPreviewPack" href="${previewUrl(packId)}" target="_blank" rel="noopener">Preview pack as player</a>` : ''}
+      ${CLOUD ? '<button id="qSignOut" type="button">Sign out</button>' : ''}
     </div>`;
     if (!s.source || !s.active) {
         // A saved pack can be published without footage, for example after a restart.
@@ -232,7 +303,7 @@ function render() {
       <ul id="qProblems" aria-live="polite"></ul>
       <ul id="qLeaks" aria-live="polite"></ul>
       <button id="qSave" class="accent">Render and save episode</button>
-      ${packId !== NEW && savedEpisodes.some(e => e.id === draft.id) ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this episode. Save again to preview your latest edits.">Preview as player</a>` : ''}
+      ${!CLOUD && packId !== NEW && savedEpisodes.some(e => e.id === draft.id) ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this episode. Save again to preview your latest edits.">Preview as player</a>` : ''}
       ${publishControls()}
     </div>`;
     wirePack();
@@ -323,6 +394,10 @@ function reportLine(reports) {
     });
     return parts.length ? `<p class="quiz-note" data-reports>Reported: ${esc(parts.join('; '))}.</p>` : '';
 }
+/** Where a pack is saved: a folder locally, a draft online. */
+function folderLabel(id) {
+    return CLOUD ? `Saved online as draft "${id || '…'}" until you publish` : `Folder: quiz-packs/${id || '…'}`;
+}
 /** Quiz Arena opened straight into a saved local pack, or one episode of it. */
 function previewUrl(pack, episode) {
     return `/quiz/?pack=${encodeURIComponent(pack)}${episode ? `&episode=${encodeURIComponent(episode)}` : ''}`;
@@ -365,6 +440,9 @@ function renderProblems() {
 }
 // ---------- Events ----------
 function wirePack() {
+    const out = document.getElementById('qSignOut');
+    if (out)
+        out.onclick = () => void signOut();
     const select = document.getElementById('qPack');
     if (select)
         select.onchange = () => {
@@ -379,7 +457,7 @@ function wirePack() {
             newTitle = title.value;
             const folder = title.parentElement?.nextElementSibling;
             if (folder)
-                folder.textContent = `Folder: quiz-packs/${slug(newTitle) || '…'}`;
+                folder.textContent = folderLabel(slug(newTitle));
             renderProblems();
         };
 }
@@ -604,7 +682,7 @@ async function saveEpisode() {
         });
         message = {
             text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} episodes).`, error: false,
-            links: [[String(d.redacted), 'Redacted clip'], [String(d.original), 'Original clip'], [previewUrl(meta.id, e.draft.id), 'Preview as player']],
+            links: [[String(d.redacted), 'Redacted clip'], [String(d.original), 'Original clip'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player']])],
         };
         if (packId === NEW) {
             packId = meta.id;
@@ -637,7 +715,8 @@ async function publishPack() {
         const d = await bridge.call(`/quiz/studio/packs/${encodeURIComponent(packId)}/publish`, {});
         const changed = d.episodes.filter(e => e.changed).length;
         message = {
-            text: `Published ${d.episodes.length} episodes (${changed} new or changed). Uploaded ${d.uploaded} clips, ${d.reused} were already there.`,
+            text: CLOUD ? `Published ${d.episodes.length} episodes (${changed} new or changed). Players see the new versions in their next game.`
+                : `Published ${d.episodes.length} episodes (${changed} new or changed). Uploaded ${d.uploaded} clips, ${d.reused} were already there.`,
             error: false, links: [[d.url, 'Play online']],
         };
     }
@@ -683,7 +762,7 @@ async function suggestOptions(i, expand) {
     if (!catalog || !rules)
         await loadCatalog();
     if (!catalog || !rules) {
-        notes.set(q.kind, { problem: 'The catalog is not available. Is the local service running?' });
+        notes.set(q.kind, { problem: `The catalog is not available. ${CLOUD ? 'Check the connection.' : 'Is the local service running?'}` });
         render();
         return;
     }
@@ -951,7 +1030,7 @@ async function askAi() {
     catch (err) {
         if (ai.state !== 'running' || ai.controller !== controller)
             return;
-        ai = err.name === 'AbortError' ? { state: 'cancelled' } : { state: 'failed', error: 'The local service could not be reached.', retry: true };
+        ai = err.name === 'AbortError' ? { state: 'cancelled' } : { state: 'failed', error: `${SERVER} could not be reached.`, retry: true };
     }
     render();
 }
@@ -1024,4 +1103,4 @@ document.addEventListener('clipstudio:change', () => {
     }
 });
 panel.addEventListener('toggle', drawMasks);
-void loadCatalog().then(loadPacks);
+void loadSession().then(loadCatalog).then(loadPacks);

@@ -7,8 +7,8 @@
   "assets": {
     "directory": "public",
     "binding": "ASSETS",
-    // The Worker answers the API, media, the pack list and the version manifest itself.
-    "run_worker_first": ["/api/*", "/media/*", "/quiz/packs.json", "/quiz/version.json", "/"]
+    // The Worker answers the API, media, the pack list, the version manifests and the online studio's calls itself.
+    "run_worker_first": ["/api/*", "/media/*", "/quiz/packs.json", "/quiz/version.json", "/", "/quiz/studio/*", "/studio", "/studio/editor-version.json", "/studio/progress/*"]
   },
   "d1_databases": [
     // Shared with other apps (the fc26 app today; to be renamed football-apps-db). Quiz tables start
@@ -24,5 +24,6 @@
   // The nightly question review (src/review.ts), at 03:17 UTC.
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true }
-  // Secrets (wrangler secret put): STUDIO_TOKEN (Clip Studio publishing), MEDIA_SECRET (signed clip URLs).
+  // Secrets (wrangler secret put): STUDIO_TOKEN (Clip Studio publishing and the online studio's sign-in), MEDIA_SECRET (signed clip URLs),
+  // GEMINI_API_KEY (optional: the online studio's AI helper) and GEMINI_MODEL (optional).
 }

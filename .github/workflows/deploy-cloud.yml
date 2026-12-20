@@ -4,7 +4,8 @@ name: Deploy cloud
 on:
   push:
     branches: [main]
-    paths: ['cloud/**', 'quiz-arena/**', '.github/workflows/deploy-cloud.yml']
+    # The Worker also serves the Clip Studio editor at /studio/.
+    paths: ['cloud/**', 'quiz-arena/**', 'clip-studio/*.js', 'clip-studio/*.css', 'clip-studio/*.html', 'clip-studio/*.png', 'clip-studio/*.webmanifest', 'clip-studio/app.py', 'clip-studio/browser/**', '.github/workflows/deploy-cloud.yml']
   workflow_dispatch:
 concurrency:
   group: deploy-cloud
@@ -65,7 +66,11 @@ jobs:
               health=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/api/health")
               echo "health: $health"
               node -e 'const s=JSON.parse(process.argv[1]).schema; if (s.applied !== s.expected) { console.error(`schema ${s.applied} applied, ${s.expected} expected`); process.exit(1); }' "$health"
-              echo "::notice title=Deployed::$CLOUD_URL/quiz/ serves ui $want_ui build $want_build with quiz schema $(node -p 'JSON.parse(process.argv[1]).schema.applied' "$health")"
+              want_editor=$(sed -n "s/^EDITOR_VERSION = '\(.*\)'/\1/p" ../clip-studio/app.py)
+              studio=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/studio/editor-version.json")
+              echo "studio: $studio"
+              echo "$studio" | grep -q "\"ui\":\"$want_editor\"" || { echo "::error::$CLOUD_URL/studio/ does not serve editor $want_editor"; exit 1; }
+              echo "::notice title=Deployed::$CLOUD_URL/quiz/ serves ui $want_ui build $want_build with quiz schema $(node -p 'JSON.parse(process.argv[1]).schema.applied' "$health"); $CLOUD_URL/studio/ serves editor $want_editor"
               exit 0
             fi
             sleep 3

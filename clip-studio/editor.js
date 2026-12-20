@@ -1,4 +1,8 @@
 const $ = (id) => document.getElementById(id);
+// The same editor runs on the local service and online at /studio/ on the quiz Worker.
+// Online there is no service: video stays in this browser and only rendered quiz clips are uploaded.
+// Paths are relative, so they resolve against "/" locally and "/studio/" online.
+const CLOUD = document.documentElement.dataset.host === "cloud";
 let source = null,
   busy = false,
   duration = 0,
@@ -22,14 +26,14 @@ let engine = null,
   sourceEngine = "server";
 const strips = {};
 const engineReady = (async () => {
-  if (new URLSearchParams(location.search).get("engine") === "service") {
+  if (!CLOUD && new URLSearchParams(location.search).get("engine") === "service") {
     engineReason = "The in-browser renderer is switched off (engine=service).";
     notice("engineStatus", engineReason + " The local service renders, which needs FFmpeg.");
     return;
   }
   try {
     const m = await import(
-      "/browser/media.js?v=" + document.getElementById("editorVersion").textContent
+      "./browser/media.js?v=" + document.getElementById("editorVersion").textContent
     );
     engineReason = m.unsupportedReason();
     if (!engineReason) engine = m;
@@ -38,16 +42,20 @@ const engineReady = (async () => {
   }
   notice(
     "engineStatus",
-    engine
-      ? "Decoding, filters and H.264 encoding run in this browser. FFmpeg is not needed for MP4 or MOV files."
-      : engineReason + " The local service renders instead, which needs FFmpeg.",
+    CLOUD
+      ? engine
+        ? "Online: open an MP4 or MOV file. It is decoded, filtered and encoded in this browser and never uploaded; only quiz clips you save go to the cloud."
+        : engineReason + " The online studio needs current Chrome, Edge or Safari."
+      : engine
+        ? "Decoding, filters and H.264 encoding run in this browser. FFmpeg is not needed for MP4 or MOV files."
+        : engineReason + " The local service renders instead, which needs FFmpeg.",
   );
 })();
 function filmstripUrl(id) {
   if (!id) return null;
   return sourceEngine === "browser"
     ? strips[id] || null
-    : "/filmstrip/" + encodeURIComponent(id);
+    : "filmstrip/" + encodeURIComponent(id);
 }
 function fileTitle(name) {
   return (name.replace(/\\/g, "/").split("/").pop() || "clip").replace(
@@ -126,7 +134,7 @@ function exportResolution() {
 }
 // Shows the chosen filter on the player; the export applies the same WebGL filters.
 const lookReady = import(
-  "/browser/preview.js?v=" + document.getElementById("editorVersion").textContent
+  "./browser/preview.js?v=" + document.getElementById("editorVersion").textContent
 )
   .then((m) => new m.FilterPreview($("video"), $("look")))
   .catch(() => null);
@@ -247,7 +255,7 @@ function progress(phase, percent = null) {
 async function call(path, body, json) {
   const job = crypto.randomUUID(),
     url = path + (path.includes("?") ? "&" : "?") + "job=" + job,
-    importing = path.startsWith("/import");
+    importing = path.startsWith("import");
   let stopped = false,
     polling = false;
   progress(importing ? "Sending import request" : "Sending request");
@@ -255,7 +263,8 @@ async function call(path, body, json) {
     if (stopped || polling) return;
     polling = true;
     try {
-      const r = await fetch("/progress/" + job, { cache: "no-store" });
+      if (CLOUD) return;
+      const r = await fetch("progress/" + job, { cache: "no-store" });
       if (r.ok) {
         const d = await r.json();
         if (!stopped && d.phase !== "Waiting for server")
@@ -281,7 +290,7 @@ async function call(path, body, json) {
         };
         xhr.upload.onload = () =>
           progress(importing ? "Preparing local video" : "Saving");
-        xhr.onerror = () => reject(Error("Cannot reach local server."));
+        xhr.onerror = () => reject(Error(CLOUD ? "Cannot reach the quiz server." : "Cannot reach local server."));
         xhr.onload = () =>
           resolve({
             ok: xhr.status >= 200 && xhr.status < 300,
@@ -309,7 +318,9 @@ async function call(path, body, json) {
   } catch (e) {
     if (e instanceof TypeError)
       throw Error(
-        "Cannot reach local server. Check that Clip Studio is running.",
+        CLOUD
+          ? "Cannot reach the quiz server. Check the connection and try again."
+          : "Cannot reach local server. Check that Clip Studio is running.",
       );
     throw e;
   } finally {
@@ -328,6 +339,11 @@ async function importFile(file) {
       reason = e.message;
     }
   }
+  if (CLOUD)
+    throw Error(
+      (reason || engineReason) +
+        " Online, the editor reads MP4 and MOV files in the browser only; use the local Clip Studio for other files.",
+    );
   if (file.size > 250 * 1024 * 1024)
     throw Error(
       (reason ? reason + " " : "") +
@@ -336,17 +352,17 @@ async function importFile(file) {
   const form = new FormData();
   form.append("file", file);
   try {
-    return await call("/import", form, false);
+    return await call("import", form, false);
   } catch (e) {
     throw Error(reason ? reason + " The local service could not convert it either: " + e.message : e.message);
   }
 }
 async function importUrl(url) {
   await engineReady;
-  if (!engine) return call("/import", { url, authorized: true }, true);
-  const d = await call("/import?raw=1", { url, authorized: true }, true);
+  if (!engine) return call("import", { url, authorized: true }, true);
+  const d = await call("import?raw=1", { url, authorized: true }, true);
   progress("Opening the download in this browser");
-  const response = await fetch("/media/" + d.id);
+  const response = await fetch("media/" + d.id);
   if (!response.ok) throw Error("The downloaded video could not be read.");
   return engine.openSource(await response.blob(), d.title);
 }
@@ -376,7 +392,7 @@ async function load(task) {
     renderSegments();
     $("finish").open = false;
     $("start").max = duration;
-    $("video").src = d.url || "/media/" + d.id;
+    $("video").src = d.url || "media/" + d.id;
     if (sourceEngine === "browser")
       engine
         .filmstrip(d.id)
@@ -426,11 +442,39 @@ $("file").onchange = () => {
 /** Renders in the browser for browser sources, otherwise in the local service. */
 async function renderEdit(body, masks) {
   if (sourceEngine !== "browser")
-    return call("/export", masks ? { ...body, masks } : body, true);
+    return call("export", masks ? { ...body, masks } : body, true);
   progress("Preparing the renderer");
   return engine.render(body, progress, masks);
 }
-/** The quiz panel's service calls; saving a browser source renders its clips here first. */
+/** SHA-256 of a blob in hex: online clips are stored once under their hash. */
+async function sha256Hex(blob) {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+/** Online: uploads one rendered clip unless the cloud already has it; returns its clip key. */
+async function uploadClip(blob, label) {
+  const hash = await sha256Hex(blob),
+    path = "/quiz/studio/clips/" + hash + ".mp4";
+  const head = await fetch(path, { method: "HEAD", cache: "no-store" });
+  if (head.status === 401) throw Error("Sign in to the studio again, then save.");
+  if (head.ok) return "clips/" + hash + ".mp4";
+  progress("Uploading " + label);
+  const r = await fetch(path, { method: "PUT", body: blob, headers: { "Content-Type": "video/mp4" } });
+  if (!r.ok) {
+    let message = "The " + label + " could not be uploaded (HTTP " + r.status + ").";
+    try {
+      message = (await r.json()).error || message;
+    } catch {}
+    throw Error(message);
+  }
+  return "clips/" + hash + ".mp4";
+}
+/**
+ * The quiz panel's service calls. Saving a browser source renders its clips here first:
+ * the redacted clip, the original with padding, and the extra-second hint (the last
+ * second of the event, unredacted). Locally they go to the service in one form; online
+ * each clip is uploaded under its hash and the episode is saved with the clip keys.
+ */
 async function bridgeCall(path, body) {
   if (path !== "/quiz/studio/episodes" || sourceEngine !== "browser")
     return call(path, body, true);
@@ -460,10 +504,25 @@ async function bridgeCall(path, body) {
     },
     step("Original clip"),
   );
+  const glimpse = await engine
+    .render(
+      { ...settings, filter: "none", start: Math.max(r.start, r.end - 1), end: r.end },
+      step("Extra second"),
+    )
+    .catch(() => null);
+  if (CLOUD) {
+    const clips = {
+      redacted: await uploadClip(redacted.blob, "redacted clip"),
+      original: await uploadClip(original.blob, "original clip"),
+      ...(glimpse ? { glimpse: await uploadClip(glimpse.blob, "extra second") } : {}),
+    };
+    return call(path, { ...body, clips }, true);
+  }
   const form = new FormData();
   form.append("data", JSON.stringify(body));
   form.append("redacted", redacted.blob, "redacted.mp4");
   form.append("original", original.blob, "original.mp4");
+  if (glimpse) form.append("glimpse", glimpse.blob, "glimpse.mp4");
   return call(path, form, false);
 }
 $("markStart").onclick = () => ($("start").value = frameTime().toFixed(6));
@@ -614,7 +673,7 @@ function addDownload(d) {
   const name = prefix + " -- " + String(index).padStart(2, "0") + ".mp4";
   const href = d.blob
     ? d.url
-    : "/download/" + d.id + "?" + new URLSearchParams({ prefix, index });
+    : "download/" + d.id + "?" + new URLSearchParams({ prefix, index });
   const entry = { id: d.id, source, prefix, index, name, href, batch, blob: d.blob };
   saved.push(entry);
   const row = document.createElement("p"),
@@ -661,7 +720,7 @@ $("zip").onclick = async () => {
     if (items.every((e) => e.blob)) {
       blob = await engine.zip(items.map((e) => ({ name: e.name, blob: e.blob })));
     } else {
-      const res = await fetch("/archive", {
+      const res = await fetch("archive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -831,12 +890,12 @@ $("output").addEventListener("error", () =>
 );
 async function checkEditorVersion() {
   try {
-    const response = await fetch("/editor-version.json", { cache: "no-store" });
+    const response = await fetch("editor-version.json", { cache: "no-store" });
     if (response.ok)
       $("updateNotice").hidden =
         (await response.json()).ui === $("editorVersion").textContent;
   } catch {
-    /* The local service may be stopped. Keep the current edit open. */
+    /* The local service may be stopped, or the network down. Keep the current edit open. */
   }
 }
 checkEditorVersion();
@@ -845,7 +904,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkEditorVersion();
 });
 if ("serviceWorker" in navigator)
-  navigator.serviceWorker.register("/editor-worker.js").catch(() => {});
+  navigator.serviceWorker.register("editor-worker.js").catch(() => {});
 
 let pendingInstall = null;
 window.addEventListener("beforeinstallprompt", (event) => {

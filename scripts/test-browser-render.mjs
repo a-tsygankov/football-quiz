@@ -194,7 +194,7 @@ try {
   assert.equal(zip.subarray(0, 2).toString(), 'PK');
   assert.ok(zip.includes(Buffer.from('test-clip -- 05.mp4')));
 
-  // Saving a quiz episode renders both clips here and uploads them; the service only stores them.
+  // Saving a quiz episode renders its clips here (redacted, original, extra second) and uploads them; the service only stores them.
   const saves = [];
   await page.route('**/quiz/studio/episodes?job=*', async route => {
     const request = route.request();
@@ -209,7 +209,8 @@ try {
   assert.match(saves[0].type, /application\/json/);
   assert.match(saves[0].body, /"check":true/);
   assert.match(saves[1].type, /multipart\/form-data/);
-  assert.equal((saves[1].body.match(/ftypisom/g) || []).length, 2);
+  assert.equal((saves[1].body.match(/ftypisom/g) || []).length, 3, 'redacted, original and the extra second');
+  assert.match(saves[1].body, /name="glimpse"/);
 
   assert.deepEqual(serviceMedia, [], 'no media request reached the service');
   assert.deepEqual(errors, []);
