@@ -2,3 +2,4 @@ flask
 opencv-python
 numpy
 yt-dlp
+jsonschema>=4.18

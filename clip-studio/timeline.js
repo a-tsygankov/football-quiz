@@ -72,6 +72,7 @@ const timeline = (() => {
   function setActive(seg, seek = true) {
     active = seg;
     marks(seg);
+    announce();
     const i = segments.indexOf(seg);
     for (const row of document.querySelectorAll('#segments .episode-row, #track .episode-range')) {
       const current = Number(row.dataset.index) === i;
@@ -422,6 +423,17 @@ const timeline = (() => {
     updateSelection();
     syncPosition();
     syncBusy();
+    announce();
+  }
+
+  // The quiz panel follows the active episode through this event.
+  function announce() {
+    document.dispatchEvent(new CustomEvent('clipstudio:change'));
+  }
+
+  function activeEpisode() {
+    if (!active || !segments.includes(active)) return null;
+    return {index: segments.indexOf(active), name: episodeName(segments.indexOf(active)), start: active.start, end: active.end};
   }
 
   function reset() {
@@ -526,7 +538,7 @@ const timeline = (() => {
   $('episodesToggle').onclick = () => setDrawer($('drawer').hidden);
   $('episodesToggle').setAttribute('aria-controls', 'drawer');
   setDrawer(false);
-  return {render, reset, syncPosition, syncBusy};
+  return {render, reset, syncPosition, syncBusy, activeEpisode};
 })();
 
 function renderSegments() { timeline.render(); }

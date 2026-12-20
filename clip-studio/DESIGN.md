@@ -1,0 +1,13 @@
+# Clip Studio design contract
+
+**Audience and task.** One question designer on a Windows laptop cuts episodes from authorized footage, then turns each into a quiz episode. The editor is a desktop tool first. Phone widths must stay usable for checking but are not where authoring happens.
+
+**Identity.** Dark slate surfaces (`--bg #10161e`, `--panel #17212b`, `--edge #344454`), text `#eef3f6`, muted `#abb9c6` and the mint accent `#82ebbd` for primary actions and the brand line. Problems and masks use amber `#ffd9a8`, errors `#ffb9ad`. The system UI font is 14 px.
+
+**Layout.** The page is one screen high. Collapsible folds sit on top (Import, Finish & export, Quiz questions). Below them come the picture, then the timeline and transport. An open fold scrolls inside at most 47% of the viewport height, so the picture stays visible for drawing masks.
+
+**Quiz panel.** Pack choice comes first, then the episode (id, event, intro, reveal) beside the facts table, then question cards, masks and Save. Every question card shows the correct option from its fact, outlined in mint, next to three wrong-option inputs. Each input has a source badge (designer, or suggested plus its rule ids) and a Lock checkbox. Save stays disabled while the problems list names what is missing, in plain words. Render progress uses the editor's shared operation bar.
+
+**Masks.** While drawing, the picture gets an amber dashed outline and a crosshair, and Esc cancels. Saved masks show as amber boxes numbered in drawing order. They dim outside their time range. Masks are optional and only hide what gives an answer away.
+
+**States.** No source, no active episode, a draft, ready to save, saving with progress, saved (with links to both clips and Quiz Arena), and a save error (the server's message). Drafts survive reloads.

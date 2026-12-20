@@ -22,7 +22,7 @@ Open <http://127.0.0.1:8765/quiz/> while the Clip Studio service is running. The
 
 ## Making a pack
 
-Create a folder `quiz-packs/<pack-id>/` with a `pack.json` file and a `media/` folder. Export the redacted episode from Clip Studio and put it in `media/`. Export the same range again without filters as the original. Copy [the sample pack](packs/sample-classics/pack.json) as a starting point.
+The easiest way is Clip Studio's **Quiz questions** panel. It renders both clips and writes `pack.json` for you (see [Writing quiz questions](../clip-studio/README.md#writing-quiz-questions)). To build a pack by hand, create a folder `quiz-packs/<pack-id>/` with a `pack.json` file and a `media/` folder. Export the redacted episode from Clip Studio and put it in `media/`. Export the same range again without filters as the original. Copy [the sample pack](packs/sample-classics/pack.json) as a starting point.
 
 The format is defined in [src/pack.ts](src/pack.ts) and [schema/pack-v1.schema.json](schema/pack-v1.schema.json). Key rules:
 
@@ -41,7 +41,7 @@ The version lives in `src/version.ts`, `package.json`, `package-lock.json`, `qui
 
 ## Development
 
-The player is written in TypeScript in `src/`. The compiled ES modules in `app/` are committed, so the Windows laptop needs only Python to play. After changing `src/`, run the following from `quiz-arena/`:
+The player is written in TypeScript in `src/`. `src/authoring.ts` (question templates, rule-based wrong options, draft to episode) and `src/studio/panel.ts` (Clip Studio's quiz panel) share the pack types. They are part of the editor release and are not loaded by the player. The compiled ES modules in `app/` are committed, so the Windows laptop needs only Python to play. After changing `src/`, run the following from `quiz-arena/`:
 
 ```
 npm install

@@ -1,0 +1,265 @@
+// Turns what a question designer enters in Clip Studio into pack format 1.
+// Facts come first; questions are built from facts by event-type templates and
+// stay editable. Rule-based suggestions cover years, winners and scores; entity
+// distractors (players, teams) come from the distractor engine in a later phase.
+
+import {
+  PACK_FORMAT, PACK_FORMAT_VERSION, OPTIONS_PER_QUESTION,
+  type Difficulty, type Episode, type EventType, type Fact, type FactKind, type Option, type Pack, type Question,
+} from './pack.js';
+
+export interface Template {
+  kind: FactKind;
+  prompt: string;
+  difficulty: Difficulty;
+  optional?: boolean;
+}
+
+/** Default sub-questions per event type, in the order players see them. */
+export const TEMPLATES: Record<EventType, Template[]> = {
+  goal: [
+    { kind: 'scorer', prompt: 'Who scored?', difficulty: 3 },
+    { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
+    { kind: 'year', prompt: 'Which year?', difficulty: 2 },
+    { kind: 'winner', prompt: 'Who won the match?', difficulty: 1, optional: true },
+    { kind: 'assister', prompt: 'Who made the assist?', difficulty: 4, optional: true },
+    { kind: 'final-score', prompt: 'What was the final score?', difficulty: 3, optional: true },
+    { kind: 'competition', prompt: 'Which competition?', difficulty: 2, optional: true },
+  ],
+  save: [
+    { kind: 'goalkeeper', prompt: 'Who is the goalkeeper?', difficulty: 2 },
+    { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
+    { kind: 'year', prompt: 'Which year?', difficulty: 2 },
+    { kind: 'shooter', prompt: 'Who took the shot?', difficulty: 3, optional: true },
+    { kind: 'winner', prompt: 'Who won the match?', difficulty: 2, optional: true },
+  ],
+  penalty: [
+    { kind: 'shooter', prompt: 'Who took the penalty?', difficulty: 2 },
+    { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
+    { kind: 'year', prompt: 'Which year?', difficulty: 2 },
+    { kind: 'competition', prompt: 'Which competition?', difficulty: 2, optional: true },
+    { kind: 'goalkeeper', prompt: 'Who was in goal?', difficulty: 3, optional: true },
+  ],
+  miss: [
+    { kind: 'player', prompt: 'Who missed?', difficulty: 3 },
+    { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
+    { kind: 'year', prompt: 'Which year?', difficulty: 2 },
+    { kind: 'winner', prompt: 'Who won the match?', difficulty: 2, optional: true },
+  ],
+  card: [
+    { kind: 'player', prompt: 'Who was sent off?', difficulty: 3 },
+    { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
+    { kind: 'year', prompt: 'Which year?', difficulty: 2 },
+    { kind: 'final-score', prompt: 'What was the final score?', difficulty: 3, optional: true },
+  ],
+  skill: [
+    { kind: 'player', prompt: 'Who is the player?', difficulty: 3 },
+    { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
+    { kind: 'year', prompt: 'Which year?', difficulty: 2, optional: true },
+  ],
+};
+
+export const FACT_LABELS: Record<FactKind, string> = {
+  scorer: 'Scorer', assister: 'Assist', goalkeeper: 'Goalkeeper', shooter: 'Shot taken by', player: 'Player',
+  'home-team': 'Home team', 'away-team': 'Away team', teams: 'Teams (A v B)', winner: 'Winner',
+  'final-score': 'Final score', date: 'Date', year: 'Year', competition: 'Competition', stage: 'Stage',
+  minute: 'Minute', venue: 'Venue',
+};
+
+/** Facts the form offers for an event type: its template kinds first, then useful extras. */
+export function factKindsFor(eventType: EventType): FactKind[] {
+  const kinds = TEMPLATES[eventType].map(t => t.kind);
+  for (const extra of ['competition', 'stage', 'final-score', 'winner', 'minute', 'venue'] as FactKind[]) {
+    if (!kinds.includes(extra)) kinds.push(extra);
+  }
+  return kinds;
+}
+
+export function slug(value: string): string {
+  const s = value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '');
+  return s || 'item';
+}
+
+function uniqueId(base: string, taken: Set<string>): string {
+  let id = slug(base);
+  for (let n = 2; taken.has(id); n++) id = `${slug(base).slice(0, 60)}-${n}`;
+  taken.add(id);
+  return id;
+}
+
+export interface OptionDraft {
+  label: string;
+  source: Option['source'];
+  locked?: boolean;
+  rules?: string[];
+}
+
+export interface QuestionDraft {
+  kind: FactKind;
+  prompt: string;
+  difficulty: Difficulty;
+  optional: boolean;
+  /** The three wrong options; the correct one always comes from the fact. */
+  wrong: OptionDraft[];
+}
+
+export interface EpisodeDraft {
+  id: string;
+  eventType: EventType;
+  intro: string;
+  reveal: string;
+  facts: { kind: FactKind; value: string; source: string; verified: boolean }[];
+  questions: QuestionDraft[];
+}
+
+export function emptyDraft(eventType: EventType = 'goal', id = ''): EpisodeDraft {
+  return { id, eventType, intro: '', reveal: '', facts: factKindsFor(eventType).slice(0, TEMPLATES[eventType].length).map(kind => ({ kind, value: '', source: '', verified: false })), questions: [] };
+}
+
+const factValue = (draft: EpisodeDraft, kind: FactKind) => draft.facts.find(f => f.kind === kind)?.value.trim() ?? '';
+
+/**
+ * Adds a question for every template whose fact is filled in and that has no question yet.
+ * Existing questions keep the designer's edits. Missing wrong options are suggested where
+ * a rule can do it without an entity database.
+ */
+export function generateQuestions(draft: EpisodeDraft): EpisodeDraft {
+  const questions = [...draft.questions];
+  for (const t of TEMPLATES[draft.eventType]) {
+    if (!factValue(draft, t.kind) || questions.some(q => q.kind === t.kind)) continue;
+    questions.push({ kind: t.kind, prompt: t.prompt, difficulty: t.difficulty, optional: !!t.optional, wrong: [] });
+  }
+  const order = TEMPLATES[draft.eventType].map(t => t.kind);
+  questions.sort((a, b) => rank(order, a.kind) - rank(order, b.kind));
+  return { ...draft, questions: questions.map(q => fillSuggestions(draft, q)) };
+}
+
+const rank = (order: FactKind[], kind: FactKind) => (order.includes(kind) ? order.indexOf(kind) : order.length);
+
+/** Tops a question up to three wrong options with rule-based suggestions; never replaces what is there. */
+export function fillSuggestions(draft: EpisodeDraft, q: QuestionDraft): QuestionDraft {
+  const correct = factValue(draft, q.kind);
+  const wrong = q.wrong.filter(o => o.label.trim());
+  const have = new Set([correct, ...wrong.map(o => o.label.trim())].map(s => s.toLowerCase()));
+  for (const suggestion of suggest(draft, q.kind)) {
+    if (wrong.length >= OPTIONS_PER_QUESTION - 1) break;
+    if (have.has(suggestion.label.toLowerCase())) continue;
+    have.add(suggestion.label.toLowerCase());
+    wrong.push(suggestion);
+  }
+  return { ...q, wrong };
+}
+
+const TOURNAMENT = /world cup|euro|european championship|copa am[eé]rica|africa cup|asian cup|olympic/i;
+
+/** Rule-based wrong options. Rule ids match the distractor catalog in the game plan. */
+export function suggest(draft: EpisodeDraft, kind: FactKind): OptionDraft[] {
+  const value = factValue(draft, kind);
+  const studio = (label: string, rule: string): OptionDraft => ({ label, source: 'studio', rules: [rule] });
+  if (kind === 'year' && /^\d{4}$/.test(value)) {
+    const year = Number(value);
+    const cycle = TOURNAMENT.test(factValue(draft, 'competition'));
+    const steps = cycle ? [-4, 4, -8, 8] : [-1, 1, -2, 2, -3, 3];
+    return steps.map(s => year + s).filter(y => y <= new Date().getFullYear()).map(y => studio(String(y), cycle ? 'tournament-cycle' : 'same-era'));
+  }
+  if (kind === 'winner') {
+    const teams = factValue(draft, 'teams').split(/\s+(?:v|vs\.?|–|-)\s+/i).map(s => s.trim()).filter(Boolean);
+    if (teams.length === 2) {
+      const other = teams.find(t => t.toLowerCase() !== value.toLowerCase());
+      const out = other ? [studio(other, 'match-teams')] : [];
+      return [...out, studio('Draw', 'match-teams'), ...teams.map(t => studio(`${t}, on penalties`, 'match-teams'))];
+    }
+  }
+  if (kind === 'final-score') {
+    const m = value.match(/^(\d+)\s*[–-]\s*(\d+)$/);
+    if (m) {
+      const a = Number(m[1]), b = Number(m[2]);
+      const sep = value.includes('–') ? '–' : '-';
+      const near: [number, number][] = [[b, a], [a + 1, b], [a, b + 1], [Math.max(a - 1, 0), b], [a + 1, b + 1]];
+      return near.filter(([x, y]) => x !== a || y !== b).map(([x, y]) => studio(`${x}${sep}${y}`, 'near-score'));
+    }
+  }
+  return [];
+}
+
+/** Problems a designer must fix before saving, in plain words. */
+export function draftProblems(draft: EpisodeDraft): string[] {
+  const problems: string[] = [];
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id)) problems.push('Give the episode a short id (lowercase letters, digits and hyphens).');
+  if (!draft.reveal.trim()) problems.push('Write the reveal line players see after locking.');
+  for (const f of draft.facts) {
+    if (f.value.trim() && !f.verified) problems.push(`Tick "verified" for ${FACT_LABELS[f.kind]} once you have checked it.`);
+  }
+  if (!draft.questions.length) problems.push('Add at least one question.');
+  if (draft.questions.length && draft.questions.every(q => q.optional)) problems.push('Make at least one question required.');
+  for (const q of draft.questions) {
+    const name = `"${q.prompt || FACT_LABELS[q.kind]}"`;
+    const correct = factValue(draft, q.kind);
+    if (!correct) problems.push(`${name} needs its fact (${FACT_LABELS[q.kind]}) filled in.`);
+    const labels = q.wrong.map(o => o.label.trim()).filter(Boolean);
+    if (labels.length !== OPTIONS_PER_QUESTION - 1) problems.push(`${name} needs ${OPTIONS_PER_QUESTION - 1} wrong options.`);
+    const all = [correct, ...labels].map(s => s.toLowerCase());
+    if (new Set(all).size !== all.length) problems.push(`${name} has two options with the same text.`);
+  }
+  return problems;
+}
+
+/** Builds the pack episode. Media paths follow the names the service writes. */
+export function toEpisode(draft: EpisodeDraft): Episode {
+  const facts: Fact[] = draft.facts
+    .filter(f => f.value.trim())
+    .map(f => ({
+      id: f.kind, kind: f.kind,
+      value: f.kind === 'year' && /^\d{4}$/.test(f.value.trim()) ? Number(f.value.trim()) : f.value.trim(),
+      ...(f.source.trim() ? { source: f.source.trim() } : {}),
+      verified: f.verified,
+    }));
+  const questionIds = new Set<string>();
+  const questions: Question[] = draft.questions.map(q => {
+    const optionIds = new Set<string>();
+    const correct: Option = { id: uniqueId(factValue(draft, q.kind), optionIds), label: factValue(draft, q.kind), correct: true, source: 'designer', locked: true };
+    const wrong: Option[] = q.wrong.filter(o => o.label.trim()).map(o => ({
+      id: uniqueId(o.label, optionIds), label: o.label.trim(), correct: false, source: o.source,
+      ...(o.locked ? { locked: true } : {}), ...(o.rules?.length ? { rules: o.rules } : {}),
+    }));
+    return {
+      id: uniqueId(q.kind, questionIds), prompt: q.prompt.trim(), kind: q.kind,
+      ...(facts.some(f => f.id === q.kind) ? { factId: q.kind } : {}),
+      difficulty: q.difficulty, ...(q.optional ? { optional: true } : {}), options: [correct, ...wrong],
+    };
+  });
+  return {
+    id: draft.id, eventType: draft.eventType,
+    ...(draft.intro.trim() ? { intro: draft.intro.trim() } : {}),
+    media: { redacted: `media/${draft.id}-redacted.mp4`, original: `media/${draft.id}-original.mp4` },
+    facts, reveal: draft.reveal.trim(), questions,
+  };
+}
+
+/** The reverse of toEpisode, to edit a saved episode. */
+export function fromEpisode(ep: Episode): EpisodeDraft {
+  const facts = ep.facts.map(f => ({ kind: f.kind, value: String(f.value), source: f.source ?? '', verified: f.verified }));
+  for (const kind of factKindsFor(ep.eventType).slice(0, TEMPLATES[ep.eventType].length)) {
+    if (!facts.some(f => f.kind === kind)) facts.push({ kind, value: '', source: '', verified: false });
+  }
+  return {
+    id: ep.id, eventType: ep.eventType, intro: ep.intro ?? '', reveal: ep.reveal, facts,
+    questions: ep.questions.map(q => ({
+      kind: q.kind, prompt: q.prompt, difficulty: q.difficulty, optional: !!q.optional,
+      wrong: q.options.filter(o => !o.correct).map(o => ({ label: o.label, source: o.source, locked: o.locked, rules: o.rules })),
+    })),
+  };
+}
+
+export function emptyPack(id: string, title: string): Pack {
+  return { format: PACK_FORMAT, formatVersion: PACK_FORMAT_VERSION, id, title, episodes: [] };
+}
+
+/** Replaces the episode with the same id, or appends it. */
+export function upsertEpisode(pack: Pack, episode: Episode): Pack {
+  const episodes = pack.episodes.some(e => e.id === episode.id)
+    ? pack.episodes.map(e => (e.id === episode.id ? episode : e))
+    : [...pack.episodes, episode];
+  return { ...pack, episodes };
+}
