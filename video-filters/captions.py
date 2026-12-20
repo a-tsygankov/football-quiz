@@ -21,7 +21,10 @@ Finding them takes a pass over the whole clip:
 
 Hiding fills each event's mask, slightly dilated, from the surrounding
 pixels (normalised convolution), and widens the mask during the fade-in and
-blur-out margins either side of the event.
+blur-out margins either side of the event. Even while the caption is steady
+the mask is dilated enough to merge its letters into one smooth bar per line:
+a fill in the exact shape of the letters stays readable on close-ups, where
+the footage under the fixed mask moves.
 """
 from dataclasses import dataclass
 
@@ -62,18 +65,25 @@ def strokes(frame):
     return (top_hat > 60) & (gray > 170) & (saturation < 60)
 
 
-def caption_left(steady, width, height, min_share=.0025):
+def caption_left(steady, width, height, min_share=.0025, stray_share=.02):
     """Left edge, as a fraction of the width, of steady strokes that could be a caption, or None.
 
-    None when the strokes are too few or start outside `LEFT_RANGE`.
+    None when the strokes are too few or start outside `LEFT_RANGE`. The
+    edge is where the first `stray_share` of the strokes ends, not the very
+    first stroke column: a white-shirted player standing still beside the
+    caption leaves a few steady strokes left of it, and those must not move
+    the edge (in FIFA's 2026 video they split one caption into fragments).
     """
     x0 = zone_box(width, height)[0]
     if steady.sum() < min_share * width * height:
         return None
-    columns = np.flatnonzero(steady.sum(axis=0) >= max(3, height // 200))
-    if not len(columns):
+    counts = steady.sum(axis=0)
+    counts = np.where(counts >= max(3, height // 200), counts, 0)
+    total = counts.sum()
+    if not total:
         return None
-    left = (columns[0] + x0) / width
+    first = int(np.searchsorted(np.cumsum(counts), stray_share * total, side='right'))
+    left = (first + x0) / width
     return left if LEFT_RANGE[0] <= left <= LEFT_RANGE[1] else None
 
 
@@ -209,7 +219,9 @@ class CaptionHider:
         self.box = zone_box(width, height)
         self.before, self.after, self.blur = (int(round(seconds * fps)) for seconds in (before, after, blur))
         scale = height / 1080
-        self.tight = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(6 * scale) + 1,) * 2)
+        # 14 px at 1080p closes the gaps between letters and words of the
+        # 2026 captions; at 6 px the filled letter shapes could still be read.
+        self.tight = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(14 * scale) + 1,) * 2)
         self.wide = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(36 * scale) + 1,) * 2)
         self.ring = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(10 * scale) + 1,) * 2)
         self.sigma = 12 * scale

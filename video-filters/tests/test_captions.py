@@ -89,6 +89,39 @@ def test_a_recurring_caption_margin_is_learned_from_the_clip():
     assert caption_pixels(hide(frames[30], 30)) < 10 and caption_pixels(hide(frames[90], 90)) < 10
 
 
+def test_a_few_steady_strokes_left_of_the_caption_do_not_move_its_edge():
+    # A white-shirted player standing still beside the caption.
+    x0, y0, x1, y1 = c.zone_box(W, H)
+    steady = np.zeros((y1 - y0, x1 - x0), bool)
+    caption_x = int(.155 * W) - x0
+    steady[10:40, caption_x:caption_x + 300] = True
+    steady[15:25, caption_x - 30:caption_x - 27] = True
+    assert abs(c.caption_left(steady, W, H) - .155) <= .01
+
+
+def test_a_still_white_blob_beside_the_caption_does_not_split_the_event():
+    x = int(.155 * W)
+
+    def at(i):
+        if not (10 <= i < 50 or 70 <= i < 110):
+            return grass(i)
+        frame = with_caption(grass(i), x=x)
+        if 15 <= i < 45:
+            cv2.rectangle(frame, (x - 14, int(.80 * H)), (x - 13, int(.83 * H)), (255, 255, 255), -1)
+        return frame
+    events = c.find_captions([at(i) for i in range(120)])
+    assert [(abs(e.start - s) <= 1, abs(e.end - t) <= 1) for e, (s, t) in zip(events, [(10, 49), (70, 109)])] == [(True, True)] * 2
+    assert len(events) == 2
+
+
+def test_the_fill_merges_letters_and_words_so_their_shapes_cannot_be_read():
+    frames = clip(range(10, 50))
+    events = c.find_captions(frames)
+    assert cv2.connectedComponents(events[0].mask.astype(np.uint8))[0] - 1 > 20  # separate letters
+    mask = c.CaptionHider(events, W, H, fps=25).mask(30)
+    assert cv2.connectedComponents(mask.astype(np.uint8))[0] - 1 <= 3  # about one bar per line
+
+
 def test_one_off_text_on_an_unknown_margin_is_not_a_caption():
     frames = [with_caption(grass(i), x=int(.155 * W)) if 10 <= i < 50 else grass(i) for i in range(60)]
     assert c.find_captions(frames) == []
