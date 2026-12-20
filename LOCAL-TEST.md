@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.5.0, service 0.6.0 and Quiz Arena 0.2.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.6.0, service 0.7.0 and Quiz Arena 0.2.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -11,7 +11,7 @@ Install Python 3.10+, FFmpeg and ffprobe on PATH. Run from the repository root. 
 | Windows PowerShell | `./scripts/local-test.ps1` | `./scripts/local-test.ps1 -TestOnly` |
 | macOS or Linux | `bash scripts/local-test.sh` | `bash scripts/local-test.sh --test-only` |
 
-Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765/quiz/). Keep the service loopback-only. For Quiz Arena logic, run `npm test` in `quiz-arena/`. For the browser check, run `node scripts/test-quiz.mjs` with the service running. For the filter suite, use the project Python environment with pytest installed and run `python -m pytest -q tests` from `video-filters/`.
+Open the [editor](http://127.0.0.1:8765/) or [sample quiz](http://127.0.0.1:8765/quiz/). Keep the service loopback-only. For Quiz Arena logic, run `npm test` in `quiz-arena/`. For the browser checks, run `node scripts/test-quiz.mjs` and `node scripts/test-studio-quiz.mjs` with the service running. The studio check writes a temporary pack into `quiz-packs/` and deletes it. For the filter suite, use the project Python environment with pytest installed and run `python -m pytest -q tests` from `video-filters/`.
 
 With Playwright and Chromium installed and the service running, run `node scripts/test-ui.mjs` and `node scripts/test-scrub.mjs` from the repository root. Set `CLIP_BASE_URL` to point them at a separate candidate service and `CLIP_BROWSER_CHANNEL` to select an installed browser such as `msedge`. The [CI workflow](.github/workflows/local-tests.yml) gives the dependency installation commands.
 

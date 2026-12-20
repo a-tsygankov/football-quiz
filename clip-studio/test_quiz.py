@@ -55,3 +55,67 @@ class QuizRoutesTest(unittest.TestCase):
                 self.assertEqual(len([p for p in packs if p['origin']=='local']),1)
 
 if __name__=='__main__': unittest.main()
+
+import io, shutil, subprocess, uuid
+import cv2, numpy as np
+
+def sample_episode(ep_id='goal-one'):
+    sample=json.loads((QUIZ_DIR/'packs'/'sample-classics'/'pack.json').read_text())
+    ep=dict(sample['episodes'][0]); ep['id']=ep_id
+    return ep
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+class StudioSaveTest(unittest.TestCase):
+    def test_save_renders_both_clips_masks_and_updates_the_pack(self):
+        client=app.test_client()
+        with tempfile.TemporaryDirectory() as tmp:
+            video=Path(tmp)/'fixture.mp4'
+            # White frame with a black 'caption' in the masked quarter; the mask fills its area with the mean grey.
+            subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=white:size=320x240:rate=25','-vf','drawbox=x=160:y=120:w=40:h=30:color=black:t=fill','-t','6','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
+            key=client.post('/import',data={'file':(io.BytesIO(video.read_bytes()),'Match.mp4')}).get_json()['id']
+            packs=Path(tmp)/'packs'
+            body={'pack':{'id':'my-pack','title':'My pack'},'episode':sample_episode(),'sourceTitle':'Match',
+                  'render':{'id':key,'start':2,'end':4,'crop':[0,0,0,0],'filter':'none','resolution':'original'},
+                  'masks':[{'x':50,'y':50,'w':25,'h':25,'start':2,'end':4,'questionId':'scorer'}],'originalPadding':1}
+            with unittest.mock.patch.dict(os.environ,{'QUIZ_PACKS_DIR':str(packs)}):
+                r=client.post('/quiz/studio/episodes?job='+str(uuid.uuid4()),json=body)
+                self.assertEqual(r.status_code,200,r.get_json())
+                self.assertEqual(r.get_json()['episodes'],1)
+                folder=packs/'my-pack'
+                pack=json.loads((folder/'pack.json').read_text())
+                self.assertEqual(pack['title'],'My pack')
+                self.assertEqual(pack['episodes'][0]['media'],{'redacted':'media/goal-one-redacted.mp4','original':'media/goal-one-original.mp4'})
+                studio=json.loads((folder/'studio.json').read_text())['episodes']['goal-one']
+                self.assertEqual((studio['start'],studio['end'],studio['masks'][0]['questionId']),(2,4,'scorer'))
+                def frames(name):
+                    cap=cv2.VideoCapture(str(folder/'media'/name)); n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); ok,frame=cap.read(); cap.release()
+                    return n,frame
+                n,redacted=frames('goal-one-redacted.mp4')
+                self.assertEqual(n,50)
+                self.assertTrue(150<redacted[130,170].mean()<230)  # the black caption is gone under the mask
+                self.assertTrue(150<redacted[170,230].mean()<230)  # the whole mask area is one flat grey
+                self.assertGreater(redacted[200,40].mean(),240)     # outside the mask stays white
+                n,original=frames('goal-one-original.mp4')
+                self.assertEqual(n,100)                          # two seconds plus one second either side
+                self.assertLess(original[130,170].mean(),20)       # the original is never masked
+                # The pack is listed and plays from the player routes.
+                listed=client.get('/quiz/packs.json').get_json()['packs']
+                self.assertIn('my-pack',[p['id'] for p in listed])
+                self.assertEqual(client.get('/quiz/packs/my-pack/media/goal-one-original.mp4').status_code,200)
+                self.assertEqual(client.get('/quiz/studio/packs').get_json()['packs'],[{'id':'my-pack','title':'My pack','episodes':1}])
+                # Saving again replaces the episode in place; a second one is appended.
+                self.assertEqual(client.post('/quiz/studio/episodes',json=body).get_json()['episodes'],1)
+                body2={**body,'episode':sample_episode('goal-two'),'masks':[]}
+                self.assertEqual(client.post('/quiz/studio/episodes',json=body2).get_json()['episodes'],2)
+                self.assertEqual(client.get('/quiz/studio/packs/my-pack').get_json()['pack']['episodes'][1]['id'],'goal-two')
+
+    def test_invalid_episode_is_rejected_before_rendering(self):
+        client=app.test_client()
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ,{'QUIZ_PACKS_DIR':tmp}):
+            ep=sample_episode(); ep['questions'][0]['options'][1]['correct']=True
+            r=client.post('/quiz/studio/episodes',json={'pack':{'id':'p','title':'P'},'episode':ep,'render':{'id':str(uuid.uuid4()),'start':0,'end':1,'crop':[0,0,0,0]}})
+            self.assertEqual(r.status_code,400)
+            self.assertIn('not valid yet',r.get_json()['error'])
+            self.assertFalse((Path(tmp)/'p').exists())
+            bad=client.post('/quiz/studio/episodes',json={'pack':{'id':'../x'},'episode':sample_episode(),'render':{}})
+            self.assertEqual(bad.status_code,400)

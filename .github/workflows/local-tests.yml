@@ -52,3 +52,4 @@ jobs:
           node scripts/test-scrub.mjs || { cat /tmp/clip-studio.log; exit 1; }
           node scripts/test-ui.mjs || { cat /tmp/clip-studio.log; exit 1; }
           node scripts/test-quiz.mjs || { cat /tmp/clip-studio.log; exit 1; }
+          node scripts/test-studio-quiz.mjs || { cat /tmp/clip-studio.log; exit 1; }

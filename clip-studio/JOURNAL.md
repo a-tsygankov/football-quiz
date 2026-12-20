@@ -66,3 +66,11 @@ Quiz Arena now plays packs: a redacted clip, four-option questions with difficul
 - `node scripts/test-quiz.mjs`, `test-ui.mjs` and `test-scrub.mjs` all passed.
 
 Sample clips are generated placeholders. Not yet checked: iOS Safari, the installed Windows app, and the first real pack built from Clip Studio exports.
+
+## Editor 0.6.0, service 0.7.0: quiz authoring
+The **Quiz questions** panel turns the active episode into a pack episode. You enter facts with sources and a verified tick, build template questions, and add the correct option from the fact plus three wrong ones. Years (tournament cycle or neighbouring years), winners and scores get suggested wrong options with rule ids. Optional masks (percent of the source frame, source-time range, linked question) are filled with their own mean colour. `POST /quiz/studio/episodes` checks the pack with jsonschema and the semantic checks before rendering anything. It then renders the redacted clip (filter, crop, masks) and the original (no filter, plus or minus 2 s) and writes `pack.json` and `studio.json` atomically into `quiz-packs/<id>/`. Drafts persist in localStorage for each source and range. Verified in a Linux container (Node 22, Python 3.13, FFmpeg 6.1, Chromium 158):
+- `npm test`: 33 passed.
+- `python -m unittest discover`: 20 OK.
+- `test-studio-quiz.mjs`, `test-quiz.mjs`, `test-ui.mjs` and `test-scrub.mjs` all passed.
+
+Not yet checked: authoring a real 10-episode pack on the Windows laptop (the phase 2 target is under an hour) and the installed editor window.

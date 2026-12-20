@@ -122,6 +122,7 @@ function validateUrl() {
 }
 function setBusy(value) {
   busy = value;
+  document.dispatchEvent(new CustomEvent("clipstudio:change"));
   syncTimelineBusy();
   $("play").disabled = value || !source;
   $("resolution").disabled = value || !source;

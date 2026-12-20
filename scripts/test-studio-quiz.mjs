@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {chromium} from 'playwright';
+
+// Writes a real pack into the service's quiz-packs folder and removes it afterwards.
+const baseURL = process.env.CLIP_BASE_URL || 'http://127.0.0.1:8765';
+const packsDir = process.env.QUIZ_PACKS_DIR || new URL('../quiz-packs/', import.meta.url).pathname;
+const tmp = mkdtempSync(join(tmpdir(), 'studio-quiz-'));
+const fixture = join(tmp, 'Studio Fixture.mp4');
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', fixture]);
+const title = 'Studio test ' + Date.now();
+const packId = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const browser = await chromium.launch({channel: process.env.CLIP_BROWSER_CHANNEL || undefined});
+try {
+  const page = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await page.locator('#file').setInputFiles(fixture);
+  await page.locator('#sourceTitle').filter({hasText: 'Studio Fixture'}).waitFor();
+  await page.locator('#start').fill('1');
+  await page.locator('#end').fill('3');
+  await page.locator('#add').click();
+
+  const panel = page.locator('#quizPanel');
+  await panel.locator('summary').click();
+  await page.locator('#quizSummary').filter({hasText: 'Episode 01 · 0 questions · draft'}).waitFor();
+  await page.locator('#qPack').selectOption('__new__');
+  await page.getByLabel('New pack title').fill(title);
+  await page.getByText(`Folder: quiz-packs/${packId}`).waitFor();
+  await page.getByLabel('Episode id').fill('test-goal');
+  await page.getByLabel('Reveal line').fill('Test scorer, 1998 test final.');
+
+  const fact = async (label, value) => {
+    await page.getByLabel(label, {exact: true}).fill(value);
+    await page.getByLabel(`${label} verified`).check();
+  };
+  await fact('Scorer', 'Test Scorer');
+  await fact('Teams (A v B)', 'Alpha v Beta');
+  await fact('Year', '1998');
+  await fact('Competition', 'FIFA World Cup');
+  await page.locator('#qAddFact').selectOption('venue');
+  await fact('Venue', 'Test Stadium');
+  await page.getByRole('button', {name: 'Build questions from facts'}).click();
+  assert.equal(await page.locator('.quiz-question').count(), 4);
+  // Year options come from the tournament cycle; player and team options are the designer's.
+  assert.deepEqual(await page.locator('[data-q="2"][data-wrong]').evaluateAll(els => els.map(e => e.value)), ['1994', '2002', '1990']);
+  await page.locator('#qProblems').filter({hasText: '"Who scored?" needs 3 wrong options'}).waitFor();
+  for (const [q, labels] of [[0, ['Other One', 'Other Two', 'Other Three']], [1, ['Alpha v Gamma', 'Beta v Delta', 'Gamma v Delta']], [3, ['UEFA European Championship', 'Copa América', 'Olympic football tournament']]]) {
+    for (const [j, label] of labels.entries()) await page.locator(`[data-q="${q}"][data-wrong="${j}"]`).fill(label);
+  }
+  await page.locator('[data-q="0"][data-lock="0"]').check();
+  await page.locator('#qProblems:empty').waitFor({state: 'attached'});
+
+  // Draw a mask on the picture.
+  await page.getByRole('button', {name: 'Draw a mask'}).click();
+  const box = await page.locator('#maskLayer').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.7);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.9, {steps: 4});
+  await page.mouse.up();
+  assert.equal(await page.locator('.quiz-mask').count(), 1);
+  await page.locator('[data-mask="0"][data-key="questionId"]').selectOption('scorer');
+
+  // Drafts survive a reload of the editor (stored per source and episode range).
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('clip-studio-quiz-drafts')));
+  const entry = Object.values(stored)[0];
+  assert.equal(entry.draft.id, 'test-goal');
+  assert.equal(entry.masks[0].questionId, 'scorer');
+
+  await page.getByRole('button', {name: 'Render and save episode'}).click();
+  await page.locator('#qMessage').filter({hasText: `Saved test-goal to ${title} (1 episodes).`}).waitFor({timeout: 120000});
+  await page.locator('#qPack').filter({has: page.locator(`option[value="${packId}"]`)}).waitFor();
+  assert.equal(await page.locator('#qPack').inputValue(), packId);
+
+  const folder = join(packsDir, packId);
+  const pack = JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8'));
+  assert.equal(pack.title, title);
+  const ep = pack.episodes[0];
+  assert.deepEqual(ep.questions.map(q => q.kind), ['scorer', 'teams', 'year', 'competition']);
+  assert.deepEqual(ep.questions[0].options.map(o => [o.label, o.correct, o.locked ?? false]),
+    [['Test Scorer', true, true], ['Other One', false, true], ['Other Two', false, false], ['Other Three', false, false]]);
+  assert.equal(ep.questions[2].options[1].source, 'studio');
+  for (const file of Object.values(ep.media)) assert.ok(existsSync(join(folder, file)), file);
+  const studio = JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'];
+  assert.deepEqual([studio.start, studio.end, studio.masks.length], [1, 3, 1]);
+
+  // The saved pack plays in Quiz Arena.
+  const player = await browser.newPage({baseURL});
+  await player.goto('/quiz/');
+  await player.locator(`button[data-pack="${packId}"]`).click();
+  await player.getByRole('button', {name: 'Watch and answer'}).click();
+  await player.getByText('Who scored?').waitFor();
+
+  assert.deepEqual(errors, []);
+  console.log('Clip Studio quiz authoring passed');
+} finally {
+  await browser.close();
+  rmSync(join(packsDir, packId), {recursive: true, force: true});
+  rmSync(tmp, {recursive: true, force: true});
+}

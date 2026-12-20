@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.6.0'
-EDITOR_VERSION = '0.5.0'
+SERVICE_VERSION = '0.7.0'
+EDITOR_VERSION = '0.6.0'
 QUIZ_VERSION = '0.2.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
@@ -114,7 +114,7 @@ def editor_asset():
     return send_from_directory(Path(__file__).parent, request.path[1:])
 
 QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
-QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js'}
+QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/authoring.js','app/studio/panel.js'}
 PACK_ID=re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 
 def pack_dirs():
@@ -347,7 +347,38 @@ def output_dimensions(width, height, resolution):
     # Round each proportional dimension to the nearest even pixel, with ties rounding up.
     return tuple(2 * ((size * resolution + short_edge) // (2 * short_edge)) for size in (width, height))
 
-def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,job,fps,w,h):
+def mask_plan(masks, fps, count):
+    """Converts masks in percent of the source frame and source seconds to cropped pixel boxes and frame ranges."""
+    if masks is None: return ()
+    if not isinstance(masks,list) or len(masks)>20: raise ValueError('Use up to 20 masks')
+    plan=[]
+    for m in masks:
+        try: values=[float(m[k]) for k in ('x','y','w','h','start','end')]
+        except (KeyError,TypeError,ValueError): raise ValueError('Invalid mask') from None
+        mx,my,mw,mh,start,end=values
+        if not all(math.isfinite(v) for v in values) or not (0<=mx<=100 and 0<=my<=100 and 0<mw<=100 and 0<mh<=100 and 0<=start<end): raise ValueError('Invalid mask')
+        # Source pixels, then clipped to the crop.
+        plan.append((mx,my,mw,mh,max(0,round(start*fps)),min(count,round(end*fps))))
+    return tuple(plan)
+
+def mask_boxes(plan, geometry, w, h):
+    x,y,cw,ch=geometry
+    boxes=[]
+    for mx,my,mw,mh,lo,hi in plan:
+        x0=max(0,round(w*mx/100)-x); y0=max(0,round(h*my/100)-y)
+        x1=min(cw,round(w*(mx+mw)/100)-x); y1=min(ch,round(h*(my+mh)/100)-y)
+        if x1>x0 and y1>y0 and hi>lo: boxes.append((x0,y0,x1,y1,lo,hi))
+    return tuple(boxes)
+
+def apply_masks(frame, boxes, index):
+    """Fills each active box with its own mean colour so text under it cannot be read."""
+    for x0,y0,x1,y1,lo,hi in boxes:
+        if lo<=index<hi:
+            region=frame[y0:y1,x0:x1]
+            region[:]=np.array(cv2.mean(region)[:3],dtype=np.uint8)
+    return frame
+
+def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,job,fps,w,h,masks=()):
     x,y,cw,ch=geometry
     output_w,output_h=dimensions
     hider=None
@@ -372,10 +403,10 @@ def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,jo
             if not ok: raise ValueError('Unexpected end of source')
             if filt=='night': frame=looks[c].prepare(frame,index)
             frame=frame[y:y+ch,x:x+cw]
-            if filt=='night': return looks[c].render(frame)
-            if filt=='neutral': return neutralize(frame)
-            if filt=='gray': return cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
-            return frame
+            if filt=='night': frame=looks[c].render(frame)
+            elif filt=='neutral': frame=neutralize(frame)
+            elif filt=='gray': frame=cv2.cvtColor(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
+            return apply_masks(frame,masks,index) if masks else frame
         total=sum(hi-lo for lo,hi in ranges)-sum(n for _,n in joins)
         written=0
         report(job,'Rendering frames',0)
@@ -414,11 +445,9 @@ def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,jo
             except OSError: pass
             proc.wait()
 
-@app.post('/export')
-def export():
-    d=request.get_json(); p=source(d['id'])
-    job=job_id(request.args.get('job'))
-    report(job,'Waiting for renderer')
+def render(d, job, masks=None):
+    """Renders one edit plan; returns (key, dimensions, cached, codec). Callers hold no lock."""
+    p=source(d['id'])
     crop=list(map(float,d['crop']))
     if len(crop)!=4 or not all(math.isfinite(x) and 0<=x<=45 for x in crop): raise ValueError('Invalid crop')
     filt=d.get('filter','night')
@@ -440,28 +469,142 @@ def export():
         if cw<16 or ch<16: raise ValueError('Crop too small')
         geometry=(x,y,cw,ch)
         dimensions=output_dimensions(cw,ch,d.get('resolution','original'))
+        boxes=mask_boxes(mask_plan(masks,fps,count),geometry,w,h)
         codec,opts=encoder()
-        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,dimensions,filt,hide,codec,SERVICE_VERSION)
+        cache_key=(p.name,p.stat().st_size,p.stat().st_mtime_ns,tuple(ranges),tuple(joins),geometry,dimensions,filt,hide,boxes,codec,SERVICE_VERSION)
         cached=render_cache.get(cache_key)
         if cached and (root/(cached+'.mp4')).is_file():
             report(job,'Reused completed render',100)
-            return jsonify(id=cached,url='/media/'+cached,cached=True,width=dimensions[0],height=dimensions[1])
+            return cached,dimensions,True,codec
         try:
             try:
-                encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,job,fps,w,h)
+                encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,job,fps,w,h,boxes)
             except EncoderError:
                 if codec=='libx264': raise
                 out.unlink(missing_ok=True)
                 report(job,'GPU encoder failed; retrying on CPU')
                 codec='libx264'
-                encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,CPU_OPTS,job,fps,w,h)
+                encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,CPU_OPTS,job,fps,w,h,boxes)
             if not out.is_file() or not out.stat().st_size: raise ValueError('Empty output')
         except Exception:
             out.unlink(missing_ok=True)
             raise
         outputs.add(key)
         render_cache[cache_key]=key
+    return key,dimensions,False,codec
+
+@app.post('/export')
+def export():
+    d=request.get_json()
+    job=job_id(request.args.get('job'))
+    report(job,'Waiting for renderer')
+    key,dimensions,cached,codec=render(d,job)
+    if cached: return jsonify(id=key,url='/media/'+key,cached=True,width=dimensions[0],height=dimensions[1])
     report(job,'Export ready',100)
     return jsonify(id=key,url='/media/'+key,cached=False,encoder=codec,width=dimensions[0],height=dimensions[1])
+
+# ---------- Quiz authoring: save an episode into a local pack ----------
+
+import json, shutil
+from jsonschema import Draft202012Validator
+
+PACK_SCHEMA=Draft202012Validator(json.loads((QUIZ_DIR/'schema'/'pack-v1.schema.json').read_text(encoding='utf-8')))
+pack_lock=threading.Lock()
+
+def local_packs_dir():
+    return Path(os.environ.get('QUIZ_PACKS_DIR') or QUIZ_DIR.parent/'quiz-packs')
+
+def pack_problems(pack):
+    """Schema errors plus the checks JSON Schema cannot express (mirrors validatePack in quiz-arena)."""
+    problems=[f"{'/'.join(map(str,e.absolute_path)) or 'pack'}: {e.message}" for e in PACK_SCHEMA.iter_errors(pack)]
+    if problems: return problems[:10]
+    seen=set()
+    for ep in pack['episodes']:
+        if ep['id'] in seen: problems.append(f"episode {ep['id']}: duplicate id")
+        seen.add(ep['id'])
+        facts={f['id'] for f in ep['facts']}
+        qids=set()
+        for q in ep['questions']:
+            if q['id'] in qids: problems.append(f"{ep['id']}/{q['id']}: duplicate question id")
+            qids.add(q['id'])
+            if 'factId' in q and q['factId'] not in facts: problems.append(f"{ep['id']}/{q['id']}: factId does not match a fact")
+            labels=[o['label'].strip().lower() for o in q['options']]
+            if len(set(labels))!=len(labels): problems.append(f"{ep['id']}/{q['id']}: two options share a label")
+            if len({o['id'] for o in q['options']})!=len(q['options']): problems.append(f"{ep['id']}/{q['id']}: duplicate option id")
+        if all(q.get('optional') for q in ep['questions']): problems.append(f"{ep['id']}: needs a required question")
+    return problems
+
+def read_json(path, default):
+    try: return json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError: return default
+
+def write_json(path, data):
+    tmp=path.with_suffix(path.suffix+'.tmp')
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    tmp.replace(path)
+
+@app.get('/quiz/studio/packs')
+def studio_packs():
+    base=local_packs_dir(); packs=[]
+    if base.is_dir():
+        for d in sorted(base.iterdir()):
+            if d.is_dir() and PACK_ID.match(d.name) and (d/'pack.json').is_file():
+                data=read_json(d/'pack.json',{})
+                packs.append({'id':d.name,'title':str(data.get('title') or d.name),'episodes':len(data.get('episodes') or [])})
+    return no_store(jsonify(packs=packs,folder=str(base)))
+
+@app.get('/quiz/studio/packs/<pack_id>')
+def studio_pack(pack_id):
+    if not PACK_ID.match(pack_id): return jsonify(error='Pack not found'),404
+    d=local_packs_dir()/pack_id
+    if not (d/'pack.json').is_file(): return jsonify(error='Pack not found'),404
+    return no_store(jsonify(pack=read_json(d/'pack.json',{}),studio=read_json(d/'studio.json',{'episodes':{}})))
+
+@app.post('/quiz/studio/episodes')
+def studio_save():
+    """Renders the redacted and original clips of one episode and saves it into a local pack."""
+    d=request.get_json(); job=job_id(request.args.get('job'))
+    meta=d.get('pack') or {}; episode=d.get('episode'); r=d.get('render') or {}
+    pack_id=str(meta.get('id') or '')
+    if not PACK_ID.match(pack_id): raise ValueError('Pack id must be a lowercase slug')
+    if not isinstance(episode,dict) or not PACK_ID.match(str(episode.get('id') or '')): raise ValueError('Episode id must be a lowercase slug')
+    ep_id=episode['id']
+    folder=local_packs_dir()/pack_id
+    with pack_lock:
+        pack=read_json(folder/'pack.json',None) or {'format':'football-quiz/pack','formatVersion':1,'id':pack_id,'title':'','episodes':[]}
+    pack['title']=str(meta.get('title') or pack.get('title') or pack_id).strip()
+    if meta.get('description'): pack['description']=str(meta['description'])
+    episode={**episode,'media':{'redacted':f'media/{ep_id}-redacted.mp4','original':f'media/{ep_id}-original.mp4'}}
+    episodes=[e for e in pack['episodes'] if e.get('id')!=ep_id]
+    index=next((i for i,e in enumerate(pack['episodes']) if e.get('id')==ep_id),len(episodes))
+    candidate={**pack,'episodes':episodes[:index]+[episode]+episodes[index:]}
+    problems=pack_problems(candidate)
+    if problems: return jsonify(error='The episode is not valid yet: '+'; '.join(problems[:5]),problems=problems),400
+    start,end=float(r['start']),float(r['end'])
+    pad=float(d.get('originalPadding',2))
+    if not math.isfinite(pad) or not 0<=pad<=10: raise ValueError('Invalid padding')
+    settings={k:r[k] for k in ('id','crop','filter','hideCaptions','resolution') if k in r}
+    report(job,'Rendering redacted clip')
+    redacted,_,_,_=render({**settings,'start':start,'end':end},job,d.get('masks') or [])
+    cap=cv2.VideoCapture(str(source(r['id']))); total=cap.get(cv2.CAP_PROP_FRAME_COUNT)/cap.get(cv2.CAP_PROP_FPS); cap.release()
+    report(job,'Rendering original clip')
+    original,_,_,_=render({**settings,'filter':'none','start':max(0,start-pad),'end':min(total,end+pad)},job)
+    report(job,'Saving to pack')
+    with pack_lock:
+        (folder/'media').mkdir(parents=True,exist_ok=True)
+        for key,name in ((redacted,episode['media']['redacted']),(original,episode['media']['original'])):
+            tmp=folder/(name+'.tmp'); shutil.copyfile(root/(key+'.mp4'),tmp); tmp.replace(folder/name)
+        current=read_json(folder/'pack.json',None) or candidate
+        rest=[e for e in current.get('episodes',[]) if e.get('id')!=ep_id]
+        at=next((i for i,e in enumerate(current.get('episodes',[])) if e.get('id')==ep_id),len(rest))
+        saved={**candidate,'episodes':rest[:at]+[episode]+rest[at:]}
+        write_json(folder/'pack.json',saved)
+        studio=read_json(folder/'studio.json',{'episodes':{}})
+        studio.setdefault('episodes',{})[ep_id]={'sourceTitle':str(d.get('sourceTitle') or ''),'start':start,'end':end,'originalPadding':pad,
+            'crop':settings.get('crop'),'filter':settings.get('filter'),'hideCaptions':settings.get('hideCaptions'),'resolution':settings.get('resolution'),
+            'masks':d.get('masks') or [],'savedAt':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}
+        write_json(folder/'studio.json',studio)
+    report(job,'Episode saved',100)
+    return jsonify(pack=pack_id,episode=ep_id,episodes=len(saved['episodes']),redacted=f'/quiz/packs/{pack_id}/{episode["media"]["redacted"]}',original=f'/quiz/packs/{pack_id}/{episode["media"]["original"]}')
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)
