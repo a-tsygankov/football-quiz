@@ -109,7 +109,7 @@ async function home(message = '') {
         list.innerHTML = '<p>Packs could not be loaded. Check your connection (or that the local service is running), then reload.</p>';
     }
 }
-async function start(summary, player) {
+async function start(summary, player, preview) {
     const status = $('#homeStatus');
     status.textContent = `Opening ${summary.title}…`;
     try {
@@ -129,7 +129,14 @@ async function start(summary, player) {
             }
             game = localGame(data, summary.base ?? '');
         }
-        session = { game, summary, player, index: 0, total: 0, streak: 0, bestStreak: 0, results: [] };
+        if (preview?.episode) {
+            game.episodes = game.episodes.filter(ep => ep.id === preview.episode);
+            if (!game.episodes.length) {
+                status.textContent = `${summary.title} has no saved episode "${preview.episode}". Save it in Clip Studio first.`;
+                return;
+            }
+        }
+        session = { game, summary, player, index: 0, total: 0, streak: 0, bestStreak: 0, results: [], ...(preview ? { preview: true } : {}) };
         intro();
     }
     catch (error) {
@@ -139,7 +146,8 @@ async function start(summary, player) {
 // ---------- Intro ----------
 function progressBar(s) {
     const n = s.game.episodes.length;
-    return `<div class="row"><small>EPISODE ${s.index + 1} / ${n}</small><small>${plain(s.total)}</small></div>
+    return `${s.preview ? `<p class="preview-note" role="note"><span class="pill">Preview</span> ${esc(s.summary.title)}, as a player sees it. Nothing is saved.</p>` : ''}
+    <div class="row"><small>EPISODE ${s.index + 1} / ${n}</small><small>${plain(s.total)}</small></div>
     <div class="progress" role="progressbar" aria-label="Pack progress" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${s.index + 1}"><i style="width:${(100 * (s.index + 1)) / n}%"></i></div>`;
 }
 function intro() {
@@ -414,10 +422,27 @@ function finish() {
     </section>`;
     $('#player').textContent = s.player;
     focusHeading();
-    $('#again').onclick = () => void start(s.summary, s.player).catch(() => { });
+    $('#again').onclick = () => void start(s.summary, s.player, s.preview ? { episode: previewEpisode() } : undefined).catch(() => { });
     $('#packsBack').onclick = () => void home();
 }
 // ---------- Updates and install ----------
 /** A game counts as unsaved once a pack is open and not finished. */
+const previewEpisode = () => new URLSearchParams(location.search).get('episode') || undefined;
+/**
+ * Clip Studio's "Preview as player" opens /quiz/?pack=<id>[&episode=<id>]: the saved local pack
+ * starts at once, limited to one episode when given. Cloud packs are never previewed.
+ */
+async function openPreview(packId) {
+    await home();
+    const response = await fetch('/quiz/packs.json', { cache: 'no-store' }).catch(() => undefined);
+    const packs = response?.ok ? (await response.json()).packs : [];
+    const summary = packs.find(p => p.id === packId && p.mode !== 'server');
+    if (!summary) {
+        $('#homeStatus').textContent = `The pack "${packId}" is not saved on this computer.`;
+        return;
+    }
+    await start(summary, 'Preview', { episode: previewEpisode() });
+}
 wireShell(() => !!session && session.index < session.game.episodes.length, 'Reloading ends the current game and its score.');
-void home();
+const previewPack = new URLSearchParams(location.search).get('pack');
+void (previewPack ? openPreview(previewPack) : home());

@@ -190,6 +190,7 @@ function render() {
       ${packId === NEW ? `<label>New pack title<input id="qPackTitle" value="${esc(newTitle)}" maxlength="80" placeholder="World Cup goals"></label>
         <small>Folder: quiz-packs/${esc(meta.id || '…')}</small>` : ''}
       <a href="/quiz/" target="_blank" rel="noopener">Play packs in Quiz Arena</a>
+      ${packId !== NEW && packs.some(p => p.id === packId && p.episodes > 0) ? `<a id="qPreviewPack" href="${previewUrl(packId)}" target="_blank" rel="noopener">Preview pack as player</a>` : ''}
     </div>`;
   if (!s.source || !s.active) {
     // A saved pack can be published without footage, for example after a restart.
@@ -244,6 +245,7 @@ function render() {
       <ul id="qProblems" aria-live="polite"></ul>
       <ul id="qLeaks" aria-live="polite"></ul>
       <button id="qSave" class="accent">Render and save episode</button>
+      ${packId !== NEW && savedEpisodes.some(e => e.id === draft.id) ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this episode. Save again to preview your latest edits.">Preview as player</a>` : ''}
       ${publishControls()}
     </div>`;
   wirePack();
@@ -328,6 +330,11 @@ function reportLine(reports: Partial<Record<ReportReason, number>> | undefined) 
     return `${n} player${n === 1 ? '' : 's'} ${REPORT_TEXT[r][n === 1 ? 0 : 1]}`;
   });
   return parts.length ? `<p class="quiz-note" data-reports>Reported: ${esc(parts.join('; '))}.</p>` : '';
+}
+
+/** Quiz Arena opened straight into a saved local pack, or one episode of it. */
+function previewUrl(pack: string, episode?: string) {
+  return `/quiz/?pack=${encodeURIComponent(pack)}${episode ? `&episode=${encodeURIComponent(episode)}` : ''}`;
 }
 
 function publishControls() {
@@ -575,7 +582,7 @@ async function saveEpisode() {
     });
     message = {
       text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} episodes).`, error: false,
-      links: [[String(d.redacted), 'Redacted clip'], [String(d.original), 'Original clip'], ['/quiz/', 'Play in Quiz Arena']],
+      links: [[String(d.redacted), 'Redacted clip'], [String(d.original), 'Original clip'], [previewUrl(meta.id, e.draft.id), 'Preview as player']],
     };
     if (packId === NEW) { packId = meta.id; localStorage.setItem('clip-studio-quiz-pack', packId); newTitle = ''; }
     bridge.setBusy(false);

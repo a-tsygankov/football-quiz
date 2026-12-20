@@ -149,6 +149,15 @@ try {
   const studio = JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'];
   assert.deepEqual([studio.start, studio.end, studio.masks.length], [1, 3, 1]);
 
+  // Preview as player opens Quiz Arena straight into the saved episode.
+  const [preview] = await Promise.all([page.waitForEvent('popup'), page.locator('#qPreview').click()]);
+  assert.equal(new URL(preview.url()).search, `?pack=${packId}&episode=test-goal`);
+  await preview.locator('.preview-note').filter({hasText: title}).waitFor();
+  await preview.getByText('EPISODE 1 / 1').waitFor();
+  await preview.getByRole('button', {name: 'Watch and answer'}).click();
+  await preview.getByText('Who scored?').waitFor();
+  await preview.close();
+
   // Publishing without a cloud address explains how to set it up and leaves the pack alone.
   const publish = page.getByRole('button', {name: 'Publish pack to the cloud'});
   assert.ok(await publish.isEnabled());
@@ -165,6 +174,7 @@ try {
   await fresh.locator('#qPack').selectOption(packId);
   const publishFresh = fresh.getByRole('button', {name: 'Publish pack to the cloud'});
   await fresh.locator('#qPublish:enabled').waitFor({timeout: 10000});
+  assert.equal(await fresh.locator('#qPreviewPack').getAttribute('href'), `/quiz/?pack=${packId}`);
   if (!process.env.QUIZ_CLOUD_URL) {
     await publishFresh.click();
     await fresh.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
