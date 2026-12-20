@@ -8,7 +8,7 @@ import night
 
 SERVICE_VERSION = '0.15.0'
 EDITOR_VERSION = '0.11.0'
-QUIZ_VERSION = '0.5.3'
+QUIZ_VERSION = '0.6.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)

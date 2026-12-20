@@ -1,6 +1,6 @@
 // The running UI's version is bundled here, never read from the manifest it is checked against.
 // Keep in sync with package.json, quiz-worker.js and QUIZ_VERSION in clip-studio/app.py (tests enforce it).
-export const QUIZ_VERSION = '0.5.3';
+export const QUIZ_VERSION = '0.6.0';
 /**
  * Compares the bundled UI version with the network-only version manifest.
  * Any difference counts, so a rollback is offered as an update too.

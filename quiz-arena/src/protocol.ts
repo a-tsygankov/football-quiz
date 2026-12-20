@@ -2,7 +2,7 @@
 // In cloud games the server holds the answers: the player gets questions without
 // the correct flag, asks the server for hints, and learns the answers at lock-in.
 
-import type { Difficulty, Episode, EventType, FactKind } from './pack.js';
+import { episodeCompetition, type Difficulty, type Episode, type EventType, type FactKind } from './pack.js';
 import type { Answers, EpisodeResult } from './scoring.js';
 
 export interface PublicOption { id: string; label: string }
@@ -24,6 +24,8 @@ export interface PublicEpisode {
   intro?: string;
   /** Whether the era hint exists for this episode. The era itself comes from the hint call. */
   hasEra: boolean;
+  /** Whether the competition hint exists. Missing in data from older servers means no. */
+  hasCompetition?: boolean;
   questions: PublicQuestion[];
   /** Signed, short-lived URLs. The original clip is only given at lock-in. */
   media: { redacted: string; poster?: string };
@@ -34,8 +36,8 @@ export interface GameStart {
   pack: { id: string; title: string; episodes: PublicEpisode[] };
 }
 
-export type HintRequest = { type: 'fiftyFifty'; questionId: string } | { type: 'era' };
-export type HintResponse = { removed: string[] } | { era: string };
+export type HintRequest = { type: 'fiftyFifty'; questionId: string } | { type: 'era' } | { type: 'competition' };
+export type HintResponse = { removed: string[] } | { era: string } | { competition: string };
 
 export interface LockRequest { answers: Answers }
 
@@ -53,7 +55,8 @@ export interface LockResponse {
 /** The episode as the player UI needs it, from either a local pack or a cloud game. */
 export function publicFromEpisode(ep: Episode, hasEra: boolean, media: PublicEpisode['media']): PublicEpisode {
   return {
-    id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra, media,
+    id: ep.id, eventType: ep.eventType, ...(ep.intro ? { intro: ep.intro } : {}), hasEra,
+    ...(episodeCompetition(ep) ? { hasCompetition: true } : {}), media,
     questions: ep.questions.map(q => ({
       id: q.id, prompt: q.prompt, kind: q.kind, difficulty: q.difficulty,
       ...(q.optional ? { optional: true } : {}), ...(q.allowFiftyFifty === false ? { allowFiftyFifty: false } : {}),

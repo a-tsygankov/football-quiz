@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.3.1
+# Football Quiz cloud 0.4.0
 
 A Cloudflare Worker that hosts published quiz packs and the public Quiz Arena. Clip Studio publishes to it; players open `/quiz/` on any phone.
 

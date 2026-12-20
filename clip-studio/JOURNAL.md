@@ -205,3 +205,6 @@ A first version (centred strokes, text-like run mask) missed Van Basten's card, 
 - The in-browser engine finds the same events on both videos (decoded by ffmpeg at analysis scale, 640 × 480 and 960 × 540).
 
 Both the service (`video-filters/captions.py`) and the in-browser engine (`browser/captions.js`) changed. `rerender_pack.py`, with `scripts/rerender-pack.ps1` and `.sh`, re-renders a saved pack from its source and `studio.json` settings through the running service and leaves pack content alone.
+
+## Quiz Arena 0.6.0, cloud 0.4.0: competition hint
+The plan's hint table had a Competition hint (shows league or tournament, 25% of every team question) that was never built. episodeCompetition() returns "competition, stage" when the episode has a competition fact and no competition or stage question. Scoring takes episode hints as {era, competition} (a plain boolean still means era). Solo local and cloud games, the Worker (hints stored in quiz_plays.hints), and party rooms (team hints count when any member used them) all support it. Party phones now also show the hint text they unlocked (era and competition) instead of only "hint used". Tests: scoring, pack, room and worker tests cover it.
