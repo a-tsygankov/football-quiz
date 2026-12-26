@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.25.0'
-EDITOR_VERSION = '0.25.0'
-QUIZ_VERSION = '0.24.0'
+SERVICE_VERSION = '0.26.0'
+EDITOR_VERSION = '0.26.0'
+QUIZ_VERSION = '0.25.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -836,12 +836,14 @@ def studio_publish(pack_id):
     job=job_id(request.args.get('job'))
     with pack_lock: problems=pack_problems(read_json(folder/'pack.json',{}))
     if problems: return jsonify(error='The pack is not valid yet: '+'; '.join(problems[:5]),problems=problems),400
+    # Each clip's save as it is sent, so the editor can tell a later save from the one online.
+    saved={i:e['savedAt'] for i,e in read_json(folder/'studio.json',{}).get('episodes',{}).items() if e.get('savedAt')}
     try: result=cloud_publish.publish(folder,lambda phase,percent=None: report(job,phase,percent),local_packs_dir())
     except cloud_publish.NotConfigured as e: return jsonify(error=str(e),configured=False),503
     except cloud_publish.Failed as e: return jsonify(error=str(e)),502
     with pack_lock:
         studio=read_json(folder/'studio.json',{'episodes':{}})
-        studio['published']={'url':result['url'],'at':result.get('publishedAt'),'episodes':{e['id']:e['version'] for e in result.get('episodes',[])}}
+        studio['published']={'url':result['url'],'at':result.get('publishedAt'),'episodes':{e['id']:e['version'] for e in result.get('episodes',[])},'saved':saved}
         write_json(folder/'studio.json',studio)
     return no_store(jsonify(result))
 

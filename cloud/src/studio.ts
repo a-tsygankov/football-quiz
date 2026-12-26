@@ -323,7 +323,9 @@ async function publishDraft(env: Env, id: string, url: URL, deps: StudioDeps) {
   }
   if (!draft.pack.episodes.length) throw new HttpError(400, 'Save an episode into this pack first.');
   const result = await deps.publish(env, id, draft.pack);
-  const published = { at: result.publishedAt, episodes: Object.fromEntries(result.episodes.map(e => [e.id, e.version])) };
+  const published = { at: result.publishedAt, episodes: Object.fromEntries(result.episodes.map(e => [e.id, e.version])),
+    // Each clip's save as it was sent, so the editor can tell a later save from the one online.
+    saved: Object.fromEntries(Object.entries(draft.studio.episodes).flatMap(([k, e]) => (e.savedAt ? [[k, e.savedAt]] : []))) };
   await env.DB.prepare('UPDATE quiz_studio_packs SET published = ? WHERE id = ?').bind(JSON.stringify(published), id).run();
   const clips = new Set(draft.pack.episodes.flatMap(e => [e.media.redacted, e.media.original, e.media.poster, e.media.glimpse].filter(Boolean)));
   return { ...result, url: new URL('/quiz/', url).href, uploaded: 0, reused: clips.size };

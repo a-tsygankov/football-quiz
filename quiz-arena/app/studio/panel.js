@@ -1,7 +1,7 @@
 // Clip Studio's quiz panel: facts, questions, options and masks for the active
 // timeline episode, saved into a local pack by the service. Loaded by the editor
 // (clip-studio/index.html) as a module; talks to the editor through window.clipStudio.
-import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, addQuestion, applyAiFacts, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, } from '../authoring.js';
+import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, addQuestion, applyAiFacts, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, isOnline, waitingClips, } from '../authoring.js';
 import { Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities, } from '../distractors.js';
 import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
@@ -32,6 +32,8 @@ let current = 0;
 const sections = new Map();
 let loaded = null;
 let drawing = false;
+/** Saving or uploading a clip, for the status beside the button. */
+let working = '';
 let message = null;
 let lastKey = '';
 let lastRange = '';
@@ -272,7 +274,7 @@ if (CLOUD) {
 function renderSignIn() {
     $('quizPack').innerHTML = '';
     body.innerHTML = `<form class="quiz-signin" id="qSignIn">
-      <p>${session.configured ? 'Sign in to import YouTube links, save clips into online packs, use the AI helper and publish. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
+      <p>${session.configured ? 'Sign in to import YouTube links, save clips into online packs, use the AI helper and upload. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
       ${session.configured ? `<label>Studio token<input id="qToken" type="password" autocomplete="current-password" required></label>
       <div class="buttons"><button class="accent" type="submit">Sign in</button>${codeLogin ? '' : '<button id="qCode" type="button">Sign in with a code</button>'}</div>` : ''}
       ${codeLogin ? `<div class="quiz-code" role="status"><p>Your code, good for 10 minutes:</p><strong>${esc(codeLogin.code)}</strong>
@@ -376,9 +378,41 @@ function packMeta() {
 function summary() {
     const s = bridge.state();
     const e = s.active ? entry() : null;
-    $('quizSummary').textContent = !s.source ? 'Import footage, or publish a saved pack'
+    $('quizSummary').textContent = !s.source ? 'Import footage, or upload a saved pack'
         : !s.active ? 'Select a clip'
-            : `${s.active.name} · ${e.draft.questions.length} question${e.draft.questions.length === 1 ? '' : 's'} · ${draftProblems(e.draft).length || answerIssue(e) ? 'draft' : 'ready to save'}`;
+            : `${s.active.name} · ${e.draft.questions.length} question${e.draft.questions.length === 1 ? '' : 's'} · ${{ missing: 'draft', ready: 'ready to upload', online: 'uploaded' }[clipState(e)]}`;
+}
+/** What still keeps the clip from being saved or uploaded. */
+function clipProblems(e) {
+    const answer = answerIssue(e);
+    return [...(packMeta().title ? [] : ['Give the new pack a title.']), ...draftProblems(e.draft), ...(answer ? [answer] : [])];
+}
+/** Everything that a save renders or stores, so an unchanged clip is not rendered twice. */
+function contentOf(e) {
+    const s = bridge.state();
+    return JSON.stringify([packMeta(), toEpisode(e.draft), masksOf(e), e.answer ?? null, s.sourceTitle, s.active.start, s.active.end, s.crop, s.filter, s.hideCaptions, s.resolution]);
+}
+/** The clip as it is on this page is the one saved in the pack. */
+function isSaved(e) {
+    const at = loaded?.studio.episodes[e.draft.id]?.savedAt;
+    return !!at && e.saved?.at === at && e.saved.content === contentOf(e);
+}
+function clipState(e) {
+    return clipProblems(e).length ? 'missing' : isSaved(e) && isOnline(loaded?.studio, e.draft.id) ? 'online' : 'ready';
+}
+function stateText(e) {
+    if (working)
+        return working;
+    const state = clipState(e), n = clipProblems(e).length;
+    if (state === 'missing')
+        return `Not ready to upload: ${n} thing${n === 1 ? '' : 's'} missing`;
+    if (state === 'online')
+        return 'Uploaded: players get this version';
+    if (!cloud.configured)
+        return 'Ready, but uploading is not set up';
+    const others = waitingClips(loaded?.studio, e.draft.id);
+    return (loaded?.studio.published?.episodes?.[e.draft.id] !== undefined ? 'Ready to upload: replaces the version online' : 'Ready to upload')
+        + (others.length ? `. Also uploads ${others.length === 1 ? `the saved clip ${others[0]}` : `${others.length} other saved clips`}` : '');
 }
 function render() {
     summary();
@@ -429,10 +463,13 @@ function render() {
       <label>about <select id="qNewKind">${kinds.map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
       <span class="gap"></span>
       <button id="qDiscard" ${saved ? '' : 'disabled'} title="${saved ? 'Goes back to the saved version of this clip' : 'This clip is not saved in the pack yet'}">Discard changes</button>
-      <button id="qSave" class="accent">${icon('check')}Render and save clip</button>
+      <button id="qSave" title="Renders the clip and saves it in the pack without uploading it">Save only</button>
+      <button id="qUpload" class="accent" aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby="qState" title="Saves this clip and puts it online for players">${icon('export')}Upload to cloud<kbd aria-hidden="true">${/Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl'} Enter</kbd></button>
+      <output id="qState"></output>
     </div>
     <div class="quiz-save">
       <p id="qMessage" role="status"></p>
+      <p id="qProblemsHead"></p>
       <ul id="qProblems" aria-live="polite"></ul>
       <ul id="qLeaks" aria-live="polite"></ul>
     </div>
@@ -470,7 +507,7 @@ function render() {
       </div>`).join('')}
       <button id="qDraw" class="outline" aria-pressed="${drawing}">${drawing ? 'Drag on the picture… (Esc cancels)' : 'Draw a mask'}</button>
     </div>`)}
-    ${section('publish', 'Preview and publish', false, `<div class="buttons">
+    ${section('publish', 'Preview and whole pack', false, `<div class="buttons">
       ${!CLOUD && packId !== NEW && saved ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this clip. Save again to preview your latest edits.">Preview as player</a>` : ''}
       ${packPreview()}
       ${publishButton()}
@@ -558,7 +595,7 @@ function hintLine(q, i) {
 function calibrationLine(draft, q, i) {
     const stats = calibration[draft.id]?.questions[q.kind];
     const reports = (stats?.review?.pulled
-        ? '<p class="quiz-note" data-pulled>Pulled from online play: enough players say the answer is wrong. Check the facts, fix the question and publish again; the new version goes back into play.</p>'
+        ? '<p class="quiz-note" data-pulled>Pulled from online play: enough players say the answer is wrong. Check the facts, fix the question and upload again; the new version goes back into play.</p>'
         : '') + reportLine(stats?.reports);
     if (!stats?.answered)
         return reports;
@@ -583,14 +620,14 @@ function reportLine(reports) {
 }
 /** Where a pack is saved: a folder locally, a draft online. */
 function folderLabel(id) {
-    return CLOUD ? `Saved online as draft "${id || '…'}" until you publish` : `Folder: quiz-packs/${id || '…'}`;
+    return CLOUD ? `Saved online as draft "${id || '…'}" until you upload it` : `Folder: quiz-packs/${id || '…'}`;
 }
 /** Quiz Arena opened straight into a saved local pack, or one episode of it. */
 function previewUrl(pack, episode) {
     return `/quiz/?pack=${encodeURIComponent(pack)}${episode ? `&episode=${encodeURIComponent(episode)}` : ''}`;
 }
 function publishButton() {
-    return `<button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>`;
+    return `<button id="qPublish" title="${esc(cloud.configured ? `Uploads every saved clip of this pack to ${cloud.url}` : cloud.error ?? '')}">Upload saved pack</button>`;
 }
 function packPreview() {
     return !CLOUD && packId !== NEW && packs.some(p => p.id === packId && p.episodes > 0) ? `<a id="qPreviewPack" href="${previewUrl(packId)}" target="_blank" rel="noopener">Preview pack as player</a>` : '';
@@ -618,13 +655,13 @@ function renderProblems() {
         renderPublish();
         return;
     }
-    const problems = [...draftProblems(e.draft)];
-    const wrongAnswer = answerIssue(e);
-    if (wrongAnswer)
-        problems.push(wrongAnswer);
-    const meta = packMeta();
-    if (!meta.title)
-        problems.unshift('Give the new pack a title.');
+    const problems = clipProblems(e);
+    // "Not uploaded yet" goes once nothing is missing.
+    if (message?.blocked && !problems.length) {
+        message = null;
+        $('qMessage').textContent = '';
+    }
+    $('qProblemsHead').textContent = problems.length ? 'Before you can upload this clip:' : '';
     list.innerHTML = problems.map(p => `<li>${esc(p)}</li>`).join('');
     const leaks = document.getElementById('qLeaks');
     if (leaks)
@@ -660,7 +697,13 @@ function renderProblems() {
         const st = q && aiOptions.get(q.kind);
         el.hidden = !(st?.state === 'done' && st.asked !== askedWith(e.draft));
     });
+    const state = clipState(e), status = $('qState');
     saveButton.disabled = s.busy || problems.length > 0;
+    $('qUpload').disabled = s.busy || state !== 'ready';
+    status.dataset.state = working ? 'working' : state === 'ready' && !cloud.configured ? 'blocked' : state;
+    const text = stateText(e);
+    if (status.textContent !== text)
+        status.textContent = text;
     renderPublish();
 }
 // ---------- Events ----------
@@ -922,7 +965,8 @@ function wireEpisode() {
     });
     $('qDraw').onclick = () => { drawing = !drawing; render(); if (drawing)
         $('video').scrollIntoView({ block: 'nearest' }); };
-    $('qSave').onclick = () => void saveEpisode();
+    $('qSave').onclick = () => void saveOnly();
+    $('qUpload').onclick = () => void uploadEpisode();
     $('qPublish').onclick = () => void publishPack();
 }
 // ---------- Masks on the picture ----------
@@ -993,81 +1037,126 @@ document.addEventListener('keydown', ev => {
         render();
     }
 });
+// Ctrl+Enter (Cmd+Enter on a Mac) uploads from anywhere in Quiz questions, also while typing.
+document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey) || ev.repeat || panel.hidden || !document.getElementById('qUpload'))
+        return;
+    ev.preventDefault();
+    void uploadEpisode();
+});
 $('video').addEventListener('timeupdate', drawMasks);
 new ResizeObserver(drawMasks).observe($('video'));
 // ---------- Save ----------
-async function saveEpisode() {
-    const s = bridge.state();
-    const e = entry();
-    if (!e || !s.source || !s.active || s.busy)
-        return;
-    const problems = [...draftProblems(e.draft), answerIssue(e)].filter(Boolean);
-    const meta = packMeta();
-    if (problems.length || !meta.title || !meta.id) {
-        renderProblems();
-        return;
-    }
+/** A mask made for a removed question still hides its spot, for any question. */
+function masksOf(e) {
+    return e.masks.map(m => (e.draft.questions.some(q => q.kind === m.questionId) ? m : { ...m, questionId: undefined }));
+}
+/** Marks the panel busy for the whole job, so nothing else starts between its steps. */
+async function work(job) {
     bridge.setBusy(true);
-    message = { text: 'Rendering the question clip and the answer video…', error: false };
-    renderProblems();
     try {
-        const d = await bridge.call('/quiz/studio/episodes', {
-            pack: meta,
-            episode: toEpisode(e.draft),
-            sourceTitle: s.sourceTitle,
-            render: { id: s.source, start: s.active.start, end: s.active.end, crop: s.crop, filter: s.filter, hideCaptions: s.hideCaptions, resolution: s.resolution },
-            // A mask made for a removed question still hides its spot, for any question.
-            masks: e.masks.map(m => (e.draft.questions.some(q => q.kind === m.questionId) ? m : { ...m, questionId: undefined })),
-            originalPadding: answerPadding(s.active),
-            ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end, ...(e.answer.file ? { file: e.answer.file, source: bridge.answerFile(e.answer.file)?.id } : {}) } } : {}),
-        });
-        message = {
-            text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} clips).`, error: false,
-            links: [[String(d.redacted), 'Question clip'], [String(d.original), 'Answer video'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player']])],
-        };
-        renamed.delete(packId);
-        renaming = false;
-        if (packId === NEW) {
-            packId = meta.id;
-            localStorage.setItem('clip-studio-quiz-pack', packId);
-            newTitle = '';
-        }
-        bridge.setBusy(false);
-        await loadPacks();
+        await job();
     }
     catch (err) {
         message = { text: err.message, error: true };
-        bridge.setBusy(false);
+    }
+    working = '';
+    bridge.setBusy(false);
+    render();
+}
+function step(status, text) {
+    working = status;
+    message = { text, error: false };
+    renderProblems();
+}
+async function saveOnly() {
+    const s = bridge.state(), e = entry();
+    if (!e || !s.source || !s.active || s.busy || clipProblems(e).length)
+        return;
+    await work(() => saveEpisode(e, s));
+}
+/** The one command: saves the clip when it changed since the last save, then uploads its pack. */
+async function uploadEpisode() {
+    const s = bridge.state(), e = entry();
+    if (!e || !s.source || !s.active || s.busy)
+        return;
+    const state = clipState(e);
+    if (state !== 'ready') {
+        message = state === 'online' ? { text: 'This version is already uploaded.', error: false } : { text: 'Not uploaded yet.', error: true, blocked: true };
         renderProblems();
+        $(state === 'online' ? 'qMessage' : 'qProblems').scrollIntoView({ block: 'nearest' });
+        return;
+    }
+    // Without a cloud address nothing would leave this computer, so say that before a long render.
+    if (!cloud.configured) {
+        await publishPack();
+        return;
+    }
+    await work(async () => {
+        if (!isSaved(e))
+            await saveEpisode(e, s);
+        try {
+            await sendPack();
+        }
+        catch (err) {
+            throw new Error(`Saved ${e.draft.id}, but the upload failed: ${err.message} Press Upload to cloud to try again; the clip is not rendered twice.`);
+        }
+    });
+}
+/** Renders the clip and stores it in its pack; throws when that fails. */
+async function saveEpisode(e, s) {
+    const meta = packMeta(), content = contentOf(e), key = keyOf(s);
+    step('Saving…', 'Rendering the question clip and the answer video…');
+    const d = await bridge.call('/quiz/studio/episodes', {
+        pack: meta,
+        episode: toEpisode(e.draft),
+        sourceTitle: s.sourceTitle,
+        render: { id: s.source, start: s.active.start, end: s.active.end, crop: s.crop, filter: s.filter, hideCaptions: s.hideCaptions, resolution: s.resolution },
+        masks: masksOf(e),
+        originalPadding: answerPadding(s.active),
+        ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end, ...(e.answer.file ? { file: e.answer.file, source: bridge.answerFile(e.answer.file)?.id } : {}) } } : {}),
+    });
+    message = {
+        text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} clips).`, error: false,
+        links: [[String(d.redacted), 'Question clip'], [String(d.original), 'Answer video'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player']])],
+    };
+    renamed.delete(packId);
+    renaming = false;
+    if (packId === NEW) {
+        packId = meta.id;
+        localStorage.setItem('clip-studio-quiz-pack', packId);
+        newTitle = '';
+    }
+    await loadPacks();
+    const at = loaded?.studio.episodes[e.draft.id]?.savedAt, store = readStore();
+    // The draft may have been edited meanwhile: what was saved is the content sent above.
+    if (at && store[key]) {
+        store[key].saved = { content, at };
+        save(store);
     }
 }
 /** Sends the saved pack to the cloud; only clips the cloud has not seen are uploaded. */
 async function publishPack() {
     const s = bridge.state();
-    if (s.busy || packId === NEW)
+    if (s.busy || packId === NEW && cloud.configured)
         return;
     if (!cloud.configured) {
-        message = { text: cloud.error ?? 'Publishing is not set up.', error: true };
+        message = { text: cloud.error ?? 'Uploading is not set up.', error: true };
         renderProblems();
         return;
     }
-    bridge.setBusy(true);
-    message = { text: `Publishing ${packMeta().title} to ${cloud.url}…`, error: false };
-    renderProblems();
-    try {
-        const d = await bridge.call(`/quiz/studio/packs/${encodeURIComponent(packId)}/publish`, {});
-        const changed = d.episodes.filter(e => e.changed).length;
-        message = {
-            text: CLOUD ? `Published ${d.episodes.length} clips (${changed} new or changed). Players see the new versions in their next game.`
-                : `Published ${d.episodes.length} clips (${changed} new or changed). Uploaded ${d.uploaded} video files, ${d.reused} were already there.`,
-            error: false, links: [[d.url, 'Play online']],
-        };
-    }
-    catch (err) {
-        message = { text: err.message, error: true };
-    }
-    bridge.setBusy(false);
-    renderProblems();
+    await work(sendPack);
+}
+async function sendPack() {
+    step('Uploading…', `Uploading ${packMeta().title} to ${cloud.url}…`);
+    const d = await bridge.call(`/quiz/studio/packs/${encodeURIComponent(packId)}/publish`, {});
+    const changed = d.episodes.filter(e => e.changed).length;
+    message = {
+        text: `Uploaded ${packMeta().title}: ${d.episodes.length} clip${d.episodes.length === 1 ? '' : 's'} online, ${changed} new or changed. `
+            + (CLOUD ? 'Players see the new versions in their next game.' : `Sent ${d.uploaded} video files, ${d.reused} were already there.`),
+        error: false, links: [[d.url, 'Play online']],
+    };
+    await loadPacks();
 }
 // ---------- Smart wrong options ----------
 const factOf = (d, kind) => d.facts.find(f => f.kind === kind)?.value.trim() ?? '';
