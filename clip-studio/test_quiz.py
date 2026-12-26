@@ -112,6 +112,37 @@ class StudioSaveTest(unittest.TestCase):
                 self.assertEqual(client.post('/quiz/studio/episodes',json=body2).get_json()['episodes'],2)
                 self.assertEqual(client.get('/quiz/studio/packs/my-pack').get_json()['pack']['episodes'][1]['id'],'goal-two')
 
+    def test_answer_video_from_another_range_keeps_the_hint_on_the_clip(self):
+        client=app.test_client()
+        with tempfile.TemporaryDirectory() as tmp:
+            video=Path(tmp)/'fixture.mp4'
+            # White until 4 s, then black: the clip is white, the answer range is black.
+            subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=white:size=320x240:rate=25','-vf',"drawbox=color=black:t=fill:enable='gte(t,4)'",'-t','6','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
+            key=client.post('/import',data={'file':(io.BytesIO(video.read_bytes()),'Match.mp4')}).get_json()['id']
+            packs=Path(tmp)/'packs'
+            body={'pack':{'id':'my-pack','title':'My pack'},'episode':sample_episode(),'sourceTitle':'Match','answer':{'start':4.4,'end':6},
+                  'render':{'id':key,'start':1,'end':3,'crop':[0,0,0,0],'filter':'none','resolution':'original'}}
+            with unittest.mock.patch.dict(os.environ,{'QUIZ_PACKS_DIR':str(packs)}):
+                for bad in ({'start':3,'end':3},{'start':-1,'end':2},{'start':0,'end':61},{'start':1},'x'):
+                    self.assertEqual(client.post('/quiz/studio/episodes',json={**body,'answer':bad,'check':True}).status_code,400,bad)
+                r=client.post('/quiz/studio/episodes',json=body)
+                self.assertEqual(r.status_code,200,r.get_json())
+                def frames(which):
+                    cap=cv2.VideoCapture(str(packs/'my-pack'/'media'/f'goal-one-{which}.mp4')); n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); ok,frame=cap.read(); cap.release()
+                    return n,frame.mean()
+                n,mean=frames('original'); self.assertEqual(n,40); self.assertLess(mean,20)
+                n,mean=frames('redacted'); self.assertEqual(n,50); self.assertGreater(mean,240)
+                n,mean=frames('glimpse'); self.assertEqual(n,25); self.assertGreater(mean,240)
+                studio=lambda: client.get('/quiz/studio/packs/my-pack').get_json()['studio']['episodes']['goal-one']
+                self.assertEqual(studio()['answer'],{'start':4.4,'end':6})
+                # A range outside the video is refused and leaves the saved episode alone.
+                self.assertEqual(client.post('/quiz/studio/episodes',json={**body,'answer':{'start':5,'end':9}}).status_code,400)
+                self.assertEqual(studio()['answer'],{'start':4.4,'end':6})
+                # Going back to the clip with its padding forgets the range.
+                self.assertEqual(client.post('/quiz/studio/episodes',json={k:v for k,v in body.items() if k!='answer'}).status_code,200)
+                self.assertNotIn('answer',studio())
+                self.assertEqual(frames('original')[0],125)
+
     def test_invalid_episode_is_rejected_before_rendering(self):
         client=app.test_client()
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ,{'QUIZ_PACKS_DIR':tmp}):

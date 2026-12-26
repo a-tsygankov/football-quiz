@@ -732,7 +732,7 @@ async function uploadClip(blob, label) {
 }
 /**
  * The quiz panel's service calls. Saving a browser source renders its clips here first:
- * the redacted clip, the original with padding, and the extra-second hint (the last
+ * the redacted clip, the original (the chosen answer range, else the clip with padding), and the extra-second hint (the last
  * second of the event, unredacted). Locally they go to the service in one form; online
  * each clip is uploaded under its hash and the episode is saved with the clip keys.
  */
@@ -753,17 +753,17 @@ async function bridgeCall(path, body) {
     progress(label + " · " + phase, percent);
   const redacted = await engine.render(
     { ...settings, start: r.start, end: r.end },
-    step("Redacted clip"),
+    step("Question clip"),
     body.masks || [],
   );
   const original = await engine.render(
     {
       ...settings,
       filter: "none",
-      start: Math.max(0, r.start - pad),
-      end: Math.min(duration, r.end + pad),
+      start: body.answer?.start ?? Math.max(0, r.start - pad),
+      end: body.answer?.end ?? Math.min(duration, r.end + pad),
     },
-    step("Original clip"),
+    step("Answer video"),
   );
   const glimpse = await engine
     .render(

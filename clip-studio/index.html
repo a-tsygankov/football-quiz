@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.20.0" />
+    <link rel="stylesheet" href="editor.css?v=0.21.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -21,7 +21,7 @@
           </button>
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.20.0</span></small>
+          ><small>v<span id="editorVersion">0.21.0</span></small>
         </div>
       </header>
       <div id="tabs" role="tablist" aria-label="Workflow">
@@ -158,8 +158,20 @@
         <section id="answerPane" aria-label="Answer video" hidden>
           <div class="preview-head">
             <h2>Answer video</h2>
+            <label>Shows <select id="answerSource">
+              <option value="clip">the clip, 2 s longer on each side</option>
+              <option value="range">another part of this video</option>
+            </select></label>
             <span id="answerRange"></span>
           </div>
+          <div id="answerMarks" class="answer-controls" hidden>
+            <label>Start <input id="answerStart" type="number" min="0" step="0.1" aria-label="Answer start in seconds" /></label
+            ><button id="answerSetStart" title="The picture shown now becomes the first one">Start here</button
+            ><label>End <input id="answerEnd" type="number" min="0" step="0.1" aria-label="Answer end in seconds" /></label
+            ><button id="answerSetEnd" title="The picture shown now becomes the last one">End here</button
+            ><button id="answerPlayRange">Play answer</button>
+          </div>
+          <p id="answerProblem" class="notice" role="alert" data-error="true" hidden></p>
           <video id="answerVideo" playsinline muted preload="auto"></video>
           <p id="answerError" class="notice" role="alert" data-error="true" hidden>The answer video could not play. Import the video again.</p>
           <div class="answer-controls">
@@ -282,9 +294,9 @@
       </section>
       </div>
     </main>
-    <script src="editor.js?v=0.20.0"></script>
-    <script src="timeline.js?v=0.20.0"></script>
-    <script src="answer.js?v=0.20.0"></script>
+    <script src="editor.js?v=0.21.0"></script>
+    <script src="timeline.js?v=0.21.0"></script>
+    <script src="answer.js?v=0.21.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -323,6 +335,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.20.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.21.0"></script>
   </body>
 </html>

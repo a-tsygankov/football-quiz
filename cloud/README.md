@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.12.0
+# Football Quiz cloud 0.13.0
 
 A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and the online Clip Studio. Clip Studio publishes to it, locally or online at `/studio/`; players open `/quiz/` on any phone.
 
@@ -18,7 +18,7 @@ A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and t
 - **YouTube links** (`src/imports.ts`) wait in D1 until the local service on the author's computer (`clip-studio/links.py`) claims one, downloads it and uploads the video to R2 as `sources/<id>.mp4` (at most 95 MB). Only a signed-in studio can read it; the public `/media/` route serves `clips/` only. Links and videos are deleted a day after their last change, on the next import or by the nightly cron.
 - **Sign in** in the Quiz questions panel with the studio token. The Worker answers with an HttpOnly, Secure, SameSite=Strict session cookie for 30 days; the page never stores the token. A new `STUDIO_TOKEN` ends every session. Changes also need this site as their `Origin`.
 - **Sign in with a code** (`src/logins.ts`) for a phone without the token: it shows a code for 10 minutes, and `python clip-studio/approve_login.py <code>` on the author's computer approves it with the token kept there. Only the browser that asked for the code gets the session. Approve only a code you see on your own screen.
-- **Save** renders the redacted clip, the original with two seconds either side, and the extra-second hint in the browser. Each clip goes to R2 under its SHA-256, and a clip that is already there is not sent again. The episode is then recorded in a **draft pack** in D1, with its cut settings and masks.
+- **Save** renders the redacted clip, the answer video (a chosen part of the source, or the clip with two seconds either side) and the extra-second hint in the browser. Each clip goes to R2 under its SHA-256, and a clip that is already there is not sent again. The episode is then recorded in a **draft pack** in D1, with its cut settings and masks.
 - **Publish** turns the draft into a published pack exactly like a local publish: only changed episodes get a new version.
 - A pack published from the local studio opens online too: its live episodes become the draft when you first save into it.
 - **Catalog and wrong options:** the seed catalog and rules ship with the Worker. Wikidata lookups run in the Worker and are kept in `quiz_studio_entities`.

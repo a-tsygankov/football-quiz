@@ -89,6 +89,27 @@ export function addQuestion(draft: EpisodeDraft, kind: FactKind): EpisodeDraft {
   return { ...next, questions: [...draft.questions, fillSuggestions(next, question)] };
 }
 
+/** A stretch of the source video, in seconds. */
+export interface SourceRange { start: number; end: number }
+/** Without a chosen range, the answer video is the clip with this much before and after it. */
+export const ANSWER_PADDING = 2;
+/** The longest clip Clip Studio renders. */
+export const MAX_ANSWER_SECONDS = 60;
+
+/** The part of the source shown at the reveal: the chosen range, else the clip with its padding. */
+export function answerRange(clip: SourceRange, chosen: SourceRange | null | undefined, duration: number): SourceRange {
+  return chosen ?? { start: Math.max(0, clip.start - ANSWER_PADDING), end: Math.min(duration, clip.end + ANSWER_PADDING) };
+}
+
+/** Why this range cannot be the answer video, or null. An emptied field is not a number. */
+export function answerProblem({ start, end }: SourceRange, duration: number): string | null {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Set the start and end of the answer video.';
+  if (start < 0 || end > duration + 0.001) return 'The answer video runs outside the source video.';
+  if (end <= start) return 'The answer video ends before it starts.';
+  if (end - start > MAX_ANSWER_SECONDS + 0.001) return `The answer video is longer than ${MAX_ANSWER_SECONDS} seconds. Choose a shorter part.`;
+  return null;
+}
+
 export const FACT_LABELS: Record<FactKind, string> = {
   scorer: 'Scorer', assister: 'Assist', goalkeeper: 'Goalkeeper', shooter: 'Shot taken by', player: 'Player',
   'home-team': 'Home team', 'away-team': 'Away team', teams: 'Teams (A v B)', winner: 'Winner',

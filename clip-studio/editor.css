@@ -252,6 +252,22 @@ main[data-stage="quiz"] .picture {
 button[aria-pressed="true"]#questionEnlarge {
   border-color: var(--mint);
 }
+.preview-head label,
+.answer-controls label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preview-head select {
+  padding: 3px 6px;
+}
+.answer-controls label input {
+  flex: none;
+  width: 84px;
+  padding: 3px 6px;
+}
 #answerPane {
   flex: 2 1 60px;
   min-height: 0;

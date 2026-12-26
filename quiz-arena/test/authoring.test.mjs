@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addQuestion, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {addQuestion, answerProblem, answerRange, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -29,6 +29,16 @@ test('questions come from filled facts, in template order', () => {
   const d = generateQuestions(filled());
   assert.deepEqual(d.questions.map(q => q.kind), ['scorer', 'teams', 'year', 'winner', 'competition']);
   assert.equal(d.questions[0].prompt, 'Who scored?');
+});
+
+test('the answer video is the chosen range, else the clip with 2 s around it', () => {
+  assert.deepEqual(answerRange({start: 5, end: 12}, null, 30), {start: 3, end: 14});
+  assert.deepEqual(answerRange({start: 1, end: 29}, undefined, 30), {start: 0, end: 30});
+  assert.deepEqual(answerRange({start: 5, end: 12}, {start: 20, end: 24}, 30), {start: 20, end: 24});
+  assert.equal(answerProblem({start: 20, end: 24}, 30), null);
+  assert.equal(answerProblem({start: 0, end: 60}, 90), null);
+  for (const [range, message] of [[{start: null, end: 4}, /Set the start/], [{start: 20, end: 31}, /outside/], [{start: -1, end: 3}, /outside/], [{start: 4, end: 4}, /ends before/], [{start: 0, end: 62}, /longer than 60/]])
+    assert.match(answerProblem(range, 90 - (range.end === 31 ? 60 : 0)), message);
 });
 
 test('a question can be added for any fact, once', () => {

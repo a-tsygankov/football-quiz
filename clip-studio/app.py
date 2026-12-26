@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.21.0'
-EDITOR_VERSION = '0.20.0'
-QUIZ_VERSION = '0.19.0'
+SERVICE_VERSION = '0.22.0'
+EDITOR_VERSION = '0.21.0'
+QUIZ_VERSION = '0.20.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -676,14 +676,22 @@ def studio_save():
     if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
     pad=float(d.get('originalPadding',2))
     if not math.isfinite(pad) or not 0<=pad<=10: raise ValueError('Invalid padding')
+    # The answer video: a chosen range of the source, else the clip with the padding around it.
+    answer=d.get('answer')
+    if answer is not None:
+        try: answer={'start':float(answer['start']),'end':float(answer['end'])}
+        except (KeyError,TypeError,ValueError): raise ValueError('Invalid answer range') from None
+        if not all(math.isfinite(v) for v in answer.values()) or not 0<=answer['start']<answer['end']: raise ValueError('Invalid answer range')
+        if answer['end']-answer['start']>60.001: raise ValueError('The answer video can be up to 60 seconds long')
+    first,last=(answer['start'],answer['end']) if answer else (max(0.0,start-pad),end+pad)
     if d.get('check') is True and uploads is None: return jsonify(ok=True)
     settings={k:r[k] for k in ('id','crop','filter','hideCaptions','resolution') if k in r}
     if uploads is None:
-        report(job,'Rendering redacted clip')
+        report(job,'Rendering question clip')
         redacted,_,_,_=render({**settings,'start':start,'end':end},job,d.get('masks') or [])
         cap=cv2.VideoCapture(str(source(r['id']))); total=cap.get(cv2.CAP_PROP_FRAME_COUNT)/cap.get(cv2.CAP_PROP_FPS); cap.release()
-        report(job,'Rendering original clip')
-        original,_,_,_=render({**settings,'filter':'none','start':max(0,start-pad),'end':min(total,end+pad)},job)
+        report(job,'Rendering answer video')
+        original,_,_,_=render({**settings,'filter':'none','start':first,'end':last if answer else min(total,last)},job)
         clips=((root/(redacted+'.mp4'),episode['media']['redacted']),(root/(original+'.mp4'),episode['media']['original']))
     else:
         clips=[]
@@ -698,10 +706,17 @@ def studio_save():
         except Exception:
             for path,_ in clips: path.unlink(missing_ok=True)
             raise
-    # The original starts `pad` seconds before the event (less at the start of the source).
+    # The extra second is the event's last second. It is cut from the answer video where that shows
+    # it, else rendered from the source; without the source (clips from a browser) it is left out.
     report(job,'Cutting the extra second')
     glimpse=root/(str(uuid.uuid4())+'.mp4')
-    if 'glimpse' not in episode['media'] and cut_glimpse(clips[1][0],end-max(0.0,start-pad),glimpse):
+    if 'glimpse' in episode['media']: made=False
+    elif first<=max(start,end-GLIMPSE_SECONDS) and last>=end: made=cut_glimpse(clips[1][0],end-first,glimpse)
+    elif uploads is None:
+        name,_,_,_=render({**settings,'filter':'none','start':max(start,end-GLIMPSE_SECONDS),'end':end},job)
+        shutil.copyfile(root/(name+'.mp4'),glimpse); made=True
+    else: made=False
+    if made:
         episode['media']['glimpse']=f'media/{ep_id}-glimpse.mp4'
         clips=[*clips,(glimpse,episode['media']['glimpse'])]
     report(job,'Saving to pack')
@@ -716,7 +731,7 @@ def studio_save():
         saved={**candidate,'episodes':rest[:at]+[episode]+rest[at:]}
         write_json(folder/'pack.json',saved)
         studio=read_json(folder/'studio.json',{'episodes':{}})
-        studio.setdefault('episodes',{})[ep_id]={'sourceTitle':str(d.get('sourceTitle') or ''),'start':start,'end':end,'originalPadding':pad,
+        studio.setdefault('episodes',{})[ep_id]={'sourceTitle':str(d.get('sourceTitle') or ''),'start':start,'end':end,'originalPadding':pad,**({'answer':answer} if answer else {}),
             'crop':settings.get('crop'),'filter':settings.get('filter'),'hideCaptions':settings.get('hideCaptions'),'resolution':settings.get('resolution'),
             'masks':d.get('masks') or [],'savedAt':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}
         write_json(folder/'studio.json',studio)

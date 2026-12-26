@@ -3,8 +3,8 @@
 // (clip-studio/index.html) as a module; talks to the editor through window.clipStudio.
 
 import {
-  FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
-  addQuestion, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, type EpisodeDraft, type OptionDraft, type QuestionDraft,
+  ANSWER_PADDING, FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
+  addQuestion, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, type EpisodeDraft, type OptionDraft, type QuestionDraft, type SourceRange,
 } from '../authoring.js';
 import {
   Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities,
@@ -28,15 +28,18 @@ interface Bridge {
   frames?(start: number, end: number): Promise<{ t: number; data: string }[] | null>;
   /** Set by this panel: the masks of the episodes with these source ranges, for exports and the preview. */
   masksFor?(ranges: Range[]): Mask[];
+  /** Set by this panel, for the answer preview: the active clip's answer video. */
+  answer?: { chosen(): SourceRange | null; range(): SourceRange; problem(): string | null; choose(range: SourceRange | null): void };
 }
 interface Range { id?: string; start: number; end: number }
 /** A rectangle in percent of the source frame, shown between two source times. */
 export interface Mask { x: number; y: number; w: number; h: number; start: number; end: number; questionId?: string }
-interface Entry { draft: EpisodeDraft; masks: Mask[] }
+/** answer: the part of the source to show at the reveal; missing means the clip with its padding. */
+interface Entry { draft: EpisodeDraft; masks: Mask[]; answer?: SourceRange | null }
 /** A stored draft: under its clip's id, with the video and range it was last seen at. */
 interface Stored extends Entry { touched: number; title?: string; start?: number; end?: number }
 interface PackInfo { id: string; title: string; episodes: number }
-interface StudioEpisode { sourceTitle?: string; start?: number; end?: number; masks?: Mask[] }
+interface StudioEpisode { sourceTitle?: string; start?: number; end?: number; masks?: Mask[]; answer?: SourceRange | null }
 
 const bridge = (window as unknown as { clipStudio: Bridge }).clipStudio;
 /** The online studio (/studio/ on the quiz Worker): packs are cloud drafts, and the designer signs in. */
@@ -128,7 +131,7 @@ function entry(): Entry | null {
   }
   return e;
 }
-const isBlank = ({ draft: d, masks }: Entry) => !masks.length && !d.questions.length && !d.intro && !d.reveal && !d.facts.some(f => f.value || f.source);
+const isBlank = ({ draft: d, masks, answer }: Entry) => !masks.length && !answer && !d.questions.length && !d.intro && !d.reveal && !d.facts.some(f => f.value || f.source);
 function save(store: Record<string, Stored>) {
   // Clips nobody wrote anything for go first, so they never push out real work.
   const keys = Object.keys(store).sort((a, b) => Number(isBlank(store[a]!)) - Number(isBlank(store[b]!)) || store[b]!.touched - store[a]!.touched);
@@ -139,6 +142,18 @@ bridge.masksFor = ranges => {
   const title = bridge.state().sourceTitle, store = readStore();
   return ranges.flatMap(r => (store[r.id ?? ''] ?? store[rangeKey(title, r)])?.masks ?? []);
 };
+bridge.answer = {
+  chosen: () => entry()?.answer ?? null,
+  range: () => answerOf(entry()!),
+  problem: () => answerProblem(answerOf(entry()!), bridge.state().duration),
+  choose: range => update(e => { e.answer = range; }),
+};
+document.dispatchEvent(new CustomEvent('clipstudio:masks'));
+/** The active clip's answer video. */
+function answerOf(e: Entry) {
+  const s = bridge.state();
+  return answerRange(s.active!, e.answer, s.duration);
+}
 function update(change: (e: Entry) => void, rerender = false) {
   const s = bridge.state();
   const key = keyOf(s);
@@ -328,7 +343,7 @@ function summary() {
   const e = s.active ? entry() : null;
   $('quizSummary').textContent = !s.source ? 'Import footage, or publish a saved pack'
     : !s.active ? 'Select a clip'
-    : `${s.active.name} · ${e!.draft.questions.length} questions · ${draftProblems(e!.draft).length ? 'draft' : 'ready to save'}`;
+    : `${s.active.name} · ${e!.draft.questions.length} questions · ${draftProblems(e!.draft).length || answerProblem(answerOf(e!), s.duration) ? 'draft' : 'ready to save'}`;
 }
 
 function render() {
@@ -529,6 +544,8 @@ function renderProblems() {
   const e = entry();
   if (!list || !saveButton || !e) { renderPublish(); return; }
   const problems = [...draftProblems(e.draft)];
+  const wrongAnswer = answerProblem(answerOf(e), bridge.state().duration);
+  if (wrongAnswer) problems.push(wrongAnswer);
   const meta = packMeta();
   if (!meta.title) problems.unshift('Give the new pack a title.');
   list.innerHTML = problems.map(p => `<li>${esc(p)}</li>`).join('');
@@ -593,9 +610,11 @@ function wireEpisode() {
     if (!ep) return;
     const studio = loaded?.studio.episodes[ep.id];
     const s = bridge.state();
-    update(e => { e.draft = fromEpisode(ep); e.masks = studio?.masks ?? []; }, true);
+    // A chosen answer range only means something in the video it was chosen from.
+    const sameVideo = studio?.sourceTitle === s.sourceTitle;
+    update(e => { e.draft = fromEpisode(ep); e.masks = studio?.masks ?? []; e.answer = sameVideo ? studio?.answer : null; }, true);
     message = studio && (studio.sourceTitle !== s.sourceTitle || Math.abs((studio.start ?? 0) - s.active!.start) > 0.05)
-      ? { text: `Loaded ${ep.id}. It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.`, error: true }
+      ? { text: `Loaded ${ep.id}. It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.${studio.answer && !sameVideo ? ' Its answer video was a part of that video, so choose one again.' : ''}`, error: true }
       : { text: `Loaded ${ep.id}.`, error: false };
     renderProblems();
   };
@@ -760,11 +779,11 @@ async function saveEpisode() {
   const s = bridge.state();
   const e = entry();
   if (!e || !s.source || !s.active || s.busy) return;
-  const problems = draftProblems(e.draft);
+  const problems = [...draftProblems(e.draft), answerProblem(answerOf(e), s.duration)].filter(Boolean);
   const meta = packMeta();
   if (problems.length || !meta.title || !meta.id) { renderProblems(); return; }
   bridge.setBusy(true);
-  message = { text: 'Rendering the redacted and original clips…', error: false };
+  message = { text: 'Rendering the question clip and the answer video…', error: false };
   renderProblems();
   try {
     const d = await bridge.call('/quiz/studio/episodes', {
@@ -773,11 +792,12 @@ async function saveEpisode() {
       sourceTitle: s.sourceTitle,
       render: { id: s.source, start: s.active.start, end: s.active.end, crop: s.crop, filter: s.filter, hideCaptions: s.hideCaptions, resolution: s.resolution },
       masks: e.masks,
-      originalPadding: 2,
+      originalPadding: ANSWER_PADDING,
+      ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end } } : {}),
     });
     message = {
       text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} clips).`, error: false,
-      links: [[String(d.redacted), 'Redacted clip'], [String(d.original), 'Original clip'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player'] as [string, string]])],
+      links: [[String(d.redacted), 'Question clip'], [String(d.original), 'Answer video'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player'] as [string, string]])],
     };
     if (packId === NEW) { packId = meta.id; localStorage.setItem('clip-studio-quiz-pack', packId); newTitle = ''; }
     bridge.setBusy(false);

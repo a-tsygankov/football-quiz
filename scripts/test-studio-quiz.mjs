@@ -193,11 +193,38 @@ try {
   assert.equal(await page.locator('.quiz-mask').count(), 1);
   await page.locator('[data-mask="0"][data-key="questionId"]').selectOption('scorer');
 
+  // The answer video can be another part of the source: the scrub then covers the whole video.
+  await page.locator('#answerSource').selectOption('range');
+  await page.locator('#answerScrub').fill('100');
+  await page.locator('#answerSetStart').click();
+  await page.locator('#answerScrub').fill('137');
+  await page.locator('#answerSetEnd').click();
+  assert.deepEqual([await page.locator('#answerStart').inputValue(), await page.locator('#answerEnd').inputValue()], ['4', '5.52']);
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 · 1.52 s'}).waitFor();
+  // A wrong end is explained and blocks saving; the typed value stays.
+  await page.locator('#answerEnd').fill('3');
+  await page.locator('#answerProblem').filter({hasText: 'ends before it starts'}).waitFor();
+  assert.ok(await page.locator('#qSave').isDisabled());
+  await page.locator('#answerEnd').fill('');
+  await page.locator('#answerProblem').filter({hasText: 'Set the start and end'}).waitFor();
+  await page.locator('#answerEnd').fill('5.52');
+  await page.locator('#answerProblem').waitFor({state: 'hidden'});
+  assert.ok(await page.locator('#qSave').isEnabled());
+  // Going back to the clip keeps the range for the next change of mind.
+  await page.locator('#answerSource').selectOption('clip');
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:05.00 · 5.00 s'}).waitFor();
+  await page.locator('#answerSource').selectOption('range');
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 · 1.52 s'}).waitFor();
+  // Play answer starts at its start and stops on its last picture.
+  await page.locator('#answerPlayRange').click();
+  await page.waitForFunction(() => { const v = document.querySelector('#answerVideo'); return v.paused && Math.floor(v.currentTime * 25 + 1e-6) === 137; });
+
   // Trimming the clip keeps its draft, and so does undoing the trim.
   const legend = page.locator('.quiz-episode legend');
   await page.locator('#track .active .trim-handle.end').focus();
   await page.keyboard.press('ArrowLeft');
   await legend.filter({hasText: '0:01.00–0:02.96'}).waitFor();
+  assert.match(await page.locator('#answerRange').textContent(), /^0:04\.00–0:05\.52/, 'a chosen answer does not follow trims');
   assert.equal(await page.getByLabel('Clip id').inputValue(), 'test-goal');
   assert.equal(await page.locator('.quiz-mask').count(), 1);
   await page.locator('#undo').click();
@@ -207,8 +234,8 @@ try {
   // A reload keeps the clips and drafts; drafts stored by editors before 0.18 are found by their range.
   await page.evaluate(() => {
     const store = JSON.parse(localStorage.getItem('clip-studio-quiz-drafts'));
-    const {draft, masks, touched} = Object.values(store).find(e => e.draft.id === 'test-goal');
-    localStorage.setItem('clip-studio-quiz-drafts', JSON.stringify({'Studio Fixture|1.000|3.000': {draft, masks, touched}}));
+    const {draft, masks, touched, answer} = Object.values(store).find(e => e.draft.id === 'test-goal');
+    localStorage.setItem('clip-studio-quiz-drafts', JSON.stringify({'Studio Fixture|1.000|3.000': {draft, masks, touched, answer}}));
   });
   await page.reload();
   await page.locator('#file').setInputFiles(fixture);
@@ -244,6 +271,15 @@ try {
   for (const file of Object.values(ep.media)) assert.ok(existsSync(join(folder, file)), file);
   const studio = JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'];
   assert.deepEqual([studio.start, studio.end, studio.masks.length], [1, 3, 1]);
+  assert.deepEqual(studio.answer, {start: 4, end: 5.52});
+  const pictures = file => Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(folder, file)]));
+  assert.deepEqual([ep.media.redacted, ep.media.original, ep.media.glimpse].map(pictures), [50, 38, 25]);
+
+  // Opening the saved clip again brings its answer range back.
+  await page.locator('#answerSource').selectOption('clip');
+  await page.locator('#qLoad').selectOption('test-goal');
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 · 1.52 s'}).waitFor();
+  assert.equal(await page.locator('#answerSource').inputValue(), 'range');
 
   // Preview as player opens Quiz Arena straight into the saved episode.
   const [preview] = await Promise.all([page.waitForEvent('popup'), page.locator('#qPreview').click()]);
@@ -283,6 +319,8 @@ try {
   await player.locator(`button[data-pack="${packId}"]`).click();
   await player.getByRole('button', {name: 'Watch and answer'}).click();
   await player.getByText('Who scored?').waitFor();
+  await player.locator('#clip').waitFor();
+  assert.match(await player.locator('#clip').getAttribute('src'), /redacted/);
 
   assert.deepEqual(errors, []);
   console.log('Clip Studio quiz authoring passed');
