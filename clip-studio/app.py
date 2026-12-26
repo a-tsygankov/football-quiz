@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.24.0'
-EDITOR_VERSION = '0.24.0'
-QUIZ_VERSION = '0.23.0'
+SERVICE_VERSION = '0.25.0'
+EDITOR_VERSION = '0.25.0'
+QUIZ_VERSION = '0.24.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -326,9 +326,11 @@ def slug(value):
     value=unicodedata.normalize('NFKC',str(value or '')).lower()
     return re.sub(r'[\W_]+','-',value,flags=re.UNICODE).strip('-')[:64].strip('-') or 'clip'
 
-def filename(prefix,index,ext='mp4'):
+def filename(prefix,index,ext='mp4',part=None):
+    """part names an answer video of the clip file with this index: 'answer', or 'answer 2' for its second clip."""
     if type(index) is not int or not 1<=index<=99999: raise ValueError('Invalid file index')
-    return f'{slug(prefix)} -- {index:02d}.{ext}'
+    if part is not None and not (isinstance(part,str) and re.fullmatch(r'answer( [1-9][0-9]?)?',part)): raise ValueError('Invalid file part')
+    return f'{slug(prefix)} -- {index:02d}{" "+part if part else ""}.{ext}'
 
 def output_path(key):
     key=str(uuid.UUID(key))
@@ -337,16 +339,16 @@ def output_path(key):
 
 @app.get('/download/<key>')
 def download(key):
-    name=filename(request.args.get('prefix'),int(request.args.get('index','1')))
+    name=filename(request.args.get('prefix'),int(request.args.get('index','1')),part=request.args.get('part'))
     return send_file(output_path(key),as_attachment=True,download_name=name)
 
 @app.post('/archive')
 def archive():
     d=request.get_json(); items=d['items']
-    if not isinstance(items,list) or not 1<=len(items)<=100: raise ValueError('Choose 1–100 completed clips')
+    if not isinstance(items,list) or not 1<=len(items)<=200: raise ValueError('Choose 1–200 completed files')
     names=set(); entries=[]
     for item in items:
-        name=filename(item['prefix'],item['index'])
+        name=filename(item['prefix'],item['index'],part=item.get('part'))
         if name in names: raise ValueError('Duplicate archive filename')
         names.add(name); entries.append((output_path(item['id']),name))
     path=root/(str(uuid.uuid4())+'.zip')
@@ -566,6 +568,7 @@ def export():
     d=request.get_json()
     job=job_id(request.args.get('job'))
     report(job,'Waiting for renderer')
+    if d.get('wholeFile'): d={**d,**answer_file_settings(d['id'],d.get('resolution'))}
     key,dimensions,cached,codec=render(d,job,d.get('masks'))
     if cached: return jsonify(id=key,url='/media/'+key,cached=True,width=dimensions[0],height=dimensions[1])
     report(job,'Export ready',100)

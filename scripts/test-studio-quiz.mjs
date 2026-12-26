@@ -359,6 +359,16 @@ try {
   await page.locator('#answerRange').filter({hasText: '0:01.20–0:02.00 (0.80 s)'}).waitFor();
   await page.waitForFunction(() => document.querySelector('#answerVideo').videoHeight === 320);
   if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/answer-upload.png`});
+  // Export says which answer each clip gets and renders the file whole, in its own size.
+  await page.locator('#tabExport').click();
+  await page.locator('.export-answer').filter({hasText: 'Answer: “Replay” · 0:01.20 – 0:02.00'}).waitFor();
+  await page.locator('#exportSeparate').click();
+  await page.locator('#status').filter({hasText: 'Export complete.'}).waitFor();
+  if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/export-answers.png`});
+  await page.locator('#clipFiles').getByRole('button', {name: 'Preview'}).last().click();
+  await page.waitForFunction(() => document.querySelector('#output').videoHeight === 320 && Math.abs(document.querySelector('#output').duration - 0.8) < 0.1);
+  await page.locator('.export-answer').filter({hasText: 'Replay'}).getByRole('button').click();
+  await page.locator('#answerUpload').waitFor();
   await page.getByRole('button', {name: 'Render and save clip'}).click();
   await page.locator('#qMessage').filter({hasText: 'Saved test-goal'}).waitFor({timeout: 120000});
   assert.deepEqual(['redacted', 'original', 'glimpse'].map(k => pictures(ep.media[k])), [50, 40, 25]);

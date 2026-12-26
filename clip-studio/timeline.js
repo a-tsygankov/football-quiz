@@ -260,6 +260,11 @@ const timeline = (() => {
       label.append(include, name + ' · ' + times);
       part.append(label);
       if (i > 0) part.append(transitionControls(seg, name));
+      const reveal = document.createElement('p');
+      reveal.className = 'export-answer';
+      reveal.append(document.createElement('span'),
+        button('', 'Change', 'Change the answer video of ' + name, () => { setActive(seg); showStage('quiz'); }));
+      part.append(reveal);
       $('exportParts').append(part);
     });
     if (!segments.length) {
@@ -451,7 +456,7 @@ const timeline = (() => {
     for (const id of ['zoom', 'zoomIn', 'zoomOut', 'zoomRange']) $(id).disabled = locked;
     lane.setAttribute('aria-disabled', String(locked));
     lane.tabIndex = locked ? -1 : 0;
-    for (const control of document.querySelectorAll('#segments button, #track button, #exportParts input, #exportParts select')) {
+    for (const control of document.querySelectorAll('#segments button, #track button, #exportParts input, #exportParts select, #exportParts button')) {
       control.disabled = locked || control.hidden;
     }
     if (busy) stopPreview(true);

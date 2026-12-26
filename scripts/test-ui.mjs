@@ -126,11 +126,13 @@ try {
   }}));
   await byId('exportSeparate').click();
   await page.getByRole('link', {name: 'Download best-goals-2026 -- 01.mp4', exact: true}).waitFor();
+  await page.getByRole('link', {name: 'Download best-goals-2026 -- 01 answer.mp4', exact: true}).waitFor();
   await byId('clipName').fill('Other Title');
   await byId('clipName').blur();
   await byId('nextIndex').fill('8');
   await byId('exportSeparate').click();
   await page.getByRole('link', {name: 'Download other-title -- 08.mp4', exact: true}).waitFor();
+  await page.getByRole('link', {name: 'Download other-title -- 08 answer.mp4', exact: true}).waitFor();
   assert.equal(await byId('nextIndex').inputValue(), '9');
 
   // Quiz Arena gameplay is covered by scripts/test-quiz.mjs; check here that it opens from the editor's origin.

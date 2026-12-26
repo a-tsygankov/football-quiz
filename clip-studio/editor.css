@@ -335,6 +335,15 @@ fieldset p,
   align-items: center;
   gap: 4px;
 }
+.export-answer:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0 22px;
+}
+.export-answer[data-error="false"] {
+  color: var(--muted);
+}
 .join {
   display: flex;
   gap: 4px;

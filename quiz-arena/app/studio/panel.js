@@ -105,9 +105,18 @@ function save(store) {
         delete store[k];
     localStorage.setItem(STORE, JSON.stringify(store));
 }
-bridge.masksFor = ranges => {
+/** The stored drafts of these clips; undefined for a clip nobody has opened yet. */
+function entriesOf(clips) {
     const title = bridge.state().sourceTitle, store = readStore();
-    return ranges.flatMap(r => (store[r.id ?? ''] ?? store[rangeKey(title, r)])?.masks ?? []);
+    return clips.map(r => store[r.id ?? ''] ?? store[rangeKey(title, r)]);
+}
+bridge.masksFor = ranges => entriesOf(ranges).flatMap(e => e?.masks ?? []);
+bridge.answersFor = clips => {
+    const { duration } = bridge.state(), entries = entriesOf(clips);
+    return clips.map((clip, i) => {
+        const chosen = entries[i]?.answer;
+        return { ...answerRange(clip, chosen, duration), chosen: !!chosen, problem: issueOf(clip, chosen) };
+    });
 };
 bridge.answer = {
     chosen: () => entry()?.answer ?? null,
@@ -123,11 +132,14 @@ function answerOf(e) {
 }
 /** Why the answer video cannot be made yet, or null. */
 function answerIssue(e) {
-    const name = e.answer?.file;
-    if (!name)
-        return answerProblem(answerOf(e), bridge.state().duration);
-    const file = bridge.answerFile(name);
-    return file ? answerProblem(answerOf(e), file.duration) : `Choose the answer video "${name}" again: this page cannot reopen a file by itself.`;
+    return issueOf(bridge.state().active, e.answer);
+}
+function issueOf(clip, chosen) {
+    const { duration } = bridge.state(), part = answerRange(clip, chosen, duration);
+    if (!chosen?.file)
+        return answerProblem(part, duration);
+    const name = chosen.file, file = bridge.answerFile(name);
+    return file ? answerProblem(part, file.duration) : `Choose the answer video "${name}" again: this page cannot reopen a file by itself.`;
 }
 function update(change, rerender = false) {
     const s = bridge.state();

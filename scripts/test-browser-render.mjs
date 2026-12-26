@@ -188,12 +188,47 @@ try {
   assert.ok(r.pixels[0][0][0] > 50 && r.pixels[0][0][0] < 200, 'mask mixes ball and grass: ' + r.pixels[0][0]);
   assert.ok(r.pixels[1][2][0] > 200, 'the mask ends at its end time: ' + r.pixels[1][2]);
 
+  // The answer reveal: the original colours without masks, cropped like the clip, with no captions hidden.
+  const answers = page.locator('#clipFiles a').filter({hasText: / answer\.mp4$/});
+  assert.deepEqual(await answers.allTextContents(), ['01', '02', '03', '05'].map(n => `Download test-clip -- ${n} answer.mp4`), '04 joins two clips');
+  await page.evaluate(() => { document.getElementById('exportAnswers').checked = true; });
+  href = await exportSegments({filter: 'night', hideCaptions: true, resolution: 'original'}, [0.8, 1.6]);
+  const answerHref = await page.locator('#clipFiles a').last().getAttribute('href');
+  assert.notEqual(answerHref, href);
+  r = await inspect(answerHref, [30], [[250, 120], [92, 88]]);
+  assert.equal(r.count, 75, 'the clip with 2 s either side, inside a 3 s video');
+  assert.ok(r.pixels[0][0][1] > r.pixels[0][0][0] + 50, 'the grass is green: ' + r.pixels[0][0]);
+  assert.match(await page.locator('.export-answer').textContent(), /same clip, no filter · 0:00\.00 – 0:03\.00/);
+
+  // An answer from another file: its own size, uncropped; when it is not open the clip still exports.
+  await page.evaluate(async () => {
+    const file = engine.source(source).blob;
+    const opened = await importAnswer(new File([file], 'Replay.mp4', {type: 'video/mp4'}));
+    answer.files.set('Replay', {id: opened.id, url: opened.url, fps: opened.fps, duration: opened.duration, frames: opened.frames});
+    window.ownAnswers = window.clipStudio.answersFor;
+    window.clipStudio.answersFor = clips => clips.map(() => ({file: 'Replay', start: 1, end: 2, chosen: true, problem: null}));
+    document.getElementById('edge0').value = 20;
+  });
+  await exportSegments({}, [0.8, 1.6]);
+  r = await inspect(await page.locator('#clipFiles a').last().getAttribute('href'), [0], [[10, 10]]);
+  assert.deepEqual([r.width, r.height, r.count], [320, 240, 25]);
+  assert.match(await page.locator('.export-answer').textContent(), /“Replay” · 0:01\.00 – 0:02\.00/);
+  await page.evaluate(() => {
+    window.clipStudio.answersFor = clips => clips.map(() => ({file: 'Gone', start: 1, end: 2, chosen: true, problem: 'Choose it again.'}));
+  });
+  const files = await page.locator('#clipFiles a').count();
+  await exportSegments({}, [0.4, 0.8]);
+  assert.equal(await page.locator('#clipFiles a').count(), files + 1);
+  assert.match(await byId('status').textContent(), /1 file ready to download\. Without an answer video: Clip 01: Choose it again\./);
+  await page.evaluate(() => { window.clipStudio.answersFor = window.ownAnswers; document.getElementById('edge0').value = 0; });
+
   // ZIP of the batch, built in the browser.
   const [download] = await Promise.all([page.waitForEvent('download'), byId('zip').click()]);
   assert.match(download.suggestedFilename(), /^test-clip -- 01\.zip$/);
   const zip = await (await import('node:fs/promises')).readFile(await download.path());
   assert.equal(zip.subarray(0, 2).toString(), 'PK');
   assert.ok(zip.includes(Buffer.from('test-clip -- 05.mp4')));
+  assert.ok(zip.includes(Buffer.from('test-clip -- 05 answer.mp4')));
 
   // Saving a quiz episode renders its clips here (redacted, original, extra second) and uploads them; the service only stores them.
   const saves = [];
