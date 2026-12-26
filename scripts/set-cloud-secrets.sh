@@ -119,7 +119,7 @@ if [ -z "$GEMINI" ] && [ -f "$ROOT/clip-studio/ai.local.env" ]; then
   GEMINI="$(sed -n 's/^GEMINI_API_KEY=//p' "$ROOT/clip-studio/ai.local.env" | tail -1 | tr -d '\r"'"'"' ')"
 fi
 if [ -n "$GEMINI" ]; then
-  case "$GEMINI" in *[!A-Za-z0-9_-]*) fail "GEMINI_API_KEY has unexpected characters.";; esac
+  case "$GEMINI" in *[!A-Za-z0-9._-]*) fail "GEMINI_API_KEY has unexpected characters.";; esac
   cf PUT "/accounts/$ACCOUNT/workers/scripts/$WORKER/secrets" "{\"name\":\"GEMINI_API_KEY\",\"text\":\"$GEMINI\",\"type\":\"secret_text\"}"
   case "$CF_STATUS" in 2??) ;; *) fail "Cloudflare refused the Worker secret GEMINI_API_KEY (HTTP $CF_STATUS).";; esac
   say "  GEMINI_API_KEY is set: the online studio's AI helper is on."
