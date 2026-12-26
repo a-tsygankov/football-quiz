@@ -27,6 +27,7 @@ let loaded = null;
 let drawing = false;
 let message = null;
 let lastKey = '';
+let lastRange = '';
 // Wrong-option engine state: the catalog and rules come from the service.
 let catalog = null;
 let rules = null;
@@ -47,7 +48,25 @@ function readStore() {
     }
 }
 function keyOf(s) {
-    return s.active ? `${s.sourceTitle}|${s.active.start.toFixed(3)}|${s.active.end.toFixed(3)}` : '';
+    return s.active?.id ?? '';
+}
+const rangeKey = (title, r) => `${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`;
+/**
+ * A clip without a draft takes the one written for exactly this range: stored under the range
+ * by editors before 0.18, or left by a clip that is no longer on the timeline.
+ */
+function adopt(store, s) {
+    const range = rangeKey(s.sourceTitle, s.active);
+    const found = Object.keys(store).find(k => k === range)
+        ?? Object.keys(store).find(k => {
+            const e = store[k];
+            return e.title !== undefined && !s.clipIds.includes(k) && rangeKey(e.title, { start: e.start, end: e.end }) === range;
+        });
+    if (!found)
+        return null;
+    const e = store[found];
+    delete store[found];
+    return e;
 }
 function entry() {
     const s = bridge.state();
@@ -56,20 +75,27 @@ function entry() {
         return null;
     const store = readStore();
     if (!store[key]) {
-        store[key] = { draft: emptyDraft('goal', `${slug(s.sourceTitle || 'episode').slice(0, 40)}-${String(s.active.index + 1).padStart(2, '0')}`), masks: [], touched: Date.now() };
+        store[key] = adopt(store, s)
+            ?? { draft: emptyDraft('goal', `${slug(s.sourceTitle || 'episode').slice(0, 40)}-${String(s.active.index + 1).padStart(2, '0')}`), masks: [], touched: Date.now() };
+    }
+    const e = store[key], { start, end } = s.active;
+    if (e.title !== s.sourceTitle || e.start !== start || e.end !== end) {
+        Object.assign(e, { title: s.sourceTitle, start, end });
         save(store);
     }
-    return store[key];
+    return e;
 }
+const isBlank = ({ draft: d, masks }) => !masks.length && !d.questions.length && !d.intro && !d.reveal && !d.facts.some(f => f.value || f.source);
 function save(store) {
-    const keys = Object.keys(store).sort((a, b) => store[b].touched - store[a].touched);
+    // Clips nobody wrote anything for go first, so they never push out real work.
+    const keys = Object.keys(store).sort((a, b) => Number(isBlank(store[a])) - Number(isBlank(store[b])) || store[b].touched - store[a].touched);
     for (const k of keys.slice(60))
         delete store[k];
     localStorage.setItem(STORE, JSON.stringify(store));
 }
 bridge.masksFor = ranges => {
     const title = bridge.state().sourceTitle, store = readStore();
-    return ranges.flatMap(r => store[`${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`]?.masks ?? []);
+    return ranges.flatMap(r => (store[r.id ?? ''] ?? store[rangeKey(title, r)])?.masks ?? []);
 };
 function update(change, rerender = false) {
     const s = bridge.state();
@@ -1160,7 +1186,11 @@ function wireAi() {
 }
 // ---------- Follow the editor ----------
 document.addEventListener('clipstudio:change', () => {
-    const key = keyOf(bridge.state());
+    const s = bridge.state();
+    const key = keyOf(s);
+    const range = s.active ? rangeKey(s.sourceTitle, s.active) : '';
+    const trimmed = range !== lastRange;
+    lastRange = range;
     if (key !== lastKey) {
         lastKey = key;
         message = null;
@@ -1175,6 +1205,8 @@ document.addEventListener('clipstudio:change', () => {
         ai = { state: 'idle' };
         render();
     }
+    else if (trimmed)
+        render(); // same clip, new times in the heading
     else {
         renderProblems();
         summary();

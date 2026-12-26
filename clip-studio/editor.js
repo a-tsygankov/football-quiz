@@ -544,9 +544,10 @@ async function load(task) {
     fps = d.fps || 25;
     frameCount = d.frames || Math.round(duration * fps);
     seekFrame = null;
+    sourceName = d.title || "Imported video";
     $("clipName").value = d.prefix || "clip";
     syncPrefix(true);
-    $("sourceTitle").textContent = d.title || "Imported video";
+    $("sourceTitle").textContent = sourceName;
     $("importPanel").open = false;
     sourceWidth = d.width || 0;
     sourceHeight = d.height || 0;
@@ -554,7 +555,10 @@ async function load(task) {
     segments = [];
     selected = new Set();
     resetTimeline();
-    renderSegments();
+    $("start").value = 0;
+    $("end").value = Math.min(15, d.duration).toFixed(6);
+    // Read before the first render, which saves the (still empty) list.
+    if (!restoreClips()) renderSegments();
     $("finish").open = false;
     $("start").max = duration;
     $("video").src = d.url || "media/" + d.id;
@@ -568,8 +572,6 @@ async function load(task) {
           if (source === d.id) renderSegments();
         })
         .catch(() => {});
-    $("start").value = 0;
-    $("end").value = Math.min(15, d.duration).toFixed(6);
     $("end").max = d.duration;
     $("result").hidden = true;
     guide();
@@ -724,9 +726,71 @@ $("export").onclick = async () => {
   }
 };
 
-function item(start, end, transition = { kind: "cut", duration: 0 }) {
-  return { start, end, transition: { ...transition } };
+/** One kept clip. Its id stays the same while it is trimmed, so its quiz draft stays with it. */
+function item(start, end, transition = { kind: "cut", duration: 0 }, id = crypto.randomUUID()) {
+  return { id, start, end, transition: { ...transition } };
 }
+// ---------- The clip list, kept in localStorage per video ----------
+// A page cannot reopen a local file by itself, so the clips wait until the same video is opened again.
+const CLIPS_KEY = "clip-studio-clips";
+let sourceName = "";
+function readClips() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CLIPS_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+/** The same video imported again can differ by a frame or two, depending on what decoded it. */
+const sameVideo = (e) => e.title === sourceName && Math.abs(e.duration - duration) < 0.5;
+function saveClips() {
+  if (!source) return;
+  const rest = readClips().filter((e) => !sameVideo(e));
+  if (segments.length)
+    rest.unshift({
+      title: sourceName,
+      duration,
+      clips: segments.map((s) => ({ ...s, selected: selected.has(s) })),
+      active: timeline.activeEpisode()?.id ?? null,
+      crop: crop(),
+      filter: $("filter").value,
+      hideCaptions: $("hideCaptions").checked,
+      resolution: $("resolution").value,
+    });
+  try {
+    localStorage.setItem(CLIPS_KEY, JSON.stringify(rest.slice(0, 30)));
+  } catch {
+    /* Storage is full or blocked: editing goes on, only the reminder is lost. */
+  }
+}
+/** Puts back the clips and picture settings last used with this video. Returns how many clips. */
+function restoreClips() {
+  const kept = readClips().find(sameVideo);
+  if (!kept) return 0;
+  const clips = [];
+  for (const c of Array.isArray(kept.clips) ? kept.clips : []) {
+    const start = Number(c.start),
+      end = Math.min(Number(c.end), duration);
+    if (start >= (clips.at(-1)?.end ?? 0) && Math.round(end * fps) > Math.round(start * fps))
+      clips.push(Object.assign(item(start, end, c.transition, c.id), { kept: c.selected }));
+  }
+  if (!clips.length) return 0;
+  if ([...$("filter").options].some((o) => o.value === kept.filter)) $("filter").value = kept.filter;
+  $("hideCaptions").checked = kept.hideCaptions !== false;
+  edgeNames.forEach((_, i) => {
+    const slider = $("edge" + i);
+    slider.value = Number(kept.crop?.[i]) || 0;
+    slider.previousElementSibling.value = slider.value + "%";
+  });
+  refreshSizes();
+  if ([...$("resolution").options].some((o) => o.value === kept.resolution)) $("resolution").value = kept.resolution;
+  timeline.bringBack(clips, kept.active);
+  return clips.length;
+}
+document.addEventListener("change", (e) => {
+  if (source && !busy && e.target.closest("#filter, #hideCaptions, #edges, #resolution")) saveClips();
+});
 function range() {
   let a = Number($("start").value),
     b = Number($("end").value);
@@ -1066,6 +1130,17 @@ async function checkEditorVersion() {
     /* The local service may be stopped, or the network down. Keep the current edit open. */
   }
 }
+const lastWork = readClips()[0];
+if (lastWork?.clips?.length)
+  notice(
+    "importStatus",
+    "Last time you kept " +
+      lastWork.clips.length +
+      (lastWork.clips.length === 1 ? " episode" : " episodes") +
+      " from “" +
+      lastWork.title +
+      "”. Open that video again to continue.",
+  );
 checkEditorVersion();
 window.addEventListener("online", checkEditorVersion);
 document.addEventListener("visibilitychange", () => {

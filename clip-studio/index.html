@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.17.0" />
+    <link rel="stylesheet" href="editor.css?v=0.18.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -17,7 +17,7 @@
         <div class="header-actions">
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.17.0</span></small>
+          ><small>v<span id="editorVersion">0.18.0</span></small>
         </div>
       </header>
       <p id="updateNotice" role="status" hidden>
@@ -244,8 +244,8 @@
         </div>
       </section>
     </main>
-    <script src="editor.js?v=0.17.0"></script>
-    <script src="timeline.js?v=0.17.0"></script>
+    <script src="editor.js?v=0.18.0"></script>
+    <script src="timeline.js?v=0.18.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -271,6 +271,7 @@
           hideCaptions: $("hideCaptions").checked,
           resolution: exportResolution(),
           active: timeline.activeEpisode(),
+          clipIds: segments.map((s) => s.id),
         }),
         call: bridgeCall,
         // Browser sources live only in this tab, so the AI helper gets its frames from here.
@@ -283,6 +284,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.17.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.18.0"></script>
   </body>
 </html>
