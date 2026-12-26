@@ -22,6 +22,13 @@ try {
   const errors = [], uploads = [];
   /** A request from the page itself, with its session cookie. */
   const fetchJson = path => page.evaluate(async path => { const r = await fetch(path); return {status: r.status, body: await r.json()}; }, path);
+  /** Saves the selected clips from Export, then goes back to the questions. */
+  const saveClips = async () => {
+    await page.locator('#tabExport').click();
+    await page.locator('#uSave').click();
+    await page.locator('#uMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
+    await page.locator('#tabQuiz').click();
+  };
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => { if (r.method() === 'PUT') uploads.push(new URL(r.url()).pathname); });
 
@@ -107,8 +114,7 @@ try {
   await page.locator('#answerRange').filter({hasText: '0:00.00–0:00.80 (0.80 s)'}).waitFor();
 
   // Save: renders three clips in this browser, uploads them, records the episode in the draft.
-  await page.locator('#qSave').click();
-  await page.locator('#qMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
+  await saveClips();
   assert.equal(uploads.filter(p => /^\/quiz\/studio\/clips\/[a-f0-9]{64}\.mp4$/.test(p)).length, 3, 'redacted, original and extra second: ' + uploads.join(', '));
   const draft = (await fetchJson(`/quiz/studio/packs/${packId}`)).body;
   assert.deepEqual(Object.keys(draft.pack.episodes[0].media).sort(), ['glimpse', 'original', 'redacted']);
@@ -119,9 +125,12 @@ try {
     v.onloadedmetadata = () => resolve(v.duration); v.onerror = () => reject(Error('the answer video does not play')); v.src = src;
   }), await page.locator('#qMessage a').filter({hasText: 'Answer video'}).getAttribute('href'));
   assert.ok(Math.abs(answerSeconds - 0.8) < 0.05, `the answer video is ${answerSeconds} s long`);
-  // Saving again uploads nothing new: the clips are already stored under their hash.
-  await page.locator('#qSave').click();
-  await page.locator('#qMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
+  // Saved: nothing left to save. After an edit to the text, saving uploads nothing new: the clips are already stored under their hash.
+  await page.locator('#tabExport').click();
+  assert.ok(await page.locator('#uSave').isDisabled());
+  await page.locator('#tabQuiz').click();
+  await page.getByLabel('Reveal line').fill('Dennis Bergkamp, 1998, again.');
+  await saveClips();
   assert.equal(uploads.length, 3, 'nothing uploaded twice');
 
   // Another file as the answer: a WebM is refused with a reason and the answer stays what it was.
@@ -138,8 +147,7 @@ try {
   await page.waitForFunction(url => { const v = document.querySelector('#answerVideo'); return v.src !== url && v.readyState >= 2; }, firstUrl);
   await page.locator('#answerRange').filter({hasText: '0:01.00–0:03.00 (2.00 s)'}).waitFor();
   assert.equal(await page.evaluate(url => fetch(url).then(() => 'open', () => 'closed'), firstUrl), 'closed', 'the replaced file is let go');
-  await page.locator('#qSave').click();
-  await page.locator('#qMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
+  await saveClips();
   assert.equal(uploads.length, 4, 'only the new answer was uploaded');
   assert.deepEqual((await fetchJson(`/quiz/studio/packs/${packId}`)).body.studio.episodes['online-goal'].answer, {start: 1, end: 3, file: 'Replay'});
   // After a reload the page asks for both files again and keeps the part.
@@ -149,7 +157,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#video').readyState >= 2 && !document.querySelector('#add').disabled);
   await page.locator('#tabQuiz').click();
   await page.locator('#answerProblem').filter({hasText: 'Choose the answer video "Replay" again'}).waitFor();
-  assert.ok(await page.locator('#qSave').isDisabled());
+  await page.locator('#qState').filter({hasText: 'Not ready to upload'}).waitFor();
   await page.locator('#answerFile').setInputFiles({name: 'Replay.mp4', mimeType: 'video/mp4', buffer: fixture});
   await page.locator('#answerRange').filter({hasText: '0:01.00–0:03.00 (2.00 s)'}).waitFor();
   await page.locator('#answerProblem').waitFor({state: 'hidden'});
