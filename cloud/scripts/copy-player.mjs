@@ -25,7 +25,7 @@ for (const f of STUDIO_FILES) {
   mkdirSync(new URL('.', new URL(f, studioOut)), {recursive: true});
   cpSync(new URL(f, studio), new URL(f, studioOut));
 }
-// The same editor, told it runs online: no YouTube import or service renderer, and a sign-in.
+// The same editor, told it runs online: no service renderer, YouTube links go through the author's computer, and a sign-in.
 const page = readFileSync(new URL('index.html', studio), 'utf8');
 if (!page.includes('data-host="local"')) throw new Error('clip-studio/index.html lost its data-host="local" marker');
 writeFileSync(new URL('index.html', studioOut), page.replace('data-host="local"', 'data-host="cloud"').replace('<title>Clip Studio</title>', '<title>Clip Studio online</title>'));

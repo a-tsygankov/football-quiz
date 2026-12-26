@@ -13,6 +13,7 @@ import SEED from '../../quiz-arena/data/entities.json';
 import RULES from '../../quiz-arena/rules/distractors.json';
 import { aiStatus, suggest, suggestOptions } from './ai.js';
 import { EDITOR_VERSION } from './generated/ui-version.js';
+import { importRoute } from './imports.js';
 import { type Env, HttpError, json, now, sha256, loadEpisodes, signedUrl } from './lib.js';
 import { Wikidata, foldName, type Entity } from './wikidata.js';
 
@@ -49,6 +50,8 @@ export async function studioRoute(request: Request, env: Env, url: URL, deps: St
   await authorize(request, env, url, deps);
   let m: RegExpMatchArray | null;
 
+  const imported = await importRoute(request, env, path, () => body(request));
+  if (imported) return imported;
   if (path === '/quiz/studio/cloud' && method === 'GET') return json({ configured: true, url: url.origin, origin: 'cloud', online: true });
   if (path === '/quiz/studio/catalog' && method === 'GET') return json({ entities: await entities(env), rules: RULES, rulesOrigin: 'cloud', cache: 'cloud' });
   if (path === '/quiz/studio/catalog/lookup' && method === 'POST') return json(await lookup(env, await body(request)));

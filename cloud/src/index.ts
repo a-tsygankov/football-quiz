@@ -13,11 +13,12 @@ import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
 import { UI_VERSION, BUILD } from './generated/ui-version.js';
 import { nightlyReview, pulledQuestions, withoutPulled } from './review.js';
 import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
+import { importWorkRoute, purgeImports } from './imports.js';
 import { studioRoute } from './studio.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.10.0';
+const API_VERSION = '0.11.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -30,9 +31,10 @@ export default {
       return json({ error: 'Something went wrong on the server. Try again.' }, 500);
     }
   },
-  /** The nightly question review (Cron Trigger in wrangler.jsonc). */
+  /** The nightly question review and the clean-up of imported links (Cron Trigger in wrangler.jsonc). */
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(nightlyReview(env).then(r => console.log('question review', JSON.stringify(r))));
+    ctx.waitUntil(purgeImports(env).then(n => console.log('expired link imports', n)));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -88,6 +90,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     if ((m = path.match(/^\/api\/studio\/packs\/([a-z0-9][a-z0-9-]{0,63})$/)) && method === 'PUT') {
       return json(await publish(env, m[1]!, await body(request)));
     }
+    const work = await importWorkRoute(request, env, url, () => body(request));
+    if (work) return work;
     throw new HttpError(404, 'Not found');
   }
   const studio = await studioRoute(request, env, url, { publish, packStats, putClip, timingSafeEqual });

@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 // The same editor runs on the local service and online at /studio/ on the quiz Worker.
 // Online there is no service: video stays in this browser and only rendered quiz clips are uploaded.
+// A YouTube link is the exception: the author's computer downloads it and hands it over (see sendLink).
 // Paths are relative, so they resolve against "/" locally and "/studio/" online.
 const CLOUD = document.documentElement.dataset.host === "cloud";
 let source = null,
@@ -44,7 +45,7 @@ const engineReady = (async () => {
     "engineStatus",
     CLOUD
       ? engine
-        ? "Online: open an MP4 or MOV file. It is decoded, filtered and encoded in this browser and never uploaded; only quiz clips you save go to the cloud."
+        ? "Online: paste a YouTube link, which Clip Studio on your computer downloads for you, or open an MP4 or MOV file. Your files are edited in this browser and never uploaded; only quiz clips you save go to the cloud."
         : engineReason + " The online studio needs current Chrome, Edge or Safari."
       : engine
         ? "Decoding, filters and H.264 encoding run in this browser. FFmpeg is not needed for MP4 or MOV files."
@@ -190,7 +191,7 @@ function validateUrl() {
         : "Valid YouTube link · ready to import.",
     !!$("url").value && !valid,
   );
-  $("load").disabled = busy || !valid || !allowed;
+  $("load").disabled = busy || !!link || !valid || !allowed;
   return valid && allowed;
 }
 function setBusy(value) {
@@ -366,6 +367,165 @@ async function importUrl(url) {
   if (!response.ok) throw Error("The downloaded video could not be read.");
   return engine.openSource(await response.blob(), d.title);
 }
+// ---------- YouTube links online ----------
+// The link waits in the cloud until Clip Studio on the author's computer downloads it; then the
+// video opens here. Editing goes on meanwhile, and a reloaded page picks the link up again.
+let link = null,
+  linkTimer = null;
+const LINK_KEY = "clip-studio-link";
+function setLink(value) {
+  link = value;
+  clearTimeout(linkTimer);
+  try {
+    if (link) localStorage.setItem(LINK_KEY, link.id);
+    else localStorage.removeItem(LINK_KEY);
+  } catch {}
+  $("linkPanel").hidden = !link;
+  if (!link) $("linkOpen").hidden = true;
+  validateUrl();
+}
+function showLink(text, percent, ready = false) {
+  // Only a changed text is announced again by screen readers.
+  if ($("linkStatus").textContent !== text) $("linkStatus").textContent = text;
+  $("linkProgress").hidden = ready;
+  if (Number.isFinite(percent)) $("linkProgress").value = percent;
+  else $("linkProgress").removeAttribute("value");
+  $("linkOpen").hidden = !ready;
+}
+async function linkCall(path, options = {}) {
+  let r;
+  try {
+    r = await fetch("/quiz/studio/imports" + path, { cache: "no-store", ...options });
+  } catch {
+    throw Error("Cannot reach the quiz server. Check the connection and try again.");
+  }
+  if (r.ok) return r;
+  const d = await r.json().catch(() => ({}));
+  throw Object.assign(Error(d.error || "The quiz server answered HTTP " + r.status + "."), { status: r.status });
+}
+function askSignIn() {
+  notice("importStatus", "Sign in under Quiz questions, then import the link.", true);
+  $("quizPanel").open = true;
+  const token = $("qToken");
+  if (token) {
+    token.scrollIntoView({ block: "center" });
+    token.focus();
+  }
+}
+async function sendLink(url) {
+  await engineReady;
+  if (!engine) return notice("importStatus", engineReason, true);
+  if (link) return;
+  $("importStatus").hidden = true;
+  setLink({ id: "" });
+  showLink("Sending the link…");
+  $("linkPanel").scrollIntoView({ block: "nearest" });
+  try {
+    const r = await linkCall("", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, authorized: true }),
+    });
+    const d = await r.json();
+    // Cancelled while it was being sent.
+    if (!link) return void linkCall("/" + d.id, { method: "DELETE" }).catch(() => {});
+    setLink({ id: d.id });
+    followLink(d);
+  } catch (e) {
+    setLink(null);
+    if (e.status === 401) askSignIn();
+    else notice("importStatus", e.message, true);
+  }
+}
+function followLink(d) {
+  if (d.status === "failed") {
+    setLink(null);
+    $("importPanel").open = true;
+    return notice("importStatus", "Your computer could not download this video: " + d.error, true);
+  }
+  if (d.status === "ready") {
+    link.title = d.title;
+    // Open it at once, unless that would replace a video being edited.
+    if (!source && !busy) return openLink();
+    showLink("“" + d.title + "” is ready. Opening it replaces the current video and its episodes.", 100, true);
+    $("importPanel").open = true;
+    return;
+  }
+  showLink(
+    d.status === "working"
+      ? (d.phase || "Downloading") + " · on your computer"
+      : d.computerOnline
+        ? "Waiting for your computer to pick up the link…"
+        : "Your computer is not connected. Start Clip Studio there and the download begins by itself. You can close this page and come back.",
+    d.status === "working" ? d.percent : null,
+  );
+  linkTimer = setTimeout(checkLink, d.status === "working" ? 2000 : 4000);
+}
+async function checkLink() {
+  clearTimeout(linkTimer);
+  const id = link?.id;
+  if (!id || document.hidden) return;
+  try {
+    const d = await (await linkCall("/" + id)).json();
+    if (link?.id === id) followLink(d);
+  } catch (e) {
+    if (link?.id !== id) return;
+    if (e.status === 404 || e.status === 401) {
+      setLink(null);
+      if (e.status === 401) askSignIn();
+      else notice("importStatus", e.message, true);
+    } else {
+      showLink(e.message);
+      linkTimer = setTimeout(checkLink, 10000);
+    }
+  }
+}
+function openLink() {
+  const { id, title } = link;
+  showLink("“" + title + "” is ready.", 100, true);
+  return load(async () => {
+    progress("Loading the video from the cloud");
+    const r = await linkCall("/" + id + "/video"),
+      total = Number(r.headers.get("content-length")),
+      reader = r.body.getReader(),
+      parts = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      loaded += value.length;
+      progress("Loading the video from the cloud", total ? (100 * loaded) / total : null);
+    }
+    progress("Reading the video in this browser");
+    const opened = await engine.openSource(new Blob(parts, { type: "video/mp4" }), title);
+    setLink(null);
+    return opened;
+  });
+}
+$("linkOpen").onclick = () => {
+  if (link && !busy) openLink();
+};
+$("linkCancel").onclick = () => {
+  const id = link?.id;
+  setLink(null);
+  if (id) linkCall("/" + id, { method: "DELETE" }).catch(() => {});
+};
+if (CLOUD) {
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && link?.id && $("linkOpen").hidden) checkLink();
+  });
+  engineReady.then(() => {
+    let id = null;
+    try {
+      id = localStorage.getItem(LINK_KEY);
+    } catch {}
+    if (!id || !engine || link) return;
+    setLink({ id });
+    showLink("Checking your YouTube link…");
+    checkLink();
+  });
+}
 async function load(task) {
   if (busy) return;
   setBusy(true);
@@ -426,7 +586,8 @@ $("url").onkeydown = (e) => {
 $("load").onclick = () => {
   if (validateUrl()) {
     const url = $("url").value.trim();
-    load(() => importUrl(url));
+    if (CLOUD) sendLink(url);
+    else load(() => importUrl(url));
   }
 };
 $("file").onchange = () => {
