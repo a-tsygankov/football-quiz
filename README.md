@@ -4,7 +4,7 @@
 
 | Component | Released version | Open locally |
 | --- | --- | --- |
-| Clip Studio editor | 0.15.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
+| Clip Studio editor | 0.16.0 | [Cut and export episodes](http://127.0.0.1:8765/) |
 | Local service | 0.19.0 | [Check running versions](http://127.0.0.1:8765/health) |
 | Quiz Arena | 0.16.0 | [Play a quiz pack](http://127.0.0.1:8765/quiz/) |
 | Cloud Worker (API) | 0.12.0 | Quiz Arena at `/quiz/`, the online Clip Studio at `/studio/`; see [cloud/README.md](cloud/README.md) |

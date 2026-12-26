@@ -7,7 +7,7 @@ import numpy as np
 import night
 
 SERVICE_VERSION = '0.19.0'
-EDITOR_VERSION = '0.15.0'
+EDITOR_VERSION = '0.16.0'
 QUIZ_VERSION = '0.16.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 

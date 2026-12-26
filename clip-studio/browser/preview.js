@@ -25,9 +25,18 @@ export class FilterPreview {
     this.again = false;
     this.failed = false;
     this.callback = 0;
+    /** False until a frame of the current source is on the canvas; the last source's picture never shows. */
+    this.drawn = false;
+    this.source = 0;
     video.addEventListener('seeked', () => { this.look.seek(); this.draw(); });
     video.addEventListener('loadeddata', () => { this.look.seek(); this.draw(); });
-    video.addEventListener('emptied', () => this.sync());
+    video.addEventListener('emptied', () => {
+      this.drawn = false;
+      this.source++;
+      if (this.callback) video.cancelVideoFrameCallback(this.callback);
+      this.callback = 0;
+      this.sync();
+    });
     video.addEventListener('play', () => this.watch());
     new ResizeObserver(() => this.layout()).observe(video);
   }
@@ -57,7 +66,7 @@ export class FilterPreview {
 
   sync() {
     const on = this.active;
-    this.canvas.hidden = !on;
+    this.canvas.hidden = !on || !this.drawn;
     // The canvas would cover the native controls; the editor has its own play and scrub controls.
     this.video.controls = !on;
     if (on) { this.layout(); this.watch(); }
@@ -124,7 +133,7 @@ export class FilterPreview {
   }
 
   async frame() {
-    const v = this.video, w = v.videoWidth, h = v.videoHeight;
+    const v = this.video, w = v.videoWidth, h = v.videoHeight, source = this.source;
     this.setup(w, h);
     const gl = this.gl;
     let frame;
@@ -134,6 +143,7 @@ export class FilterPreview {
       return; // No decoded frame yet (a new source is loading); loadeddata or seeked draws again.
     }
     try { await gl.upload(this.input, frame); } finally { frame.close(); }
+    if (source !== this.source) return; // another video was opened meanwhile
     if (this.filter === 'night') {
       gl.resample(this.input, w, h, [0, 0, w, h], this.analysis);
       this.look.observe(gl.read(this.analysis));
@@ -146,5 +156,9 @@ export class FilterPreview {
     }
     gl.resample(this.out, w, h, [0, 0, w, h], null);
     this.ctx.transferFromImageBitmap(gl.canvas.transferToImageBitmap());
+    if (!this.drawn) {
+      this.drawn = true;
+      this.canvas.hidden = !this.active;
+    }
   }
 }

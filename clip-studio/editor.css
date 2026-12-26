@@ -862,11 +862,17 @@ fieldset p,
 @media (prefers-reduced-motion: reduce) {
   .quiz-ai .spinner, .quiz-ai-options .spinner { animation: none; border-top-color: var(--edge); }
 }
+/* A YouTube link on its way: outside the folds, so "Open video" is never out of sight. */
 #linkPanel {
-  margin-top: 12px;
+  flex: none;
+  padding: 8px 18px;
+  background: #263e3e;
 }
 #linkPanel progress {
   width: 100%;
+}
+#linkPanel .buttons {
+  margin-top: 6px;
 }
 .quiz-signin input[type="password"] {
   max-width: 420px;
