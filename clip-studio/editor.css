@@ -211,7 +211,81 @@ main[data-stage="quiz"] :is(.cut-only, #drawer) {
   display: none;
 }
 /* One switch at a time: the one above the timeline stands in while the sidebar is closed. */
-main:has(#drawer:not([hidden])) #lookQuick {
+main[data-stage="cut"]:has(#drawer:not([hidden])) #lookQuick {
+  display: none;
+}
+/* The two previews of Quiz questions, one above the other beside the form. */
+main[data-stage="quiz"] .stage {
+  flex-direction: column;
+}
+main[data-stage="quiz"] .picture {
+  flex: 3 1 0;
+  min-height: 0;
+}
+.preview-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 5px 12px;
+  background: #131c25;
+}
+.preview-head h2 {
+  font-size: 14px;
+}
+.preview-head span,
+.preview-head p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.preview-head p {
+  flex-basis: 100%;
+}
+.preview-head .buttons {
+  margin-left: auto;
+}
+.preview-head button,
+.answer-controls button {
+  padding: 3px 9px;
+}
+button[aria-pressed="true"]#questionEnlarge {
+  border-color: var(--mint);
+}
+#answerPane {
+  flex: 2 1 60px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--edge);
+}
+#answerVideo {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+  background: #080d12;
+}
+.answer-controls {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+}
+.answer-controls input {
+  flex: 1 1 80px;
+  min-width: 60px;
+}
+.answer-controls output {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Drawing a mask or Enlarge gives the question clip the whole column. */
+main:not([data-stage="quiz"]) :is(#questionHead, #answerPane),
+main:is(.enlarged, .drawing) #answerPane {
   display: none;
 }
 #lookToggle {
@@ -887,12 +961,32 @@ fieldset p,
 @media (max-width: 900px) {
   /* The picture sits on top, the form scrolls below it. */
   main[data-stage="quiz"] .work {
-    flex-direction: column-reverse;
+    flex-direction: column;
+    overflow: auto;
+    /* What is scrolled to, or focused, stops below the picture. */
+    scroll-padding-top: 24dvh;
   }
   main[data-stage="quiz"] .stage {
-    flex: 0 0 26dvh;
+    display: contents;
+  }
+  /* The question clip stays in view while the form scrolls under it. */
+  main[data-stage="quiz"] .picture {
+    flex: 0 0 24dvh;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  #answerPane {
+    flex: none;
+  }
+  #answerVideo {
+    flex: none;
+    height: 24dvh;
   }
   #quizPanel {
+    order: 1;
+    flex: none;
+    overflow: visible;
     border-right: 0;
     padding: 10px;
   }
@@ -980,4 +1074,20 @@ fieldset p,
 }
 .quiz-code code {
   overflow-wrap: anywhere;
+}
+.quiz-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.quiz-nav button {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.quiz-question {
+  scroll-margin-top: 8px;
+}
+.quiz-stale {
+  color: #ffd9a8;
+  margin: 0 0 6px;
 }
