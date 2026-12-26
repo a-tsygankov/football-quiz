@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.27.0" />
+    <link rel="stylesheet" href="editor.css?v=0.29.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -48,7 +48,7 @@
         <div class="header-actions">
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.27.0</span></small
+          ><small>v<span id="editorVersion">0.29.0</span></small
           ><details id="account" class="menu" hidden>
             <summary aria-label="Account" title="Account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
             <div><small id="accountText"></small><button id="qSignOut" type="button">Sign out</button></div>
@@ -105,6 +105,7 @@
       </section>
       <section id="finish" class="panel" role="tabpanel" aria-labelledby="tabExport" hidden>
         <div>
+          <fieldset id="cloudUpload"></fieldset>
           <div class="settings">
             <fieldset>
               <legend>Files</legend>
@@ -359,9 +360,9 @@
       </section>
       </div>
     </main>
-    <script src="editor.js?v=0.27.0"></script>
-    <script src="timeline.js?v=0.27.0"></script>
-    <script src="answer.js?v=0.27.0"></script>
+    <script src="editor.js?v=0.29.0"></script>
+    <script src="timeline.js?v=0.29.0"></script>
+    <script src="answer.js?v=0.29.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -388,6 +389,14 @@
           resolution: exportResolution(),
           active: timeline.activeEpisode(),
           clipIds: segments.map((s) => s.id),
+          clips: segments.map((s, index) => ({
+            id: s.id,
+            index,
+            name: "Clip " + String(index + 1).padStart(2, "0"),
+            start: s.start,
+            end: s.end,
+            selected: selected.has(s),
+          })),
         }),
         call: bridgeCall,
         // Browser sources live only in this tab, so the AI helper gets its frames from here.
@@ -401,6 +410,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.27.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.29.0"></script>
   </body>
 </html>

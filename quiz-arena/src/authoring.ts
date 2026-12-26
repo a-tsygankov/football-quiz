@@ -554,6 +554,6 @@ export function isOnline(studio: UploadRecord | undefined, id: string): boolean 
 }
 
 /** Other clips of the pack saved since the last upload: an upload sends the whole pack, so they go online too. */
-export function waitingClips(studio: UploadRecord | undefined, except: string): string[] {
-  return Object.keys(studio?.episodes ?? {}).filter(id => id !== except && studio!.episodes[id]!.savedAt && !isOnline(studio, id));
+export function waitingClips(studio: UploadRecord | undefined, except: string[]): string[] {
+  return Object.keys(studio?.episodes ?? {}).filter(id => !except.includes(id) && studio!.episodes[id]!.savedAt && !isOnline(studio, id));
 }

@@ -158,9 +158,11 @@ try {
   // One command saves the edit and puts the pack online.
   await page.getByLabel('Reveal line').fill('Uploaded in one step.');
   await page.locator('#qState').filter({hasText: 'Ready to upload'}).waitFor();
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#qMessage').filter({hasText: '1 clip online, 1 new or changed'}).waitFor({timeout: 120000});
-  await page.locator('#qState').filter({hasText: 'Uploaded: players get this version'}).waitFor();
+  await page.locator('#tabExport').click();
+  await page.locator('.export-cloud').filter({hasText: 'Quiz app: ready to upload'}).waitFor();
+  await page.locator('#uUpload').click();
+  await page.locator('#uMessage').filter({hasText: '1 clip online, 1 new or changed'}).waitFor({timeout: 120000});
+  await page.locator('#uState').filter({hasText: 'Uploaded: players get this version'}).waitFor();
   assert.equal((await fetchJson(`/quiz/studio/packs/${packId}`)).body.pack.episodes[0].reveal, 'Uploaded in one step.');
   const listed = (await (await page.request.get('/quiz/packs.json')).json()).packs;
   assert.ok(listed.some(p => p.id === packId && p.episodes === 1 && p.questions === 3), JSON.stringify(listed));

@@ -306,7 +306,7 @@ try {
   assert.equal(entry.draft.id, 'test-goal');
   assert.equal(entry.masks[0].questionId, 'scorer');
 
-  await page.getByRole('button', {name: 'Save only'}).click();
+  await page.getByRole('button', {name: 'Save clip'}).click();
   await page.locator('#qMessage').filter({hasText: `Saved test-goal to ${title} (1 clips).`}).waitFor({timeout: 120000});
   await page.locator('#qPack').filter({has: page.locator(`option[value="${packId}"]`)}).waitFor();
   assert.equal(await page.locator('#qPack').inputValue(), packId);
@@ -369,13 +369,13 @@ try {
   await page.waitForFunction(() => document.querySelector('#output').videoHeight === 320 && Math.abs(document.querySelector('#output').duration - 0.8) < 0.1);
   await page.locator('.export-answer').filter({hasText: 'Replay'}).getByRole('button').click();
   await page.locator('#answerUpload').waitFor();
-  await page.getByRole('button', {name: 'Save only'}).click();
+  await page.getByRole('button', {name: 'Save clip'}).click();
   await page.locator('#qMessage').filter({hasText: 'Saved test-goal'}).waitFor({timeout: 120000});
   assert.deepEqual(['redacted', 'original', 'glimpse'].map(k => pictures(ep.media[k])), [50, 40, 25]);
   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'].answer, {start: 1.2, end: 2, file: 'Replay'});
 
   // Preview as player opens Quiz Arena straight into the saved episode.
-  await page.locator('[data-section="publish"] > summary').click();
+  await page.locator('[data-section="preview"] > summary').click();
   const [preview] = await Promise.all([page.waitForEvent('popup'), page.locator('#qPreview').click()]);
   assert.equal(new URL(preview.url()).search, `?pack=${packId}&episode=test-goal`);
   await preview.locator('.preview-note').filter({hasText: title}).waitFor();
@@ -401,9 +401,10 @@ try {
     if (fail) return route.fulfill({status: 502, json: {error: 'Could not reach the cloud.'}});
     uploads++;
     const file = join(folder, 'studio.json'), s = JSON.parse(readFileSync(file, 'utf8'));
-    s.published = {at: '2026-12-26T00:00:00Z', episodes: {'test-goal': uploads}, saved: {'test-goal': s.episodes['test-goal'].savedAt}};
+    const ids = Object.keys(s.episodes);
+    s.published = {at: '2026-12-26T00:00:00Z', episodes: Object.fromEntries(ids.map(id => [id, uploads])), saved: Object.fromEntries(ids.map(id => [id, s.episodes[id].savedAt]))};
     writeFileSync(file, JSON.stringify(s));
-    return route.fulfill({json: {url: 'https://cloud.test/quiz/', uploaded: 3, reused: 0, episodes: [{id: 'test-goal', version: uploads, changed: true}]}});
+    return route.fulfill({json: {url: 'https://cloud.test/quiz/', uploaded: 3, reused: 0, episodes: ids.map(id => ({id, version: uploads, changed: true}))}});
   });
   await uploading.goto('/?engine=service');
   await uploading.locator('#file').setInputFiles(fixture);
@@ -417,12 +418,13 @@ try {
   await uploading.locator('#qPack').selectOption(packId);
   await uploading.locator('#qLoad').selectOption('test-goal');
   if (await uploading.locator('#answerSame').isVisible()) await uploading.locator('#answerSame').check();
-  const state = uploading.locator('#qState'), upload = uploading.locator('#qUpload');
+  const state = uploading.locator('#qState'), upload = uploading.locator('#uUpload'), cloud = uploading.locator('#uState');
+  // The button lives in Export; Quiz questions only says where the clip stands.
+  assert.equal(await uploading.locator('#quizPanel').getByRole('button', {name: /upload to cloud/i}).count(), 0);
   await state.filter({hasText: 'Ready to upload'}).waitFor();
   // Missing something: the button is off, the list says what, and the shortcut sends nothing.
   await uploading.getByLabel('Reveal line').fill('');
   await state.filter({hasText: 'Not ready to upload: 1 thing missing'}).waitFor();
-  assert.ok(await upload.isDisabled());
   await uploading.locator('#qProblemsHead').filter({hasText: 'Before you can upload this clip:'}).waitFor();
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-missing.png`});
   await uploading.getByLabel('Reveal line').press('Control+Enter');
@@ -440,24 +442,74 @@ try {
   await uploading.evaluate(() => window.scrollTo(0, 0));
   assert.ok(await state.evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
   fail = false;
+  // Export shows each clip's status and uploads the selected ones that are ready.
+  await uploading.locator('#tabExport').click();
+  const clip = uploading.locator('.export-cloud');
+  await clip.first().filter({hasText: 'Quiz app: ready to upload: replaces test-goal in this pack'}).waitFor();
+  await uploading.locator('#exportParts input[type="checkbox"]').first().uncheck();
+  await cloud.filter({hasText: 'Select the clips to upload'}).waitFor();
+  assert.ok(await upload.isDisabled());
+  await uploading.locator('#exportParts input[type="checkbox"]').first().check();
   await upload.click();
-  await state.filter({hasText: 'Uploaded: players get this version'}).waitFor();
+  await cloud.filter({hasText: 'Uploaded: players get this version'}).waitFor();
+  await uploading.locator('#uMessage').filter({hasText: '1 clip online'}).waitFor();
   assert.deepEqual([saves, uploads], [1, 1]);
   assert.ok(await upload.isDisabled());
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-done.png`});
   assert.equal(JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8')).episodes[0].reveal, 'Uploaded in one step.');
+  // A second clip without questions is left out, says so, and leads back to its questions.
+  await uploading.locator('#tabCut').click();
+  await uploading.locator('#start').fill('4');
+  await uploading.locator('#end').fill('5');
+  await uploading.locator('#addClip').click();
+  await uploading.locator('#tabExport').click();
+  await clip.nth(1).filter({hasText: 'Quiz app: not ready.'}).waitFor();
+  await clip.nth(1).getByRole('button').click();
+  await uploading.locator('#quizSummary').filter({hasText: 'Clip 02'}).waitFor();
+  // Two clips cannot share an id: one would replace the other.
+  await uploading.getByLabel('Clip id').fill('test-goal');
+  await uploading.getByLabel('Reveal line').fill('Another goal.');
+  await uploading.locator('#qProblems').filter({hasText: 'Change the clip id: Clip 01 uses "test-goal" too.'}).waitFor();
+  await uploading.getByLabel('Clip id').fill('second-goal');
+  await uploading.locator('#clipPick').selectOption({index: 0});
   // An edit makes it ready again.
   await uploading.getByLabel('Reveal line').fill('Edited.');
-  await state.filter({hasText: 'Ready to upload: replaces test-goal in this pack'}).waitFor();
+  await state.filter({hasText: 'Ready to upload in Export: replaces test-goal in this pack'}).waitFor();
+  await uploading.locator('#tabExport').click();
+  await cloud.filter({hasText: 'Uploads 1 clip. 1 selected is not ready and will be left out'}).waitFor();
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/export-upload.png`});
+  await uploading.keyboard.press('Control+Enter');
+  await uploading.locator('#uMessage').filter({hasText: '1 clip online'}).waitFor({timeout: 120000});
+  assert.deepEqual([saves, uploads], [2, 2]);
+  // Both ready: one press saves and uploads the two of them.
+  await clip.nth(1).getByRole('button').click();
+  for (const [label, value] of [['Scorer', 'Someone'], ['Year', '1998']]) {
+    await uploading.getByLabel(label, {exact: true}).fill(value);
+    await uploading.getByLabel(`${label} verified`).check();
+  }
+  await uploading.locator('#qNewKind').selectOption('year');
+  await uploading.locator('#qNew').click();
+  for (const [j, value] of ['1990', '1994', '2002'].entries()) await uploading.locator(`[data-q="0"][data-wrong="${j}"]`).fill(value);
+  await state.filter({hasText: 'Ready to upload in Export'}).waitFor();
+  await uploading.locator('#clipPick').selectOption({index: 0});
+  await uploading.getByLabel('Reveal line').fill('Edited again.');
+  await uploading.locator('#tabExport').click();
+  await cloud.filter({hasText: 'Uploads 2 clips'}).waitFor();
+  await upload.click();
+  await cloud.filter({hasText: 'Uploaded: players get this version'}).waitFor({timeout: 120000});
+  assert.deepEqual([saves, uploads], [4, 3]);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8')).episodes.map(e => e.id), ['test-goal', 'second-goal']);
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/export-uploaded.png`});
   await uploading.close();
 
   // Publishing without a cloud address explains how to set it up and leaves the pack alone.
+  await page.locator('#tabExport').click();
   const publish = page.getByRole('button', {name: 'Upload saved pack'});
   assert.ok(await publish.isEnabled());
   if (!process.env.QUIZ_CLOUD_URL) {
     await publish.click();
-    await page.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
-    assert.ok(await page.getByRole('button', {name: 'Save only'}).isEnabled());
+    await page.locator('#uMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    assert.ok(await publish.isEnabled());
   }
 
   // After a restart there is no footage, but a saved pack can still be published.
@@ -465,13 +517,14 @@ try {
   await fresh.goto('/');
   await fresh.locator('#tabQuiz').click();
   await fresh.locator('#quizSummary').filter({hasText: 'upload a saved pack'}).waitFor();
-  await fresh.locator('#qPack').selectOption(packId);
+  await fresh.locator('#tabExport').click();
+  await fresh.locator('#uPack').selectOption(packId);
   const publishFresh = fresh.getByRole('button', {name: 'Upload saved pack'});
-  await fresh.locator('#qPublish:enabled').waitFor({timeout: 10000});
+  await fresh.locator('#uPublish:enabled').waitFor({timeout: 10000});
   assert.equal(await fresh.locator('#qPreviewPack').getAttribute('href'), `/quiz/?pack=${packId}`);
   if (!process.env.QUIZ_CLOUD_URL) {
     await publishFresh.click();
-    await fresh.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    await fresh.locator('#uMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
   }
   await fresh.close();
 
