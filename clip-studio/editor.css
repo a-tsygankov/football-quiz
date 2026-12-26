@@ -66,6 +66,7 @@ header {
   gap: 18px;
 }
 #sourceTitle {
+  min-width: 0;
   border-left: 1px solid var(--edge);
   padding-left: 18px;
   overflow: hidden;
@@ -142,29 +143,96 @@ progress {
 [hidden] {
   display: none !important;
 }
-.fold {
-  border-bottom: 1px solid var(--edge);
+/* The workflow: a tab row that can be hidden, then the open stage fills the rest of the screen. */
+#tabs {
+  display: flex;
   flex: none;
+  gap: 2px;
+  padding: 0 14px;
   background: #151e27;
+  border-bottom: 1px solid var(--edge);
 }
-.fold > summary {
-  padding: 7px 18px;
+#tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 6px 12px;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tabs button:hover {
+  color: var(--text);
+}
+#tabs button[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--mint);
+}
+#tabs button:focus-visible {
+  outline-offset: -2px;
+}
+#tabs span {
+  font-weight: 400;
+  font-size: 12px;
+  margin-left: 6px;
+  color: var(--muted);
+}
+#stageName {
   font-weight: 600;
 }
-.fold > summary span {
-  float: right;
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 13px;
-}
-.fold-body {
-  padding: 8px 18px 14px;
-  max-height: 47dvh;
+.panel {
+  flex: 1 1 0;
+  min-height: 0;
   overflow: auto;
+  padding: 14px 18px;
+}
+#workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.work {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+#quizPanel {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 10px 18px 14px;
+  border-right: 1px solid var(--edge);
+}
+main[data-stage="quiz"] :is(.cut-only, #drawer) {
+  display: none;
+}
+/* One switch at a time: the one above the timeline stands in while the sidebar is closed. */
+main:has(#drawer:not([hidden])) #lookQuick {
+  display: none;
+}
+#lookToggle {
+  width: 100%;
+}
+button[aria-pressed="false"]:is(#lookToggle, #lookQuick) {
+  border-color: #ffd9a8;
+  color: #ffd9a8;
+}
+#markLength {
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+#markLength[data-error="true"] {
+  color: #ffb9ad;
 }
 .settings {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
 fieldset {
@@ -286,7 +354,8 @@ fieldset p,
   background: var(--panel);
   border-left: 1px solid var(--edge);
   padding: 10px;
-  width: clamp(235px, 24vw, 370px);
+  flex: none;
+  width: 260px;
   overflow-y: auto;
 }
 #drawer h2 {
@@ -519,14 +588,16 @@ fieldset p,
     font-size: 12px;
     padding-left: 8px;
   }
-  .header-actions a {
+  .header-actions a,
+  .header-actions small {
     display: none;
+  }
+  .header-actions button {
+    font-size: 12px;
+    padding: 4px 7px;
   }
   .settings {
     grid-template-columns: 1fr;
-  }
-  .fold > summary {
-    padding-inline: 10px;
   }
   .stage {
     position: relative;
@@ -567,8 +638,19 @@ fieldset p,
   .transport .buttons {
     gap: 3px;
   }
-  .fold-body {
-    max-height: 38dvh;
+  #tabs {
+    padding: 0 4px;
+  }
+  #tabs button {
+    flex: 1 1 auto;
+    padding: 7px 4px;
+    font-size: 13px;
+  }
+  #tabs span {
+    display: none;
+  }
+  .panel {
+    padding: 10px;
   }
   .transport {
     padding-block: 5px;
@@ -578,6 +660,11 @@ fieldset p,
   main {
     height: auto;
     min-height: 100dvh;
+  }
+  .panel,
+  #workspace,
+  .work {
+    flex: none;
   }
   .stage {
     height: 48dvh;
@@ -616,9 +703,6 @@ fieldset p,
   }
   .header-actions button {
     padding-block: 3px;
-  }
-  .fold > summary {
-    padding-block: 4px;
   }
   .timeline-head {
     padding-block: 3px;
@@ -696,7 +780,7 @@ fieldset p,
 }
 .quiz-grid {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(320px, 2fr);
+  grid-template-columns: 1fr;
   gap: 10px;
 }
 .quiz-facts table {
@@ -801,6 +885,17 @@ fieldset p,
   color: #10161e;
 }
 @media (max-width: 900px) {
+  /* The picture sits on top, the form scrolls below it. */
+  main[data-stage="quiz"] .work {
+    flex-direction: column-reverse;
+  }
+  main[data-stage="quiz"] .stage {
+    flex: 0 0 26dvh;
+  }
+  #quizPanel {
+    border-right: 0;
+    padding: 10px;
+  }
   .quiz-grid {
     grid-template-columns: 1fr;
   }
@@ -862,7 +957,7 @@ fieldset p,
 @media (prefers-reduced-motion: reduce) {
   .quiz-ai .spinner, .quiz-ai-options .spinner { animation: none; border-top-color: var(--edge); }
 }
-/* A YouTube link on its way: outside the folds, so "Open video" is never out of sight. */
+/* A YouTube link on its way: outside the tabs, so "Open video" is never out of sight. */
 #linkPanel {
   flex: none;
   padding: 8px 18px;

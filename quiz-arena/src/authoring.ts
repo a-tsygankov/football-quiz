@@ -188,7 +188,7 @@ export function suggest(draft: EpisodeDraft, kind: FactKind): OptionDraft[] {
 /** Problems a designer must fix before saving, in plain words. */
 export function draftProblems(draft: EpisodeDraft): string[] {
   const problems: string[] = [];
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id)) problems.push('Give the episode a short id (lowercase letters, digits and hyphens).');
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id)) problems.push('Give the clip a short id (lowercase letters, digits and hyphens).');
   if (!draft.reveal.trim()) problems.push('Write the reveal line players see after locking.');
   for (const f of draft.facts) {
     if (f.value.trim() && !f.verified) problems.push(`Tick "verified" for ${FACT_LABELS[f.kind]} once you have checked it.`);

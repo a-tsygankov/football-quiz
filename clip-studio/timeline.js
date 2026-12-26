@@ -14,7 +14,7 @@ const timeline = (() => {
   const timeOf = n => Math.min(duration, n / fps);
   const windowLength = () => Math.max(magnified ? viewLength : duration, 1 / fps);
   const within = (n, low, high) => Math.max(low, Math.min(high, n));
-  const episodeName = i => 'Episode ' + String(i + 1).padStart(2, '0');
+  const episodeName = i => 'Clip ' + String(i + 1).padStart(2, '0');
 
   function clockLabel(time, precision = 2) {
     const ticks = Math.round(time * 10 ** precision);
@@ -50,8 +50,9 @@ const timeline = (() => {
 
   function marks(seg) {
     if (!seg) return;
-    $('start').value = seg.start.toFixed(6);
-    $('end').value = seg.end.toFixed(6);
+    $('start').value = seg.start.toFixed(3);
+    $('end').value = seg.end.toFixed(3);
+    syncMarks();
   }
 
   function restore(state) {
@@ -59,6 +60,7 @@ const timeline = (() => {
     selected = new Set(segments.filter((_, i) => state.included[i]));
     active = segments[state.activeIndex] || null;
     [$('start').value, $('end').value] = state.marks;
+    syncMarks();
     render();
   }
 
@@ -121,10 +123,10 @@ const timeline = (() => {
     const r = inputRange();
     if (!r) return;
     if (segments.some(s => frame(r[0]) < frame(s.end) && frame(r[1]) > frame(s.start))) {
-      feedback('This range overlaps a kept episode. Adjust the start or end.', true);
+      feedback('This range overlaps a kept clip. Adjust the start or end.', true);
       return;
     }
-    if (segments.length >= 20) return feedback('You can keep up to 20 episodes.', true);
+    if (segments.length >= 20) return feedback('You can keep up to 20 clips.', true);
     remember();
     const seg = item(...r);
     segments.push(seg);
@@ -152,8 +154,8 @@ const timeline = (() => {
       if (selected.has(seg)) pieces.forEach(piece => included.add(piece));
       if (active === seg) nextActive = pieces[0] || null;
     }
-    if (!changed) return feedback('No kept episode intersects this range.', true);
-    if (parts.length > 20) return feedback('This cut would create more than 20 episodes.', true);
+    if (!changed) return feedback('No kept clip intersects this range.', true);
+    if (parts.length > 20) return feedback('This cut would create more than 20 clips.', true);
     remember();
     segments = parts;
     selected = included;
@@ -188,7 +190,7 @@ const timeline = (() => {
     }).catch(error => {
       if (preview !== seg) return;
       stopPreview();
-      if (error.name !== 'AbortError') feedback('This episode could not be played.', true);
+      if (error.name !== 'AbortError') feedback('This clip could not be played.', true);
     });
   }
 
@@ -248,7 +250,7 @@ const timeline = (() => {
     if (!segments.length) {
       const empty = document.createElement('p');
       empty.className = 'episode-empty';
-      empty.textContent = source ? 'Mark a range and add it to keep your first episode.' : 'Import footage to create episodes.';
+      empty.textContent = source ? 'Mark a range and choose Keep as clip.' : 'Import footage to create clips.';
       $('segments').append(empty);
     }
   }
@@ -386,7 +388,7 @@ const timeline = (() => {
       viewStart = within(center - windowLength() / 2, 0, Math.max(0, duration - windowLength()));
     } else viewStart = 0;
     $('zoom').setAttribute('aria-pressed', String(magnified));
-    $('zoom').textContent = $('zoom').title = magnified ? 'Show full timeline' : 'Zoom to episode';
+    $('zoom').textContent = $('zoom').title = magnified ? 'Show full timeline' : 'Zoom to clip';
     drawScale();
     drawTrack();
     syncPosition();
@@ -420,7 +422,7 @@ const timeline = (() => {
 
   function render() {
     if (!segments.includes(active)) active = null;
-    $('episodesToggle').textContent = 'Episodes (' + segments.length + ')';
+    $('episodesToggle').textContent = 'Clips & filters (' + segments.length + ')';
     renderList();
     drawTrack();
     drawScale();
@@ -451,7 +453,7 @@ const timeline = (() => {
     active = segments.find(s => s.id === activeId) || null;
     marks(active);
     render();
-    feedback('Brought back ' + clips.length + (clips.length === 1 ? ' episode' : ' episodes') + ' from last time.');
+    feedback('Brought back ' + clips.length + (clips.length === 1 ? ' clip' : ' clips') + ' from last time.');
   }
 
   function reset() {
@@ -463,8 +465,7 @@ const timeline = (() => {
     viewStart = 0;
     viewLength = 0;
     $('zoom').setAttribute('aria-pressed', 'false');
-    $('zoom').textContent = $('zoom').title = 'Zoom to episode';
-    setDrawer(false);
+    $('zoom').textContent = $('zoom').title = 'Zoom to clip';
     feedback('');
   }
 
@@ -522,7 +523,7 @@ const timeline = (() => {
       const before = done.state.parts[Number(done.bar.dataset.index)];
       if (before[done.edge] !== done.seg[done.edge]) {
         remember(done.state);
-        finishEdit(done.seg, 'Trimmed episode ' + done.edge + '.');
+        finishEdit(done.seg, 'Trimmed clip ' + done.edge + '.');
       }
     }
     if (done.moved || !done.seg) centerFine();
@@ -553,9 +554,13 @@ const timeline = (() => {
   $('cut').onclick = cut;
   $('undo').onclick = undo;
   $('zoom').onclick = toggleZoom;
-  $('episodesToggle').onclick = () => setDrawer($('drawer').hidden);
+  $('episodesToggle').onclick = () => {
+    setDrawer($('drawer').hidden);
+    preference('clip-studio-sidebar', $('drawer').hidden ? 'hidden' : 'open');
+  };
   $('episodesToggle').setAttribute('aria-controls', 'drawer');
-  setDrawer(false);
+  // The sidebar starts open where there is room beside the picture, or as it was left.
+  setDrawer(preference('clip-studio-sidebar') ? preference('clip-studio-sidebar') === 'open' && innerWidth > 650 : innerWidth >= 1100);
   return {render, reset, bringBack, syncPosition, syncBusy, activeEpisode};
 })();
 

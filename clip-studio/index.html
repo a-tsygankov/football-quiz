@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.18.0" />
+    <link rel="stylesheet" href="editor.css?v=0.19.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -15,11 +15,24 @@
         <h1><span class="brand-line"></span>Clip Studio</h1>
         <span id="sourceTitle">No source loaded</span>
         <div class="header-actions">
+          <span id="stageName" hidden></span
+          ><button id="tabsToggle" aria-controls="tabs" aria-expanded="true">
+            Hide workflow tabs
+          </button>
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.18.0</span></small>
+          ><small>v<span id="editorVersion">0.19.0</span></small>
         </div>
       </header>
+      <div id="tabs" role="tablist" aria-label="Workflow">
+        <button id="tabImport" role="tab" data-stage="import" aria-controls="importPanel">Import</button
+        ><button id="tabCut" role="tab" data-stage="cut" aria-controls="workspace">Cut clips</button
+        ><button id="tabQuiz" role="tab" data-stage="quiz" aria-controls="workspace">
+          Quiz questions <span id="quizSummary">Select a clip</span></button
+        ><button id="tabExport" role="tab" data-stage="export" aria-controls="finish">
+          Export <span id="length">0 clips · 0.0 s total</span>
+        </button>
+      </div>
       <p id="updateNotice" role="status" hidden>
         Editor update available. Finish editing and download your exports before
         reloading.
@@ -36,9 +49,8 @@
           ><button id="linkCancel">Cancel link</button>
         </div>
       </div>
-      <details id="importPanel" class="fold" open>
-        <summary>Import source</summary>
-        <div class="fold-body import-body">
+      <section id="importPanel" class="panel" role="tabpanel" aria-labelledby="tabImport">
+        <div class="import-body">
           <label
             >YouTube video URL<input
               id="url"
@@ -59,36 +71,17 @@
           <p id="importStatus" role="status" hidden></p>
           <p id="engineStatus" class="notice" hidden></p>
         </div>
-      </details>
-      <details id="finish" class="fold">
-        <summary>
-          Finish &amp; export <span id="length">0 episodes · 0.0 s total</span>
-        </summary>
-        <div class="fold-body">
+      </section>
+      <section id="finish" class="panel" role="tabpanel" aria-labelledby="tabExport" hidden>
+        <div>
           <div class="settings">
             <fieldset>
-              <legend>Picture</legend>
-              <label
-                >Filter<select id="filter">
-                  <option value="night">Night pitch</option>
-                  <option value="gray">Grayscale</option>
-                  <option value="neutral">Neutral uniforms</option>
-                  <option value="none">Crop only</option>
-                </select></label
-              >
-              <label class="check"
-                ><input id="hideCaptions" type="checkbox" checked /> Hide
-                burned-in captions</label
-              >
-              <div id="edges" aria-label="Crop edges in percent"></div>
+              <legend>Files</legend>
               <label
                 >Export resolution<select id="resolution">
                   <option value="original">Original</option>
                 </select></label
               >
-            </fieldset>
-            <fieldset>
-              <legend>Files</legend>
               <label
                 >Filename prefix<input
                   id="clipName"
@@ -103,6 +96,7 @@
                   max="99999"
                   value="1"
               /></label>
+              <p id="exportLook"></p>
               <p>
                 Silent H.264 MP4 · up to 60 seconds of kept footage per render.
               </p>
@@ -115,7 +109,7 @@
               </div>
             </fieldset>
             <fieldset>
-              <legend>Episodes &amp; transitions</legend>
+              <legend>Clips &amp; transitions</legend>
               <div class="buttons">
                 <button id="selectAll">Select all</button
                 ><button id="selectNone">Clear selection</button>
@@ -136,15 +130,14 @@
             ><a id="download" class="download" download>Download MP4</a>
           </section>
         </div>
-      </details>
-      <details id="quizPanel" class="fold">
-        <summary>
-          Quiz questions <span id="quizSummary">Select an episode</span>
-        </summary>
-        <div class="fold-body" id="quizBody">
+      </section>
+      <div id="workspace" role="tabpanel" aria-labelledby="tabCut" hidden>
+      <div class="work">
+      <section id="quizPanel" aria-label="Quiz questions" hidden>
+        <div id="quizBody">
           <p>Loading the quiz tools…</p>
         </div>
-      </details>
+      </section>
       <div class="stage">
         <section class="picture" aria-label="Source preview">
           <video id="video" controls playsinline preload="auto"></video>
@@ -153,10 +146,29 @@
           <div id="maskLayer" hidden></div>
           <p id="previewStatus" role="status" hidden></p>
         </section>
-        <aside id="drawer" aria-label="Episodes" hidden>
-          <h2>Episodes</h2>
+        <aside id="drawer" aria-label="Clips and filters" hidden>
+          <h2>Clips</h2>
           <div id="segments"></div>
+            <fieldset id="filters">
+              <legend>Filters</legend>
+              <button id="lookToggle" aria-pressed="true">Preview filters: on</button>
+              <p>The switch changes this preview only. Exports and quiz clips always use these filters.</p>
+              <label
+                >Picture<select id="filter">
+                  <option value="night">Night pitch</option>
+                  <option value="gray">Grayscale</option>
+                  <option value="neutral">Neutral uniforms</option>
+                  <option value="none">Crop only</option>
+                </select></label
+              >
+              <label class="check"
+                ><input id="hideCaptions" type="checkbox" checked /> Hide
+                burned-in captions</label
+              >
+              <div id="edges" aria-label="Crop edges in percent"></div>
+            </fieldset>
         </aside>
+      </div>
       </div>
       <section class="timeline" aria-label="Editing timeline">
         <div class="timeline-head">
@@ -164,13 +176,12 @@
           <output id="position">0.000 s</output>
           <p id="timelineStatus" class="notice" role="status" hidden></p>
           <div class="buttons">
-            <button id="zoom">Zoom to episode</button
-            ><button
-              id="episodesToggle"
-              aria-controls="drawer"
-              aria-expanded="false"
-            >
-              Episodes (0)
+            <button id="undo">Undo</button
+            ><button id="centerFine" title="Center the fine scrubber around this frame">Center scrub</button
+            ><button id="zoom">Zoom to clip</button
+            ><button id="lookQuick" class="cut-only" aria-pressed="true">Preview filters: on</button
+            ><button id="episodesToggle" class="cut-only" aria-controls="drawer" aria-expanded="false">
+              Clips &amp; filters (0)
             </button>
           </div>
         </div>
@@ -185,6 +196,7 @@
         <div class="transport">
           <div class="buttons">
             <button id="backSec" title="Back one second">−1 s</button
+            ><button id="backTenth">−0.1 s</button
             ><button
               id="backFrame"
               title="Previous frame"
@@ -195,23 +207,19 @@
             <button id="play" title="Play or pause">Play</button
             ><button id="nextFrame" title="Next frame" aria-label="Next frame">
               │▶</button
+            ><button id="nextTenth">+0.1 s</button
             ><button id="nextSec" title="Forward one second">+1 s</button>
           </div>
           <label class="fine"
-            >Fine scrub ±1 s<input
+            >Fine ±1 s<input
               id="fineScrub"
               type="range"
               min="0"
               max="0"
               value="0"
               step="1" /></label
-          ><button
-            id="centerFine"
-            title="Center the fine scrubber around this frame"
           >
-            Center
-          </button>
-          <div class="marks">
+          <div class="marks cut-only">
             <button id="markStart">Mark start</button
             ><input
               id="start"
@@ -230,22 +238,25 @@
               step="any"
               value="0"
             />
+            <output id="markLength" for="start end">–</output>
           </div>
-          <button id="add" class="accent">Keep as episode</button
-          ><button id="undo">Undo</button>
-          <details class="more">
-            <summary>More</summary>
-            <div>
-              <button id="whole">Keep entire source</button
-              ><button id="replace">Keep only range</button
-              ><button id="cut">Remove range</button>
-            </div>
-          </details>
+          <div class="buttons cut-only">
+            <button id="add" class="accent">Keep as clip</button
+            ><button id="cut" title="Cut the marked range out of the kept clips">Remove range</button>
+            <details class="more">
+              <summary>More</summary>
+              <div>
+                <button id="whole">Keep entire source</button
+                ><button id="replace">Keep only range</button>
+              </div>
+            </details>
+          </div>
         </div>
       </section>
+      </div>
     </main>
-    <script src="editor.js?v=0.18.0"></script>
-    <script src="timeline.js?v=0.18.0"></script>
+    <script src="editor.js?v=0.19.0"></script>
+    <script src="timeline.js?v=0.19.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -284,6 +295,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.18.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.19.0"></script>
   </body>
 </html>

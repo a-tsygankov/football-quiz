@@ -59,8 +59,8 @@ try {
   await byId('load').click();
   await byId('sourceTitle').filter({hasText: 'Best Goals 2026'}).waitFor();
   assert.equal(await byId('clipName').inputValue(), 'best-goals-2026');
-  assert.equal(await byId('importPanel').getAttribute('open'), null);
-  assert.equal(await byId('finish').getAttribute('open'), null);
+  assert.equal(await byId('tabCut').getAttribute('aria-selected'), 'true');
+  assert.equal(await byId('importPanel').isVisible(), false);
   assert.equal(await byId('exportSeparate').isDisabled(), true);
   assert.equal(await byId('nextFrame').isEnabled(), true);
   await checkViewport();
@@ -87,10 +87,29 @@ try {
   assert.equal(await byId('drawer').isVisible(), false);
   await checkViewport();
 
-  await page.locator('#finish > summary').focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await byId('finish').evaluate(details => details.open), true);
-  const include = page.locator('#exportParts').getByRole('checkbox', {name: /Episode 01/});
+  // The filter switch is preview only and leaves the chosen filter alone.
+  await byId('lookQuick').click();
+  assert.equal(await byId('lookToggle').textContent(), 'Preview filters: off');
+  assert.equal(await byId('filter').inputValue(), 'night');
+  await byId('lookQuick').click();
+
+  // Hiding the tabs gives the whole row to the picture, and is remembered.
+  const pictureHeight = async () => (await byId('video').boundingBox()).height;
+  const tabRow = (await byId('tabs').boundingBox()).height, before = await pictureHeight();
+  await page.getByRole('button', {name: 'Hide workflow tabs'}).click();
+  assert.ok(Math.abs(await pictureHeight() - before - tabRow) < 1);
+  assert.equal(await byId('stageName').textContent(), 'Cut clips');
+  await page.getByRole('button', {name: 'Show workflow tabs'}).click();
+
+  // Arrow keys walk through the four stages; the marks and clips stay as they were.
+  await byId('tabCut').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await byId('quizPanel').isVisible(), true);
+  assert.equal(await byId('video').isVisible(), true);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tabExport');
+  assert.equal(await byId('finish').isVisible(), true);
+  const include = page.locator('#exportParts').getByRole('checkbox', {name: /Clip 01/});
   await include.uncheck();
   assert.equal(await byId('exportSeparate').isDisabled(), true);
   await include.check();

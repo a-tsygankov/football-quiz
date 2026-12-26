@@ -30,7 +30,7 @@ try {
   assert.equal(await page.locator('#editorVersion').textContent(), (await (await page.request.get('/studio/editor-version.json')).json()).ui);
 
   // Sign in from the quiz panel; a wrong token is explained.
-  await page.locator('#quizPanel summary').click();
+  await page.locator('#tabQuiz').click();
   await page.getByLabel('Studio token').fill('wrong');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.getByText('That studio token is not right.').waitFor();
@@ -78,13 +78,14 @@ try {
   await page.locator('#start').fill('0.4');
   await page.locator('#end').fill('2.6');
   await page.locator('#add').click();
+  await page.locator('#tabQuiz').click();
   await page.locator('#quizSummary').filter({hasText: 'draft'}).waitFor();
 
   // Write the episode. The catalog comes from the Worker.
   await page.locator('#qPack').selectOption('__new__');
   await page.getByLabel('New pack title').fill(`Online ${suffix}`);
   await page.getByText(`Saved online as draft "${packId}"`).waitFor();
-  await page.getByLabel('Episode id').fill('online-goal');
+  await page.getByLabel('Clip id').fill('online-goal');
   await page.getByLabel('Reveal line').fill('Dennis Bergkamp, 1998.');
   for (const [label, value] of [['Scorer', 'Dennis Bergkamp'], ['Teams (A v B)', 'Netherlands v Argentina'], ['Year', '1998']]) {
     await page.getByLabel(label, {exact: true}).fill(value);
@@ -111,7 +112,7 @@ try {
 
   // Publish, then the pack is public.
   await page.locator('#qPublish').click();
-  await page.locator('#qMessage').filter({hasText: 'Published 1 episodes (1 new or changed)'}).waitFor();
+  await page.locator('#qMessage').filter({hasText: 'Published 1 clips (1 new or changed)'}).waitFor();
   const listed = (await (await page.request.get('/quiz/packs.json')).json()).packs;
   assert.ok(listed.some(p => p.id === packId && p.episodes === 1 && p.questions === 3), JSON.stringify(listed));
 
@@ -137,18 +138,20 @@ try {
   await phone.locator('#authorized').check();
   await phone.locator('#load').click();
   // Not signed in yet: the page says so and leads to the sign-in field.
-  await phone.locator('#importStatus').filter({hasText: 'Sign in under Quiz questions'}).waitFor();
+  await phone.locator('#importStatus').filter({hasText: 'Sign in under Quiz questions'}).waitFor({state: 'attached'});
+  await phone.getByText('Sign in to import YouTube links').waitFor();
   // The phone has no token: it shows a code, which the computer approves with the real script.
   await phone.getByRole('button', {name: 'Sign in with a code'}).click();
   const code = await phone.locator('.quiz-code strong').textContent();
   if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-code.png`});
   await phone.reload();
-  await phone.locator('#quizPanel summary').click();
+  await phone.locator('#tabQuiz').click();
   assert.equal(await phone.locator('.quiz-code strong').textContent(), code, 'a reload keeps the code');
   const approved = execFileSync(process.env.PYTHON || 'python', [fileURLToPath(new URL('../clip-studio/approve_login.py', import.meta.url)), code],
     {encoding: 'utf8', env: {...process.env, QUIZ_CLOUD_URL: baseURL, QUIZ_CLOUD_TOKEN: token}});
   assert.match(approved, /Approved/);
   await phone.locator('#qPack').waitFor();
+  await phone.locator('#tabImport').click();
   await phone.locator('#url').fill(link);
   await phone.locator('#authorized').check();
   await phone.locator('#load').click();
@@ -179,7 +182,7 @@ try {
   const firstPicture = await picture();
   // A second link: nothing was kept from the first video, so the new one opens by itself and shows.
   const secondId = `U${suffix}`.padEnd(11, '_').slice(0, 11), brighter = await makeVideo(250);
-  await phone.locator('#importPanel summary').click();
+  await phone.locator('#tabImport').click();
   await phone.locator('#url').fill(`https://youtu.be/${secondId}`);
   await phone.locator('#authorized').check();
   await phone.locator('#load').click();
@@ -191,11 +194,10 @@ try {
   assert.notEqual(await picture(), firstPicture, 'the picture is of the new video');
   // With an episode kept, the first link again (still in the cloud) asks before replacing the video.
   await phone.locator('#add').click();
-  await phone.locator('#importPanel summary').click();
+  await phone.locator('#tabImport').click();
   await phone.locator('#url').fill(link);
   await phone.locator('#authorized').check();
   await phone.locator('#load').click();
-  await phone.locator('#importPanel summary').click();
   await phone.locator('#linkOpen').waitFor();
   assert.match(await phone.locator('#sourceTitle').textContent(), /Second Goals/);
   if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-ready.png`});
@@ -204,6 +206,7 @@ try {
   await phoneContext.close();
 
   // Sign out: the panel asks to sign in again.
+  await page.locator('#tabQuiz').click();
   await page.getByRole('button', {name: 'Sign out'}).click();
   await page.getByLabel('Studio token').waitFor();
   assert.equal((await fetchJson('/quiz/studio/catalog')).status, 401);

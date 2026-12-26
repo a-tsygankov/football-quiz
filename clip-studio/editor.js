@@ -64,6 +64,61 @@ function fileTitle(name) {
     "",
   );
 }
+// ---------- Workflow tabs ----------
+// Tabs only show and hide: the source, clips, filters and drafts stay as they are.
+const STAGES = ["import", "cut", "quiz", "export"];
+const stageTab = (name) => document.querySelector('#tabs [data-stage="' + name + '"]');
+/** Reads or writes a layout preference; private browsing may refuse, then the default is used. */
+function preference(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch {}
+  return null;
+}
+let stage = "import";
+function showStage(name) {
+  stage = name;
+  document.querySelector("main").dataset.stage = name;
+  $("importPanel").hidden = name !== "import";
+  $("finish").hidden = name !== "export";
+  // Quiz questions keeps the picture and the timeline in view, to choose clips and draw masks.
+  $("workspace").hidden = name !== "cut" && name !== "quiz";
+  $("quizPanel").hidden = name !== "quiz";
+  $("workspace").setAttribute("aria-labelledby", stageTab(name === "quiz" ? "quiz" : "cut").id);
+  for (const s of STAGES) {
+    stageTab(s).setAttribute("aria-selected", String(s === name));
+    stageTab(s).tabIndex = s === name ? 0 : -1;
+  }
+  $("stageName").textContent = stageTab(name).firstChild.textContent.trim();
+  if ($("workspace").hidden) $("video").pause();
+  if (name === "export") describeLook();
+  document.dispatchEvent(new CustomEvent("clipstudio:stage", { detail: name }));
+}
+function showTabs(open) {
+  $("tabs").hidden = !open;
+  $("stageName").hidden = open;
+  $("tabsToggle").setAttribute("aria-expanded", String(open));
+  $("tabsToggle").textContent = open ? "Hide workflow tabs" : "Show workflow tabs";
+}
+$("tabs").onclick = (e) => {
+  const tab = e.target.closest("[data-stage]");
+  if (tab) showStage(tab.dataset.stage);
+};
+$("tabs").onkeydown = (e) => {
+  const at = STAGES.indexOf(stage),
+    last = STAGES.length - 1,
+    to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at ? at - 1 : last, Home: 0, End: last }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  showStage(STAGES[to]);
+  stageTab(STAGES[to]).focus();
+};
+$("tabsToggle").onclick = () => {
+  const open = $("tabs").hidden;
+  showTabs(open);
+  preference("clip-studio-tabs", open ? "open" : "hidden");
+};
 const edgeNames = ["Left", "Top", "Right", "Bottom"];
 for (const [i, name] of edgeNames.entries()) {
   const label = document.createElement("label"),
@@ -139,20 +194,42 @@ const lookReady = import(
 )
   .then((m) => new m.FilterPreview($("video"), $("look")))
   .catch(() => null);
-/** The quiz panel's masks of these episodes (source seconds, percent of the frame). */
+/** Preview only: off shows the plain picture; the chosen filters stay and exports still use them. */
+let lookOn = true;
+for (const id of ["lookToggle", "lookQuick"])
+  $(id).onclick = () => {
+    lookOn = !lookOn;
+    for (const other of ["lookToggle", "lookQuick"]) {
+      $(other).setAttribute("aria-pressed", String(lookOn));
+      $(other).textContent = "Preview filters: " + (lookOn ? "on" : "off");
+    }
+    syncLook();
+  };
+/** The Export tab says which picture settings its files get. */
+function describeLook() {
+  const night = $("filter").value === "night",
+    edges = crop();
+  $("exportLook").textContent =
+    "Picture: " +
+    $("filter").selectedOptions[0].textContent +
+    (night ? ($("hideCaptions").checked ? ", captions hidden" : ", captions shown") : "") +
+    (edges.some(Boolean) ? ", crop " + edgeNames.map((n, i) => n.toLowerCase() + " " + edges[i] + "%").join(", ") : ", no crop") +
+    ". Change it under Cut clips.";
+}
+/** The quiz panel's masks of these clips (source seconds, percent of the frame). */
 function episodeMasks(list) {
   return window.clipStudio?.masksFor?.(list) ?? [];
 }
 function syncLook() {
   lookReady.then((look) => {
     if (!look) return;
-    look.setMasks(source ? episodeMasks(segments) : [], fps);
-    look.set(source ? $("filter").value : "none");
+    look.setMasks(source && lookOn ? episodeMasks(segments) : [], fps);
+    look.set(source && lookOn ? $("filter").value : "none");
   });
 }
 function syncMasks() {
   lookReady.then((look) =>
-    look?.setMasks(source ? episodeMasks(segments) : [], fps),
+    look?.setMasks(source && lookOn ? episodeMasks(segments) : [], fps),
   );
 }
 document.addEventListener("clipstudio:masks", syncMasks);
@@ -201,6 +278,9 @@ function setBusy(value) {
   $("play").disabled = value || !source;
   $("resolution").disabled = value || !source;
   $("nextIndex").disabled = value || !source;
+  for (const [id, sign] of [["backTenth", "Back"], ["nextTenth", "Forward"]])
+    $(id).title = sign + " " + (tenth() / fps).toFixed(3).replace(/0+$/, "") + " s (" + tenth() + (tenth() === 1 ? " frame)" : " frames)");
+  syncMarks();
   ["whole", "replace", "add", "cut", "markStart", "markEnd"].forEach(
     (id) => ($(id).disabled = value || !source),
   );
@@ -226,6 +306,8 @@ function setBusy(value) {
   updateZip();
   for (const id of [
     "backSec",
+    "backTenth",
+    "nextTenth",
     "backFrame",
     "nextFrame",
     "nextSec",
@@ -391,6 +473,7 @@ function showLink(text, percent, ready = false) {
   if (Number.isFinite(percent)) $("linkProgress").value = percent;
   else $("linkProgress").removeAttribute("value");
   $("linkOpen").hidden = !ready;
+  $("linkCancel").textContent = "Cancel link";
 }
 async function linkCall(path, options = {}) {
   let r;
@@ -405,7 +488,7 @@ async function linkCall(path, options = {}) {
 }
 function askSignIn() {
   notice("importStatus", "Sign in under Quiz questions, then import the link.", true);
-  $("quizPanel").open = true;
+  showStage("quiz");
   const token = $("qToken");
   if (token) {
     token.scrollIntoView({ block: "center" });
@@ -439,9 +522,17 @@ async function sendLink(url) {
 }
 function followLink(d) {
   if (d.status === "failed") {
+    const text = "Your computer could not download this video: " + d.error;
     setLink(null);
-    $("importPanel").open = true;
-    return notice("importStatus", "Your computer could not download this video: " + d.error, true);
+    notice("importStatus", text, true);
+    // Someone editing stays where they are and sees it in the bar on top.
+    if (!source) return showStage("import");
+    if (stage === "import") return;
+    $("linkPanel").hidden = false;
+    showLink(text, 0);
+    $("linkProgress").hidden = true;
+    $("linkCancel").textContent = "Dismiss";
+    return;
   }
   if (d.status === "ready") {
     link.title = d.title;
@@ -449,7 +540,7 @@ function followLink(d) {
     if (!segments.length && !busy) return openLink();
     showLink(
       segments.length
-        ? "“" + d.title + "” is ready. Opening it replaces the current video and its " + segments.length + " episode(s)."
+        ? "“" + d.title + "” is ready. Opening it replaces the current video and its " + segments.length + " clip(s)."
         : "“" + d.title + "” is ready.",
       100,
       true,
@@ -548,7 +639,6 @@ async function load(task) {
     $("clipName").value = d.prefix || "clip";
     syncPrefix(true);
     $("sourceTitle").textContent = sourceName;
-    $("importPanel").open = false;
     sourceWidth = d.width || 0;
     sourceHeight = d.height || 0;
     refreshSizes(true);
@@ -556,10 +646,9 @@ async function load(task) {
     selected = new Set();
     resetTimeline();
     $("start").value = 0;
-    $("end").value = Math.min(15, d.duration).toFixed(6);
+    $("end").value = Math.min(15, d.duration).toFixed(3);
     // Read before the first render, which saves the (still empty) list.
     if (!restoreClips()) renderSegments();
-    $("finish").open = false;
     $("start").max = duration;
     $("video").src = d.url || "media/" + d.id;
     // iPhones load no picture until the video plays or seeks, so ask for the first frame.
@@ -574,6 +663,7 @@ async function load(task) {
         .catch(() => {});
     $("end").max = d.duration;
     $("result").hidden = true;
+    showStage("cut");
     guide();
     $("status").textContent = "Ready · " + d.duration.toFixed(1) + " seconds";
     notice(
@@ -695,8 +785,24 @@ async function bridgeCall(path, body) {
   if (glimpse) form.append("glimpse", glimpse.blob, "glimpse.mp4");
   return call(path, form, false);
 }
-$("markStart").onclick = () => ($("start").value = frameTime().toFixed(6));
-$("markEnd").onclick = () => ($("end").value = frameTime().toFixed(6));
+for (const [button, field] of [["markStart", "start"], ["markEnd", "end"]]) {
+  $(button).title = "Set the " + field + " to the current position";
+  $(button).onclick = () => {
+    $(field).value = frameTime().toFixed(3);
+    syncMarks();
+  };
+  $(field).oninput = syncMarks;
+}
+/** The marked range's length next to the marks, or what is wrong with it. */
+function syncMarks() {
+  const a = Number($("start").value),
+    b = Number($("end").value),
+    problem =
+      !source ? "" : !$("start").value || !$("end").value || a < 0 || b > duration + 0.001 ? "Outside the video" : b <= a ? "End is before start" : "";
+  $("markLength").textContent = !source ? "–" : problem || (Math.round((b - a) * fps) / fps).toFixed(2) + " s";
+  $("markLength").dataset.error = String(!!problem);
+  for (const id of ["start", "end"]) $(id).setAttribute("aria-invalid", String(!!problem));
+}
 $("export").onclick = async () => {
   if (busy || !source) return;
   setBusy(true);
@@ -825,7 +931,7 @@ function updateLength() {
     );
   $("length").textContent =
     segments.length +
-    " episode" +
+    " clip" +
     (segments.length === 1 ? "" : "s") +
     " · " +
     (gross - overlap).toFixed(1) +
@@ -1029,6 +1135,10 @@ function stepFrames(n) {
 }
 $("backFrame").onclick = () => stepFrames(-1);
 $("nextFrame").onclick = () => stepFrames(1);
+/** 0.1 s in whole frames: 3 frames (0.12 s) at 25 fps, 3 (0.1 s) at 30 fps. */
+const tenth = () => Math.max(1, Math.round(fps / 10));
+$("backTenth").onclick = () => stepFrames(-tenth());
+$("nextTenth").onclick = () => stepFrames(tenth());
 $("backSec").onclick = () => stepFrames(-Math.round(fps));
 $("nextSec").onclick = () => stepFrames(Math.round(fps));
 $("centerFine").onclick = centerFine;
@@ -1136,11 +1246,13 @@ if (lastWork?.clips?.length)
     "importStatus",
     "Last time you kept " +
       lastWork.clips.length +
-      (lastWork.clips.length === 1 ? " episode" : " episodes") +
+      (lastWork.clips.length === 1 ? " clip" : " clips") +
       " from “" +
       lastWork.title +
       "”. Open that video again to continue.",
   );
+showTabs(preference("clip-studio-tabs") !== "hidden");
+showStage("import");
 checkEditorVersion();
 window.addEventListener("online", checkEditorVersion);
 document.addEventListener("visibilitychange", () => {

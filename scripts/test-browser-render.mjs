@@ -141,7 +141,7 @@ try {
   }
   const gray = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
 
-  await page.locator('#finish summary').click();
+  await page.locator('#tabExport').click();
   // Grayscale, frame accurate: export frames 10..59; output frame k shows source frame 10 + k.
   let href = await exportSegments({filter: 'gray'}, [0.4, 2.4]);
   assert.match(href, /^blob:/);

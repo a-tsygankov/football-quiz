@@ -49,7 +49,7 @@ try {
   }
 
   async function openFinish() {
-    if (!await byId('finish').evaluate(details => details.open)) await page.locator('#finish > summary').click();
+    await byId('tabExport').click();
   }
 
   async function exportGroup() {
@@ -65,9 +65,9 @@ try {
   await page.goto('/?engine=service');  // these checks cover the service renderer
   await importVideo();
   assert.equal(await byId('clipName').inputValue(), 'frame-sequence');
-  assert.equal(await byId('finish').evaluate(details => details.open), false);
+  assert.equal(await byId('tabCut').getAttribute('aria-selected'), 'true', 'importing opens Cut clips');
   assert.equal(await byId('exportSeparate').isDisabled(), true);
-  for (const id of ['video', 'markStart', 'markEnd', 'fineScrub', 'add', 'track', 'zoom', 'episodesToggle']) {
+  for (const id of ['video', 'markStart', 'markEnd', 'fineScrub', 'add', 'cut', 'nextTenth', 'markLength', 'track', 'zoom', 'episodesToggle']) {
     const box = await byId(id).boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height <= 828, id + ' outside desktop viewport');
   }
@@ -78,6 +78,12 @@ try {
   await page.keyboard.press('Shift+ArrowRight');
   await verifyFrame(26);
   await page.keyboard.press('ArrowLeft');
+  await verifyFrame(25);
+  // 0.1 s is three whole frames at 25 fps, and the button says so.
+  assert.equal(await byId('nextTenth').getAttribute('title'), 'Forward 0.12 s (3 frames)');
+  await byId('nextTenth').click();
+  await verifyFrame(28);
+  await byId('backTenth').click();
   await verifyFrame(25);
   await byId('fineScrub').fill('17');
   await verifyFrame(17);
@@ -93,7 +99,11 @@ try {
   await page.keyboard.press('Home');
   await verifyFrame(0);
 
+  await byId('start').fill('2');
+  await byId('end').fill('1');
+  assert.equal(await byId('markLength').textContent(), 'End is before start');
   await addEpisode(0, 0.6);
+  assert.equal(await byId('markLength').textContent(), '0.60 s');
   await addEpisode(1, 1.8);
   const ranges = page.locator('#track .range-select');
   await ranges.nth(1).click();
@@ -112,15 +122,18 @@ try {
   assert.equal(Number(await byId('end').inputValue()), 1.8 - 1 / fps);
   await byId('undo').click();
   assert.equal(Number(await byId('end').inputValue()), 1.8);
-  await openFinish();
   await byId('filter').selectOption('none');
+  await openFinish();
   const availableSizes = () => page.locator('#resolution option').evaluateAll(options => options.map(o => o.value));
   assert.deepEqual(await availableSizes(), ['original', '144']);
   await byId('resolution').selectOption('144');
+  await byId('tabCut').click();
   await byId('edge1').fill('45');
   assert.deepEqual(await availableSizes(), ['original']);
   assert.equal(await byId('resolution').inputValue(), 'original');
   await byId('edge1').fill('0');
+  await openFinish();
+  await byId('exportLook').filter({hasText: 'Picture: Crop only, no crop.'}).waitFor();
   await byId('resolution').selectOption('144');
   const first = await exportGroup();
   assert.equal(first.cached, false);
@@ -141,11 +154,12 @@ try {
   assert.equal(await downloads.count(), 3);
 
   // The same video again: the clip list and picture settings come back, and Undo takes the clips away.
+  await byId('tabCut').click();
   await byId('edge0').fill('10');
   await page.reload();
-  await byId('importStatus').filter({hasText: 'Last time you kept 2 episodes from “Frame sequence”'}).waitFor();
+  await byId('importStatus').filter({hasText: 'Last time you kept 2 clips from “Frame sequence”'}).waitFor();
   await importVideo();
-  await byId('timelineStatus').filter({hasText: 'Brought back 2 episodes'}).waitFor();
+  await byId('timelineStatus').filter({hasText: 'Brought back 2 clips'}).waitFor();
   assert.deepEqual(await page.evaluate(() => [segments.map(s => [s.start, s.end]), crop(), document.querySelector('#filter').value,
     document.querySelector('#resolution').value]), [[[0, 0.6], [1, 1.8]], [10, 0, 0, 0], 'none', '144']);
   await byId('undo').click();

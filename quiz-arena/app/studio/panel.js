@@ -227,7 +227,7 @@ if (CLOUD) {
 /** Online sign-in: the studio token is exchanged for a session cookie and never stored by the page. */
 function renderSignIn() {
     body.innerHTML = `<form class="quiz-signin" id="qSignIn">
-      <p>${session.configured ? 'Sign in to save episodes into online packs, use the AI helper and publish. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
+      <p>${session.configured ? 'Sign in to import YouTube links, save clips into online packs, use the AI helper and publish. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
       ${session.configured ? `<label>Studio token<input id="qToken" type="password" autocomplete="current-password" required></label>
       <div class="buttons"><button class="accent" type="submit">Sign in</button>${codeLogin ? '' : '<button id="qCode" type="button">Sign in with a code</button>'}</div>` : ''}
       ${codeLogin ? `<div class="quiz-code" role="status"><p>Your code, good for 10 minutes:</p><strong>${esc(codeLogin.code)}</strong>
@@ -331,7 +331,7 @@ function summary() {
     const s = bridge.state();
     const e = s.active ? entry() : null;
     $('quizSummary').textContent = !s.source ? 'Import footage, or publish a saved pack'
-        : !s.active ? 'Select an episode'
+        : !s.active ? 'Select a clip'
             : `${s.active.name} · ${e.draft.questions.length} questions · ${draftProblems(e.draft).length ? 'draft' : 'ready to save'}`;
 }
 function render() {
@@ -356,7 +356,7 @@ function render() {
     </div>`;
     if (!s.source || !s.active) {
         // A saved pack can be published without footage, for example after a restart.
-        body.innerHTML = `${packRow}<p class="quiz-empty">${s.source ? 'Select an episode on the timeline to write its questions.' : 'Import footage and keep an episode to write its questions.'}</p>
+        body.innerHTML = `${packRow}<p class="quiz-empty">${s.source ? 'Select a clip on the timeline to write its questions.' : 'Import footage and keep a clip to write its questions.'}</p>
       <div class="quiz-save">${publishControls()}</div>`;
         wirePack();
         $('qPublish').onclick = () => void publishPack();
@@ -369,8 +369,8 @@ function render() {
     body.innerHTML = `${packRow}
     <div class="quiz-grid">
       <fieldset class="quiz-episode"><legend>${esc(s.active.name)} · ${clock(s.active.start)}–${clock(s.active.end)}</legend>
-        ${savedEpisodes.length ? `<label>Edit a saved episode<select id="qLoad"><option value="">Choose…</option>${savedEpisodes.map(e => `<option value="${esc(e.id)}">${esc(e.id)}</option>`).join('')}</select></label>` : ''}
-        <label>Episode id<input id="qId" value="${esc(draft.id)}" maxlength="64" spellcheck="false"></label>
+        ${savedEpisodes.length ? `<label>Edit a saved clip<select id="qLoad"><option value="">Choose…</option>${savedEpisodes.map(e => `<option value="${esc(e.id)}">${esc(e.id)}</option>`).join('')}</select></label>` : ''}
+        <label>Clip id<input id="qId" value="${esc(draft.id)}" maxlength="64" spellcheck="false"></label>
         <label>Event<select id="qEvent">${EVENT_TYPES.map(t => `<option value="${t}" ${t === draft.eventType ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label>
         <label>Intro (no spoilers)<input id="qIntro" value="${esc(draft.intro)}" maxlength="160" placeholder="A late winner from outside the box."></label>
         <label>Reveal line<textarea id="qReveal" rows="2" maxlength="300" placeholder="Scorer, minute, match and competition.">${esc(draft.reveal)}</textarea></label>
@@ -406,8 +406,8 @@ function render() {
     <div class="quiz-save">
       <ul id="qProblems" aria-live="polite"></ul>
       <ul id="qLeaks" aria-live="polite"></ul>
-      <button id="qSave" class="accent">Render and save episode</button>
-      ${!CLOUD && packId !== NEW && savedEpisodes.some(e => e.id === draft.id) ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this episode. Save again to preview your latest edits.">Preview as player</a>` : ''}
+      <button id="qSave" class="accent">Render and save clip</button>
+      ${!CLOUD && packId !== NEW && savedEpisodes.some(e => e.id === draft.id) ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this clip. Save again to preview your latest edits.">Preview as player</a>` : ''}
       ${publishControls()}
     </div>`;
     wirePack();
@@ -592,7 +592,7 @@ function wireEpisode() {
             const s = bridge.state();
             update(e => { e.draft = fromEpisode(ep); e.masks = studio?.masks ?? []; }, true);
             message = studio && (studio.sourceTitle !== s.sourceTitle || Math.abs((studio.start ?? 0) - s.active.start) > 0.05)
-                ? { text: `Loaded ${ep.id}. It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this episode.`, error: true }
+                ? { text: `Loaded ${ep.id}. It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.`, error: true }
                 : { text: `Loaded ${ep.id}.`, error: false };
             renderProblems();
         };
@@ -705,7 +705,7 @@ function drawMasks() {
     const s = bridge.state();
     const e = s.active ? entry() : null;
     const box = pictureBox();
-    layer.hidden = !panel.open || !e || !box || (!e.masks.length && !drawing);
+    layer.hidden = panel.hidden || !e || !box || (!e.masks.length && !drawing);
     if (layer.hidden || !box || !e)
         return;
     Object.assign(layer.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.w}px`, height: `${box.h}px` });
@@ -785,7 +785,7 @@ async function saveEpisode() {
             originalPadding: 2,
         });
         message = {
-            text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} episodes).`, error: false,
+            text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} clips).`, error: false,
             links: [[String(d.redacted), 'Redacted clip'], [String(d.original), 'Original clip'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player']])],
         };
         if (packId === NEW) {
@@ -819,8 +819,8 @@ async function publishPack() {
         const d = await bridge.call(`/quiz/studio/packs/${encodeURIComponent(packId)}/publish`, {});
         const changed = d.episodes.filter(e => e.changed).length;
         message = {
-            text: CLOUD ? `Published ${d.episodes.length} episodes (${changed} new or changed). Players see the new versions in their next game.`
-                : `Published ${d.episodes.length} episodes (${changed} new or changed). Uploaded ${d.uploaded} clips, ${d.reused} were already there.`,
+            text: CLOUD ? `Published ${d.episodes.length} clips (${changed} new or changed). Players see the new versions in their next game.`
+                : `Published ${d.episodes.length} clips (${changed} new or changed). Uploaded ${d.uploaded} video files, ${d.reused} were already there.`,
             error: false, links: [[d.url, 'Play online']],
         };
     }
@@ -925,7 +925,7 @@ function aiSection() {
         }
     })();
     return `<fieldset class="quiz-ai"><legend>AI helper</legend>
-    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this episode and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
+    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this clip and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
     ${body}
   </fieldset>`;
 }
@@ -940,7 +940,7 @@ function aiReview(r, at) {
         ...r.picks.map((p, j) => row(`Wrong options (${FACT_LABELS[p.kind]})`, p.options.map(o => o.label + (o.inPool ? '' : ' (not in the catalog)')).join(', '), p.options.map(o => `${o.label}: ${o.why}`).filter(t => !t.endsWith(': ')).join(' · '), `data-ai-pick="${j}"`)),
     ];
     return `<p class="quiz-ai-status" role="status">Suggestions from ${esc(r.model)} at ${at.toLocaleTimeString()}. Check each one before you use it.</p>
-    ${items.length ? `<ul class="quiz-ai-list">${items.join('')}</ul>` : '<p>No suggestions for this episode.</p>'}
+    ${items.length ? `<ul class="quiz-ai-list">${items.join('')}</ul>` : '<p>No suggestions for this clip.</p>'}
     ${r.notes ? `<p><small>${esc(r.notes)}</small></p>` : ''}
     <div class="buttons"><button id="qAi">Ask again</button></div>`;
 }
@@ -1212,7 +1212,15 @@ document.addEventListener('clipstudio:change', () => {
         summary();
     }
 });
-panel.addEventListener('toggle', drawMasks);
+document.addEventListener('clipstudio:stage', () => {
+    if (panel.hidden && drawing) {
+        drawing = false;
+        origin = null;
+        render();
+    }
+    else
+        drawMasks();
+});
 void loadSession().then(() => { if (session.signedIn)
     setCodeLogin(null);
 else

@@ -143,7 +143,7 @@ export function suggest(draft, kind) {
 export function draftProblems(draft) {
     const problems = [];
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id))
-        problems.push('Give the episode a short id (lowercase letters, digits and hyphens).');
+        problems.push('Give the clip a short id (lowercase letters, digits and hyphens).');
     if (!draft.reveal.trim())
         problems.push('Write the reveal line players see after locking.');
     for (const f of draft.facts) {
