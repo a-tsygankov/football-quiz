@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.20.0'
-EDITOR_VERSION = '0.19.0'
-QUIZ_VERSION = '0.18.0'
+SERVICE_VERSION = '0.21.0'
+EDITOR_VERSION = '0.20.0'
+QUIZ_VERSION = '0.19.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -143,6 +143,7 @@ def editor_version():
 @app.get('/editor.css')
 @app.get('/editor.js')
 @app.get('/timeline.js')
+@app.get('/answer.js')
 @app.get('/editor-worker.js')
 @app.get('/editor-192.png')
 @app.get('/editor-512.png')

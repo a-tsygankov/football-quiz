@@ -204,6 +204,7 @@ for (const id of ["lookToggle", "lookQuick"])
       $(other).textContent = "Preview filters: " + (lookOn ? "on" : "off");
     }
     syncLook();
+    document.dispatchEvent(new CustomEvent("clipstudio:change"));
   };
 /** The Export tab says which picture settings its files get. */
 function describeLook() {

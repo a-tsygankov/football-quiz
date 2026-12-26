@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {addQuestion, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -29,6 +29,19 @@ test('questions come from filled facts, in template order', () => {
   const d = generateQuestions(filled());
   assert.deepEqual(d.questions.map(q => q.kind), ['scorer', 'teams', 'year', 'winner', 'competition']);
   assert.equal(d.questions[0].prompt, 'Who scored?');
+});
+
+test('a question can be added for any fact, once', () => {
+  const d = generateQuestions(filled());
+  assert.ok(newQuestionKinds(d).includes('venue') && !newQuestionKinds(d).includes('scorer'));
+  const more = addQuestion(d, 'venue');
+  assert.equal(more.questions.at(-1).prompt, 'Where was it played?');
+  assert.equal(more.questions.at(-1).optional, true);
+  assert.equal(more.facts.filter(f => f.kind === 'venue').length, 1);
+  assert.equal(d.questions.length, 5, 'the draft before is untouched');
+  assert.equal(addQuestion(more, 'venue'), more);
+  assert.ok(draftProblems(more).some(p => p.includes('Where was it played?')), 'it still needs its fact and options');
+  assert.equal(addQuestion(emptyDraft('save'), 'goalkeeper').questions[0].prompt, 'Who is the goalkeeper?');
 });
 
 test('generating again keeps the designer edits', () => {

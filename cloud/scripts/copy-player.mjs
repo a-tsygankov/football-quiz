@@ -13,7 +13,7 @@ const FILES = ['index.html', 'party.html', 'quiz.css', 'quiz.webmanifest', 'quiz
   'app/studio/panel.js', 'app/authoring.js', 'app/distractors.js'];
 const studio = new URL('../../clip-studio/', import.meta.url);
 const studioOut = new URL('../public/studio/', import.meta.url);
-const STUDIO_FILES = ['editor.css', 'editor.js', 'timeline.js', 'editor-worker.js', 'editor-192.png', 'editor-512.png',
+const STUDIO_FILES = ['editor.css', 'editor.js', 'timeline.js', 'answer.js', 'editor-worker.js', 'editor-192.png', 'editor-512.png',
   ...['media', 'mp4', 'decode', 'gl', 'night', 'captions', 'mux', 'zip', 'preview'].map(m => `browser/${m}.js`)];
 
 rmSync(new URL('../public/', import.meta.url), {recursive: true, force: true});

@@ -59,21 +59,21 @@ jobs:
         run: |
           want_ui=$(node -p "require('../quiz-arena/package.json').version")
           want_build=${GITHUB_SHA::12}
+          want_editor=$(sed -n "s/^EDITOR_VERSION = '\(.*\)'/\1/p" ../clip-studio/app.py)
+          # Each file can answer from the previous version for a moment, so wait for both.
           for i in $(seq 1 20); do
             live=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/quiz/version.json" || true)
             echo "live: $live"
-            if echo "$live" | grep -q "\"ui\":\"$want_ui\"" && echo "$live" | grep -q "\"build\":\"$want_build\""; then
+            studio=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/studio/editor-version.json" || true)
+            echo "studio: $studio"
+            if echo "$live" | grep -q "\"ui\":\"$want_ui\"" && echo "$live" | grep -q "\"build\":\"$want_build\"" && echo "$studio" | grep -q "\"ui\":\"$want_editor\""; then
               health=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/api/health")
               echo "health: $health"
               node -e 'const s=JSON.parse(process.argv[1]).schema; if (s.applied !== s.expected) { console.error(`schema ${s.applied} applied, ${s.expected} expected`); process.exit(1); }' "$health"
-              want_editor=$(sed -n "s/^EDITOR_VERSION = '\(.*\)'/\1/p" ../clip-studio/app.py)
-              studio=$(curl -fsS -H 'Cache-Control: no-cache' "$CLOUD_URL/studio/editor-version.json")
-              echo "studio: $studio"
-              echo "$studio" | grep -q "\"ui\":\"$want_editor\"" || { echo "::error::$CLOUD_URL/studio/ does not serve editor $want_editor"; exit 1; }
               echo "::notice title=Deployed::$CLOUD_URL/quiz/ serves ui $want_ui build $want_build with quiz schema $(node -p 'JSON.parse(process.argv[1]).schema.applied' "$health"); $CLOUD_URL/studio/ serves editor $want_editor"
               exit 0
             fi
             sleep 3
           done
-          echo "::error::$CLOUD_URL does not serve ui $want_ui build $want_build"
+          echo "::error::$CLOUD_URL does not serve ui $want_ui build $want_build and editor $want_editor"
           exit 1

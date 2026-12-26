@@ -1,7 +1,7 @@
 // Clip Studio's quiz panel: facts, questions, options and masks for the active
 // timeline episode, saved into a local pack by the service. Loaded by the editor
 // (clip-studio/index.html) as a module; talks to the editor through window.clipStudio.
-import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, generateQuestions, leakWarnings, slug, suggest, toEpisode, } from '../authoring.js';
+import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, addQuestion, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, } from '../authoring.js';
 import { Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities, } from '../distractors.js';
 import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
@@ -390,6 +390,10 @@ function render() {
     ${aiSection()}
     <fieldset class="quiz-questions"><legend>Questions</legend>
       <div class="buttons"><button id="qBuild" class="accent">Build questions from facts</button><small>Each filled fact with a template becomes a question. Your edits are kept.</small></div>
+      <div class="buttons"><label class="inline">New question about<select id="qNewKind">${newQuestionKinds(draft).map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
+        <button id="qNew" ${newQuestionKinds(draft).length ? '' : 'disabled'}>New question</button></div>
+      ${draft.questions.length > 1 ? `<nav class="quiz-nav" aria-label="Questions">${draft.questions.map((q, i) => `<button data-go-q="${i}">${i + 1}. ${esc(FACT_LABELS[q.kind])}</button>`).join('')}</nav>` : ''}
+      ${aiAvailable.available && draft.questions.length ? '<small>AI answer suggestions use the facts, wording and options as they are now on this page, saved or not. No video is sent.</small>' : ''}
       ${draft.questions.map((q, i) => questionCard(draft, q, i)).join('')}
     </fieldset>
     <fieldset class="quiz-masks"><legend>Masks</legend>
@@ -440,7 +444,7 @@ function questionCard(draft, q, i) {
     <div class="buttons">
       <button data-suggest="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>${busyKinds.has(q.kind) ? 'Looking up…' : 'Suggest missing options'}</button>
       ${PLAYER_KINDS.includes(q.kind) ? `<button data-expand="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>Find more on Wikidata</button>` : ''}
-      ${aiAvailable.available ? `<button data-ai-options="${i}" ${aiOptions.get(q.kind)?.state === 'running' || !correct.trim() ? 'disabled' : ''} title="${esc(aiAvailable.label ?? 'The AI')} ranks believable wrong options for this question, knowing the other questions players see">Ask AI for wrong options</button>` : ''}
+      ${aiAvailable.available ? `<button data-ai-options="${i}" ${aiOptions.get(q.kind)?.state === 'running' || !correct.trim() ? 'disabled' : ''} title="${esc(aiAvailable.label ?? 'The AI')} ranks believable wrong options for this question, knowing the other questions players see">${aiOptions.get(q.kind)?.state === 'done' ? 'Regenerate AI answer suggestions' : 'Suggest answers with AI'}</button>` : ''}
       ${notes.get(q.kind)?.problem ? `<small class="quiz-note">${esc(notes.get(q.kind).problem)}</small>` : ''}
     </div>
     ${aiOptionsBlock(q, i)}
@@ -539,6 +543,12 @@ function renderProblems() {
     if (leaks)
         leaks.innerHTML = leakWarnings(e.draft).map(w => `<li>Possible giveaway: ${esc(w)}</li>`).join('');
     const s = bridge.state();
+    // Suggestions asked for before a fact or the wording changed may no longer fit.
+    body.querySelectorAll('[data-ai-stale]').forEach(el => {
+        const q = e.draft.questions[Number(el.dataset.aiStale)];
+        const st = q && aiOptions.get(q.kind);
+        el.hidden = !(st?.state === 'done' && st.asked !== askedWith(e.draft));
+    });
     saveButton.disabled = s.busy || problems.length > 0;
     renderPublish();
 }
@@ -564,6 +574,11 @@ function wirePack() {
                 folder.textContent = folderLabel(slug(newTitle));
             renderProblems();
         };
+}
+function goToQuestion(i) {
+    const card = body.querySelector(`.quiz-question[data-q="${i}"]`);
+    card?.scrollIntoView({ block: 'start' });
+    card?.querySelector('[data-key="prompt"]')?.focus({ preventScroll: true });
 }
 function wireEpisode() {
     const field = (id, set) => {
@@ -617,6 +632,17 @@ function wireEpisode() {
         e?.draft.questions.forEach((q, i) => { if (usesEngine(e.draft, q.kind))
             void suggestOptions(i, false); });
     };
+    $('qNew').onclick = () => {
+        const kind = $('qNewKind').value;
+        update(e => { e.draft = addQuestion(e.draft, kind); }, true);
+        const i = entry()?.draft.questions.findIndex(q => q.kind === kind) ?? -1;
+        if (i < 0)
+            return;
+        goToQuestion(i);
+        if (usesEngine(entry().draft, kind) && factOf(entry().draft, kind))
+            void suggestOptions(i, false);
+    };
+    body.querySelectorAll('[data-go-q]').forEach(b => { b.onclick = () => goToQuestion(Number(b.dataset.goQ)); });
     body.querySelectorAll('[data-q][data-key]').forEach(el => {
         const handler = () => update(e => {
             const q = e.draft.questions[Number(el.dataset.q)];
@@ -688,7 +714,8 @@ function wireEpisode() {
     body.querySelectorAll('[data-remove-mask]').forEach(b => {
         b.onclick = () => update(e => { e.masks.splice(Number(b.dataset.removeMask), 1); }, true);
     });
-    $('qDraw').onclick = () => { drawing = !drawing; render(); };
+    $('qDraw').onclick = () => { drawing = !drawing; render(); if (drawing)
+        $('video').scrollIntoView({ block: 'nearest' }); };
     $('qSave').onclick = () => void saveEpisode();
     $('qPublish').onclick = () => void publishPack();
 }
@@ -702,6 +729,8 @@ function pictureBox() {
     return { left: (v.clientWidth - w) / 2, top: (v.clientHeight - h) / 2, w, h };
 }
 function drawMasks() {
+    // The question clip gets the whole column while a mask is drawn on it.
+    document.querySelector('main').classList.toggle('drawing', drawing);
     const s = bridge.state();
     const e = s.active ? entry() : null;
     const box = pictureBox();
@@ -1021,11 +1050,14 @@ function aiOptionsBlock(q, i) {
         return `<div class="quiz-ai-options"><p class="quiz-ai-status" role="alert" data-error="true">${esc(st.error)}</p></div>`;
     const rows = st.options.map((o, j) => `<li><span><strong>${esc(o.label)}</strong>${o.inPool ? '' : ' <small class="badge">not in the catalog</small>'} <small>${esc(o.why)}</small></span><button data-ai-option="${i}" data-index="${j}">Use</button></li>`);
     return `<div class="quiz-ai-options" data-ai-result="${i}">
+    <p class="quiz-stale" data-ai-stale="${i}" role="status" hidden>Outdated: a fact or the wording changed after these were made. Regenerate them, or check each one before you use it.</p>
     ${rows.length ? `<ul class="quiz-ai-list">${rows.join('')}</ul>` : '<p><small>No new wrong options fit.</small></p>'}
     ${st.concerns.map(c => `<p class="quiz-note">Easy to rule out: <strong>${esc(c.label)}</strong>. ${esc(c.why)}</p>`).join('')}
     <div class="buttons">${rows.length ? `<button data-ai-options-use="${i}">Use the top ${Math.min(rows.length, OPTIONS_PER_QUESTION - 1)}</button>` : ''}<small>From ${esc(st.model)}. Locked and typed options stay.</small></div>
   </div>`;
 }
+/** What an answer suggestion depends on; a change makes shown suggestions outdated. */
+const askedWith = (d) => JSON.stringify([d.eventType, d.intro, d.facts.filter(f => f.value.trim()).map(f => [f.kind, f.value.trim()]), d.questions.map(q => [q.kind, q.prompt])]);
 async function askAiOptions(i) {
     const e = entry();
     const q = e?.draft.questions[i];
@@ -1037,6 +1069,7 @@ async function askAiOptions(i) {
     aiOptions.get(kind)?.state === 'running' && aiOptions.get(kind).controller.abort();
     const controller = new AbortController();
     aiOptions.set(kind, { state: 'running', controller });
+    const asked = askedWith(e.draft);
     render();
     const keep = q.wrong.filter(o => o.label.trim() && (o.locked || o.source === 'designer')).map(o => o.label.trim());
     try {
@@ -1051,7 +1084,7 @@ async function askAiOptions(i) {
         const d = await r.json();
         if (aiOptions.get(kind) && aiOptions.get(kind).controller !== controller)
             return;
-        aiOptions.set(kind, r.ok ? { state: 'done', options: d.options ?? [], concerns: d.concerns ?? [], model: d.model ?? '' } : { state: 'failed', error: d.error || 'The AI helper failed.' });
+        aiOptions.set(kind, r.ok ? { state: 'done', options: d.options ?? [], concerns: d.concerns ?? [], model: d.model ?? '', asked } : { state: 'failed', error: d.error || 'The AI helper failed.' });
     }
     catch (err) {
         if (aiOptions.get(kind)?.controller !== controller)

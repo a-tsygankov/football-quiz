@@ -561,7 +561,7 @@ const timeline = (() => {
   $('episodesToggle').setAttribute('aria-controls', 'drawer');
   // The sidebar starts open where there is room beside the picture, or as it was left.
   setDrawer(preference('clip-studio-sidebar') ? preference('clip-studio-sidebar') === 'open' && innerWidth > 650 : innerWidth >= 1100);
-  return {render, reset, bringBack, syncPosition, syncBusy, activeEpisode};
+  return {render, reset, bringBack, playActive: () => active && play(active), syncPosition, syncBusy, activeEpisode};
 })();
 
 function renderSegments() { timeline.render(); }

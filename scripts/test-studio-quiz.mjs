@@ -29,6 +29,32 @@ try {
 
   await page.locator('#tabQuiz').click();
   await page.locator('#quizSummary').filter({hasText: 'Clip 01 · 0 questions · draft'}).waitFor();
+  // The answer video shows the clip with 2 s before and after it; its controls leave the question clip alone.
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:05.00 · 5.00 s'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('#answerVideo').readyState >= 2);
+  const times = () => page.evaluate(() => ['video', 'answerVideo'].map(id => Math.floor(document.getElementById(id).currentTime * 25 + 1e-6)));
+  const questionFrame = (await times())[0];
+  await page.getByRole('button', {name: 'Answer: forward one second'}).click();
+  await page.getByRole('button', {name: 'Answer: forward 0.1 seconds'}).click();
+  await page.locator('#answerPosition').filter({hasText: '0:01.12 / 0:05.00'}).waitFor();
+  assert.deepEqual(await times(), [questionFrame, 28]);
+  await page.locator('#nextFrame').click();
+  await page.waitForFunction(n => Math.floor(document.querySelector('#video').currentTime * 25 + 1e-6) === n, questionFrame + 1);
+  assert.equal((await times())[1], 28);
+  // It stops at the end of its range, not of the source.
+  await page.locator('#answerScrub').fill('120');
+  await page.locator('#answerPlay').click();
+  await page.waitForFunction(() => { const v = document.querySelector('#answerVideo'); return v.paused && Math.floor(v.currentTime * 25 + 1e-6) === 124; });
+  // The question preview says what it shows; Enlarge hides the answer.
+  await page.locator('#lookQuick').click();
+  await page.locator('#questionNote').filter({hasText: 'Source picture: the filter preview is off.'}).waitFor();
+  await page.locator('#lookQuick').click();
+  const height = async () => (await page.locator('#video').boundingBox()).height;
+  const small = await height();
+  await page.locator('#questionEnlarge').click();
+  assert.ok(await height() > small * 1.5);
+  await page.locator('#questionEnlarge').click();
+
   await page.locator('#qPack').selectOption('__new__');
   await page.getByLabel('New pack title').fill(title);
   await page.getByText(`Folder: quiz-packs/${packId}`).waitFor();
@@ -123,6 +149,13 @@ try {
   assert.equal(optionsRequest.pool.open, true);
   assert.deepEqual(optionsRequest.questions.find(q => q.kind === 'year').options, ['1998', '1994', '2002', '1990']);
   await page.locator('[data-ai-result="2"] .quiz-note').filter({hasText: 'Easy to rule out: 1990'}).waitFor();
+  // Changing a fact marks the suggestions as outdated; changing it back clears that.
+  assert.equal(await page.locator('[data-ai-stale="2"]').isVisible(), false);
+  await page.getByLabel('Venue', {exact: true}).fill('Other Stadium');
+  await page.locator('[data-ai-stale="2"]').waitFor();
+  await page.getByLabel('Venue', {exact: true}).fill('Test Stadium');
+  assert.equal(await page.locator('[data-ai-stale="2"]').isVisible(), false);
+  assert.equal(await page.locator('[data-ai-options="2"]').textContent(), 'Regenerate AI answer suggestions');
   await page.locator('[data-ai-option="2"][data-index="0"]').click();
   assert.deepEqual(await page.locator('[data-q="2"][data-wrong]').evaluateAll(els => els.map(e => e.value)), ['1994', '2002', '2006']);
   assert.equal(await page.locator('[data-q="2"] .quiz-options .badge').last().textContent(), 'suggested: AI idea, not in the catalog');
@@ -132,6 +165,22 @@ try {
     for (const [j, label] of labels.entries()) await page.locator(`[data-q="${q}"][data-wrong="${j}"]`).fill(label);
   }
   await page.locator('[data-q="0"][data-lock="0"]').check();
+  await page.locator('#qProblems:empty').waitFor({state: 'attached'});
+
+  // A new question for a fact without a template, then removed again.
+  await page.locator('#qNewKind').selectOption('venue');
+  await page.getByRole('button', {name: 'New question', exact: true}).click();
+  assert.equal(await page.locator('[data-q="4"][data-key="prompt"]').inputValue(), 'Where was it played?');
+  await page.locator('.quiz-question[data-q="4"] .correct').filter({hasText: 'Test Stadium'}).waitFor();
+  await page.locator('#qProblems').filter({hasText: '"Where was it played?" needs 3 wrong options.'}).waitFor();
+  // On a phone the question clip stays pinned; jumping to a question lands below it.
+  const desktop = page.viewportSize();
+  await page.setViewportSize({width: 390, height: 844});
+  await page.locator('[data-go-q="1"]').click();
+  const pinned = await page.locator('.picture').boundingBox(), prompt = await page.locator('[data-q="1"][data-key="prompt"]').boundingBox();
+  assert.ok(prompt.y >= pinned.y + pinned.height, `question at ${prompt.y} is behind the picture ending at ${pinned.y + pinned.height}`);
+  await page.setViewportSize(desktop);
+  await page.getByRole('button', {name: 'Remove question 5'}).click();
   await page.locator('#qProblems:empty').waitFor({state: 'attached'});
 
   // Draw a mask on the picture.

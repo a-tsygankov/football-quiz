@@ -46,6 +46,34 @@ export const TEMPLATES = {
         { kind: 'year', prompt: 'Which year?', difficulty: 2, optional: true },
     ],
 };
+/** Questions a designer can add by hand for facts outside the event's template. */
+const EXTRA_QUESTIONS = {
+    'home-team': { prompt: 'Which team played at home?', difficulty: 2 },
+    'away-team': { prompt: 'Which team played away?', difficulty: 2 },
+    winner: { prompt: 'Who won the match?', difficulty: 2 },
+    'final-score': { prompt: 'What was the final score?', difficulty: 3 },
+    date: { prompt: 'On which date was it?', difficulty: 5 },
+    year: { prompt: 'Which year?', difficulty: 2 },
+    competition: { prompt: 'Which competition?', difficulty: 2 },
+    stage: { prompt: 'Which stage of the competition?', difficulty: 3 },
+    minute: { prompt: 'In which minute?', difficulty: 4 },
+    venue: { prompt: 'Where was it played?', difficulty: 4 },
+};
+/** Facts that can still become a question: one question per fact. */
+export function newQuestionKinds(draft) {
+    const kinds = [...factKindsFor(draft.eventType), ...draft.facts.map(f => f.kind)];
+    return [...new Set(kinds)].filter(k => !draft.questions.some(q => q.kind === k));
+}
+/** Adds one question at the end, and its fact when the draft has none yet. */
+export function addQuestion(draft, kind) {
+    if (draft.questions.some(q => q.kind === kind))
+        return draft;
+    const t = TEMPLATES[draft.eventType].find(x => x.kind === kind) ?? EXTRA_QUESTIONS[kind];
+    const facts = draft.facts.some(f => f.kind === kind) ? draft.facts : [...draft.facts, { kind, value: '', source: '', verified: false }];
+    const next = { ...draft, facts };
+    const question = { kind, prompt: t?.prompt ?? `${FACT_LABELS[kind]}?`, difficulty: t?.difficulty ?? 3, optional: true, wrong: [] };
+    return { ...next, questions: [...draft.questions, fillSuggestions(next, question)] };
+}
 export const FACT_LABELS = {
     scorer: 'Scorer', assister: 'Assist', goalkeeper: 'Goalkeeper', shooter: 'Shot taken by', player: 'Player',
     'home-team': 'Home team', 'away-team': 'Away team', teams: 'Teams (A v B)', winner: 'Winner',
