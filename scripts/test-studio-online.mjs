@@ -234,7 +234,10 @@ try {
   await phone.locator('#tabImport').click();
   await phone.locator('#url').fill(`https://youtu.be/${secondId}`);
   await phone.locator('#authorized').check();
+  // The panel opens before the request is stored, so wait for the answer: only then can the computer claim it.
+  const stored = phone.waitForResponse(r => new URL(r.url()).pathname === '/quiz/studio/imports' && r.request().method() === 'POST');
   await phone.locator('#load').click();
+  assert.equal((await stored).status(), 200);
   await phone.locator('#linkStatus').waitFor();
   const second = (await computer('/claim')).import;
   await computer(`/${second.id}/video?title=Second%20Goals`, {method: 'PUT', body: brighter});
