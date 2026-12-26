@@ -1,7 +1,7 @@
 // Clip Studio editor shell. The editor renders MP4 and MOV files in the browser, so once
 // installed it opens and edits even while the local service is stopped. Navigation and the
 // shell are network-first; the version check, media and every service API go to the network.
-const VERSION = '0.26.0';
+const VERSION = '0.26.1';
 const CACHE = 'clip-studio-editor-' + VERSION;
 const MODULES = ['media.js', 'mp4.js', 'decode.js', 'gl.js', 'night.js', 'captions.js', 'mux.js', 'zip.js', 'preview.js'];
 // "/" for the local service, "/studio/" for the online studio: the shell lives next to this file.

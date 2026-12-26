@@ -82,6 +82,8 @@ let loaded: { pack: Pack; studio: UploadRecord & { episodes: Record<string, Stud
 let drawing = false;
 /** Saving or uploading a clip, for the status beside the button. */
 let working = '';
+/** Why the last save or upload failed. It stays beside the button, which is always in view, until the next edit or try. */
+let failed = '';
 let message: { text: string; error: boolean; links?: [string, string][]; undo?: () => void; blocked?: boolean } | null = null;
 let lastKey = '';
 let lastRange = '';
@@ -206,6 +208,7 @@ function update(change: (e: Entry) => void, rerender = false) {
   const e = store[key];
   if (!e) return;
   change(e);
+  failed = '';
   e.touched = Date.now();
   save(store);
   document.dispatchEvent(new CustomEvent('clipstudio:masks'));
@@ -413,6 +416,7 @@ function clipState(e: Entry): 'missing' | 'ready' | 'online' {
 }
 function stateText(e: Entry): string {
   if (working) return working;
+  if (failed) return failed;
   const state = clipState(e), n = clipProblems(e).length;
   if (state === 'missing') return `Not ready to upload: ${n} thing${n === 1 ? '' : 's'} missing`;
   if (state === 'online') return 'Uploaded: players get this version';
@@ -698,7 +702,7 @@ function renderProblems() {
   const state = clipState(e), status = $('qState');
   saveButton.disabled = s.busy || problems.length > 0;
   $<HTMLButtonElement>('qUpload').disabled = s.busy || state !== 'ready';
-  status.dataset.state = working ? 'working' : state === 'ready' && !cloud.configured ? 'blocked' : state;
+  status.dataset.state = working ? 'working' : failed ? 'failed' : state === 'ready' && !cloud.configured ? 'blocked' : state;
   const text = stateText(e);
   if (status.textContent !== text) status.textContent = text;
   renderPublish();
@@ -714,6 +718,7 @@ function wirePack() {
   const select = document.getElementById('qPack') as HTMLSelectElement | null;
   if (select) select.onchange = () => {
     packId = select.value;
+    failed = '';
     renaming = false;
     localStorage.setItem('clip-studio-quiz-pack', packId);
     message = null;
@@ -1006,13 +1011,14 @@ function masksOf(e: Entry): Mask[] {
 /** Marks the panel busy for the whole job, so nothing else starts between its steps. */
 async function work(job: () => Promise<void>) {
   bridge.setBusy(true);
-  try { await job(); } catch (err) { message = { text: (err as Error).message, error: true }; }
+  try { await job(); } catch (err) { failed = (err as Error).message; message = { text: failed, error: true }; }
   working = '';
   bridge.setBusy(false);
   render();
 }
 function step(status: string, text: string) {
   working = status;
+  failed = '';
   message = { text, error: false };
   renderProblems();
 }
@@ -1074,7 +1080,7 @@ async function saveEpisode(e: Entry, s: EditorState) {
 async function publishPack() {
   const s = bridge.state();
   if (s.busy || packId === NEW && cloud.configured) return;
-  if (!cloud.configured) { message = { text: cloud.error ?? 'Uploading is not set up.', error: true }; renderProblems(); return; }
+  if (!cloud.configured) { message = { text: cloud.error ?? 'Uploading is not set up.', error: true }; failed = message.text; renderProblems(); return; }
   await work(sendPack);
 }
 async function sendPack() {
@@ -1483,7 +1489,7 @@ document.addEventListener('clipstudio:change', () => {
   const trimmed = range !== lastRange;
   lastRange = range;
   if (key !== lastKey) {
-    lastKey = key; current = 0; message = null; drawing = false; notes.clear();
+    lastKey = key; current = 0; message = null; failed = ''; drawing = false; notes.clear();
     for (const st of aiOptions.values()) if (st.state === 'running') st.controller.abort();
     aiOptions.clear();
     if (ai.state === 'running') ai.controller.abort();

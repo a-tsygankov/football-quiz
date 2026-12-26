@@ -281,3 +281,7 @@ The owner asked for a way to remove a question from the list. There was a Remove
 ## Editor 0.26.0, service 0.26.0, Quiz Arena 0.25.0, cloud 0.16.0: one command puts a clip online
 
 The owner could not tell when a question could be uploaded, and had to save, open a section and publish. **Upload to cloud** (Ctrl+Enter) beside the questions now does all of it, and the line under it says whether the clip is not ready, ready or uploaded. Saving stays as **Save only**. The checks before a save are unchanged. A clip whose content did not change since its last save is not rendered again, so a failed upload can be repeated at once; the draft remembers what it saved (`saved`) and the pack's `savedAt` confirms it. `studio.json` (and the online draft) now record which save of each clip was uploaded (`published.saved`): comparing `savedAt` with `published.at` would mix the computer's clock with the Worker's. An upload still sends the whole pack, so the line names other clips that were saved but not uploaded.
+
+## Editor 0.26.1, Quiz Arena 0.25.1: a failed upload stays in view
+
+A failed save or upload was only reported in the message below the questions, which can be scrolled out of sight, while the line beside the button went back to "Ready to upload". That line now shows the failure until the next edit or try.

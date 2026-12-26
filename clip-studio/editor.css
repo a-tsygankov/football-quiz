@@ -1188,6 +1188,10 @@ main.drawing #answerPane {
 #qState[data-state="online"] {
   color: var(--mint);
 }
+#qState[data-state="failed"] {
+  color: #ffb9ad;
+  font-weight: 650;
+}
 #qState[data-state="working"] {
   color: var(--muted);
 }

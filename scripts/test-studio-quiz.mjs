@@ -388,7 +388,7 @@ try {
   if (!process.env.QUIZ_CLOUD_URL) {
     await page.locator('#qState').filter({hasText: 'Ready, but uploading is not set up'}).waitFor();
     await page.locator('#qPrompt').press('Control+Enter');
-    await page.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    await page.locator('#qState[data-state="failed"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
   }
   // With one, the status follows the clip. The service's answers are faked: nothing leaves this machine.
   const uploading = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce', storageState: await page.context().storageState()});
@@ -435,6 +435,10 @@ try {
   await uploading.getByLabel('Reveal line').press('Control+Enter');
   await uploading.locator('#qMessage[data-error="true"]').filter({hasText: 'Saved test-goal, but the upload failed: Could not reach the cloud.'}).waitFor({timeout: 120000});
   assert.deepEqual([saves, uploads], [1, 0]);
+  // The failure also stands beside the button, which stays in view wherever the page is scrolled.
+  await uploading.locator('#qState[data-state="failed"]').filter({hasText: 'the upload failed: Could not reach the cloud.'}).waitFor();
+  await uploading.evaluate(() => window.scrollTo(0, 0));
+  assert.ok(await state.evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
   fail = false;
   await upload.click();
   await state.filter({hasText: 'Uploaded: players get this version'}).waitFor();
