@@ -461,3 +461,21 @@ export function leakWarnings(draft: EpisodeDraft): string[] {
   }
   return [...new Set(out)];
 }
+
+/** What studio.json knows about uploads. `saved` holds each clip's savedAt as it was uploaded; older records lack it. */
+export interface UploadRecord {
+  episodes: Record<string, { savedAt?: string }>;
+  published?: { at?: string; episodes?: Record<string, number>; saved?: Record<string, string> };
+}
+
+/** Whether the saved version of a clip is the one online. */
+export function isOnline(studio: UploadRecord | undefined, id: string): boolean {
+  const savedAt = studio?.episodes[id]?.savedAt, published = studio?.published;
+  if (!savedAt || published?.episodes?.[id] === undefined) return false;
+  return published.saved ? published.saved[id] === savedAt : savedAt <= (published.at ?? '');
+}
+
+/** Other clips of the pack saved since the last upload: an upload sends the whole pack, so they go online too. */
+export function waitingClips(studio: UploadRecord | undefined, except: string): string[] {
+  return Object.keys(studio?.episodes ?? {}).filter(id => id !== except && studio!.episodes[id]!.savedAt && !isOnline(studio, id));
+}

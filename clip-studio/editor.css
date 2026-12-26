@@ -1168,6 +1168,33 @@ main.drawing #answerPane {
 .quiz-save > :empty {
   display: none;
 }
+#qUpload kbd {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.75;
+}
+@media (pointer: coarse) {
+  #qUpload kbd {
+    display: none;
+  }
+}
+/* Whether the clip can go online, on its own line beside the button's end. */
+#qState {
+  flex-basis: 100%;
+  text-align: right;
+  color: var(--warn);
+}
+#qState[data-state="ready"],
+#qState[data-state="online"] {
+  color: var(--mint);
+}
+#qState[data-state="working"] {
+  color: var(--muted);
+}
+#qProblemsHead {
+  margin: 0;
+  font-weight: 650;
+}
 #qProblems,
 #qLeaks {
   margin: 0;

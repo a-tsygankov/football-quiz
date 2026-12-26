@@ -77,8 +77,14 @@ class PublishTest(unittest.TestCase):
         self.assertTrue(local['episodes'][0]['media']['redacted'].startswith('media/'))
         studio_json=json.loads((self.dir/'sample-classics'/'studio.json').read_text())
         self.assertEqual(studio_json['published']['url'],self.url+'/quiz/')
+        self.assertEqual(studio_json['published']['saved'],{})
+        # The save of each clip that went up is recorded, so a later save shows as not uploaded.
+        first=local['episodes'][0]['id']; studio_json['episodes']={first:{'savedAt':'2026-12-26T10:00:00Z'}}
+        (self.dir/'sample-classics'/'studio.json').write_text(json.dumps(studio_json))
         again=self.client.post('/quiz/studio/packs/sample-classics/publish').get_json()
         self.assertEqual(again['uploaded'],0)
+        saved=json.loads((self.dir/'sample-classics'/'studio.json').read_text())['published']['saved']
+        self.assertEqual(saved,{first:'2026-12-26T10:00:00Z'})
         self.assertFalse([1 for m,p in FakeCloud.log[len(FakeCloud.log)-clips-1:] if m=='PUT' and '/clips/' in p])
 
     def test_missing_config_and_bad_token_give_plain_errors(self):

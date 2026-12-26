@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
@@ -306,7 +306,7 @@ try {
   assert.equal(entry.draft.id, 'test-goal');
   assert.equal(entry.masks[0].questionId, 'scorer');
 
-  await page.getByRole('button', {name: 'Render and save clip'}).click();
+  await page.getByRole('button', {name: 'Save only'}).click();
   await page.locator('#qMessage').filter({hasText: `Saved test-goal to ${title} (1 clips).`}).waitFor({timeout: 120000});
   await page.locator('#qPack').filter({has: page.locator(`option[value="${packId}"]`)}).waitFor();
   assert.equal(await page.locator('#qPack').inputValue(), packId);
@@ -369,7 +369,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#output').videoHeight === 320 && Math.abs(document.querySelector('#output').duration - 0.8) < 0.1);
   await page.locator('.export-answer').filter({hasText: 'Replay'}).getByRole('button').click();
   await page.locator('#answerUpload').waitFor();
-  await page.getByRole('button', {name: 'Render and save clip'}).click();
+  await page.getByRole('button', {name: 'Save only'}).click();
   await page.locator('#qMessage').filter({hasText: 'Saved test-goal'}).waitFor({timeout: 120000});
   assert.deepEqual(['redacted', 'original', 'glimpse'].map(k => pictures(ep.media[k])), [50, 40, 25]);
   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'].answer, {start: 1.2, end: 2, file: 'Replay'});
@@ -384,22 +384,85 @@ try {
   await preview.getByText('Who scored?').waitFor();
   await preview.close();
 
+  // The one command uploads; without a cloud address it says how to set it up and renders nothing.
+  if (!process.env.QUIZ_CLOUD_URL) {
+    await page.locator('#qState').filter({hasText: 'Ready, but uploading is not set up'}).waitFor();
+    await page.locator('#qPrompt').press('Control+Enter');
+    await page.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+  }
+  // With one, the status follows the clip. The service's answers are faked: nothing leaves this machine.
+  const uploading = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce', storageState: await page.context().storageState()});
+  uploading.on('pageerror', error => errors.push(error.message));
+  let saves = 0, uploads = 0, fail = true;
+  await uploading.route('**/quiz/studio/ai', route => route.fulfill({json: {available: false}}));
+  await uploading.route('**/quiz/studio/cloud', route => route.fulfill({json: {configured: true, url: 'https://cloud.test'}}));
+  await uploading.route('**/quiz/studio/episodes*', route => { saves++; return route.continue(); });
+  await uploading.route('**/quiz/studio/packs/*/publish*', route => {
+    if (fail) return route.fulfill({status: 502, json: {error: 'Could not reach the cloud.'}});
+    uploads++;
+    const file = join(folder, 'studio.json'), s = JSON.parse(readFileSync(file, 'utf8'));
+    s.published = {at: '2026-12-26T00:00:00Z', episodes: {'test-goal': uploads}, saved: {'test-goal': s.episodes['test-goal'].savedAt}};
+    writeFileSync(file, JSON.stringify(s));
+    return route.fulfill({json: {url: 'https://cloud.test/quiz/', uploaded: 3, reused: 0, episodes: [{id: 'test-goal', version: uploads, changed: true}]}});
+  });
+  await uploading.goto('/?engine=service');
+  await uploading.locator('#file').setInputFiles(fixture);
+  await uploading.locator('#sourceTitle').filter({hasText: 'Studio Fixture'}).waitFor();
+  if (!await uploading.locator('#clipPick option').count()) {
+    await uploading.locator('#start').fill('1');
+    await uploading.locator('#end').fill('3');
+    await uploading.locator('#add').click();
+  }
+  await uploading.locator('#tabQuiz').click();
+  await uploading.locator('#qPack').selectOption(packId);
+  await uploading.locator('#qLoad').selectOption('test-goal');
+  if (await uploading.locator('#answerSame').isVisible()) await uploading.locator('#answerSame').check();
+  const state = uploading.locator('#qState'), upload = uploading.locator('#qUpload');
+  await state.filter({hasText: 'Ready to upload'}).waitFor();
+  // Missing something: the button is off, the list says what, and the shortcut sends nothing.
+  await uploading.getByLabel('Reveal line').fill('');
+  await state.filter({hasText: 'Not ready to upload: 1 thing missing'}).waitFor();
+  assert.ok(await upload.isDisabled());
+  await uploading.locator('#qProblemsHead').filter({hasText: 'Before you can upload this clip:'}).waitFor();
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-missing.png`});
+  await uploading.getByLabel('Reveal line').press('Control+Enter');
+  await uploading.locator('#qMessage[data-error="true"]').filter({hasText: 'Not uploaded yet.'}).waitFor();
+  assert.equal(saves, 0);
+  await uploading.getByLabel('Reveal line').fill('Uploaded in one step.');
+  assert.equal(await uploading.locator('#qMessage').textContent(), '');
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-ready.png`});
+  // One key saves and uploads. When only the upload fails, trying again does not render again.
+  await uploading.getByLabel('Reveal line').press('Control+Enter');
+  await uploading.locator('#qMessage[data-error="true"]').filter({hasText: 'Saved test-goal, but the upload failed: Could not reach the cloud.'}).waitFor({timeout: 120000});
+  assert.deepEqual([saves, uploads], [1, 0]);
+  fail = false;
+  await upload.click();
+  await state.filter({hasText: 'Uploaded: players get this version'}).waitFor();
+  assert.deepEqual([saves, uploads], [1, 1]);
+  assert.ok(await upload.isDisabled());
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-done.png`});
+  assert.equal(JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8')).episodes[0].reveal, 'Uploaded in one step.');
+  // An edit makes it ready again.
+  await uploading.getByLabel('Reveal line').fill('Edited.');
+  await state.filter({hasText: 'Ready to upload: replaces the version online'}).waitFor();
+  await uploading.close();
+
   // Publishing without a cloud address explains how to set it up and leaves the pack alone.
-  const publish = page.getByRole('button', {name: 'Publish pack to the cloud'});
+  const publish = page.getByRole('button', {name: 'Upload saved pack'});
   assert.ok(await publish.isEnabled());
   if (!process.env.QUIZ_CLOUD_URL) {
     await publish.click();
     await page.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
-    assert.ok(await page.getByRole('button', {name: 'Render and save clip'}).isEnabled());
+    assert.ok(await page.getByRole('button', {name: 'Save only'}).isEnabled());
   }
 
   // After a restart there is no footage, but a saved pack can still be published.
   const fresh = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
   await fresh.goto('/');
   await fresh.locator('#tabQuiz').click();
-  await fresh.locator('#quizSummary').filter({hasText: 'publish a saved pack'}).waitFor();
+  await fresh.locator('#quizSummary').filter({hasText: 'upload a saved pack'}).waitFor();
   await fresh.locator('#qPack').selectOption(packId);
-  const publishFresh = fresh.getByRole('button', {name: 'Publish pack to the cloud'});
+  const publishFresh = fresh.getByRole('button', {name: 'Upload saved pack'});
   await fresh.locator('#qPublish:enabled').waitFor({timeout: 10000});
   assert.equal(await fresh.locator('#qPreviewPack').getAttribute('href'), `/quiz/?pack=${packId}`);
   if (!process.env.QUIZ_CLOUD_URL) {

@@ -412,3 +412,14 @@ export function leakWarnings(draft) {
     }
     return [...new Set(out)];
 }
+/** Whether the saved version of a clip is the one online. */
+export function isOnline(studio, id) {
+    const savedAt = studio?.episodes[id]?.savedAt, published = studio?.published;
+    if (!savedAt || published?.episodes?.[id] === undefined)
+        return false;
+    return published.saved ? published.saved[id] === savedAt : savedAt <= (published.at ?? '');
+}
+/** Other clips of the pack saved since the last upload: an upload sends the whole pack, so they go online too. */
+export function waitingClips(studio, except) {
+    return Object.keys(studio?.episodes ?? {}).filter(id => id !== except && studio.episodes[id].savedAt && !isOnline(studio, id));
+}

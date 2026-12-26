@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyAiFacts, isUntouched, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {applyAiFacts, isUntouched, isOnline, waitingClips, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -202,4 +202,19 @@ test('AI facts never replace typed or verified facts, the chosen event, or add r
   assert.deepEqual(values(applyAiFacts(first, {facts: [ai('year', '1998'), ai('winner', 'Argentina')]})), {scorer: 'Dennis Bergkamp', year: '1998', winner: 'Netherlands'});
   assert.equal(applyAiFacts(emptyDraft('goal'), {eventType: 'save', facts: []}, {fresh: true, eventChosen: true}).eventType, 'goal');
   assert.deepEqual(values(applyAiFacts(emptyDraft('save'), {facts: [ai('year', '1998'), ai('goalkeeper', 'Edwin van der Sar')]}, {only: ['goalkeeper']})), {goalkeeper: 'Edwin van der Sar'});
+});
+
+test('a clip is online when its last save is the one that was uploaded', () => {
+  const episodes = {a: {savedAt: '2026-12-26T10:00:00Z'}, b: {savedAt: '2026-12-26T12:00:00Z'}, c: {}};
+  assert.equal(isOnline(undefined, 'a'), false);
+  assert.equal(isOnline({episodes}, 'a'), false);
+  // The computer's clock may run ahead of the server's, so the saves are compared, not the times.
+  const published = {at: '2026-12-26T09:00:00Z', episodes: {a: 1, b: 2, c: 1}, saved: {a: '2026-12-26T10:00:00Z', b: '2026-12-26T11:00:00Z'}};
+  assert.deepEqual(['a', 'b', 'c'].map(id => isOnline({episodes, published}, id)), [true, false, false]);
+  assert.deepEqual(waitingClips({episodes, published}, 'a'), ['b']);
+  assert.deepEqual(waitingClips({episodes, published}, 'b'), []);
+  // Uploads recorded before 0.25 only have their time.
+  const older = {at: '2026-12-26T11:00:00Z', episodes: {a: 1, b: 1}};
+  assert.deepEqual(['a', 'b'].map(id => isOnline({episodes, published: older}, id)), [true, false]);
+  assert.deepEqual(waitingClips({episodes}, 'a'), ['b']);
 });
