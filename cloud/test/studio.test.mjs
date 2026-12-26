@@ -74,7 +74,7 @@ test('the editor version and its quiet progress route', async () => {
   assert.deepEqual(await (await call('/studio/editor-version.json')).json(), {ui: editor});
   assert.equal((await call('/studio/progress/abc')).status, 404);
   assert.equal((await call('/studio', {redirect: 'manual'})).headers.get('location'), `${ORIGIN}/studio/`);
-  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 6, applied: 6});
+  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 7, applied: 7});
 });
 
 test('sign-in exchanges the token for a session cookie; changes need this site as Origin', async () => {
@@ -98,6 +98,41 @@ test('sign-in exchanges the token for a session cookie; changes need this site a
   assert.equal((await call('/quiz/studio/catalog/lookup', {method: 'POST', headers: {cookie: session}, body: '{}'})).status, 403);
   // Clip Studio's local publisher keeps using the bearer token.
   assert.equal((await call('/quiz/studio/ai', {headers: {authorization: `Bearer ${TOKEN}`}})).status, 200);
+});
+
+test('signing in with a code that the computer approves', async () => {
+  const post = (path, body, headers = {origin: ORIGIN}) => call(path, {method: 'POST', headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)});
+  const pc = {authorization: `Bearer ${TOKEN}`};
+  assert.equal((await post('/quiz/studio/session/code', {}, {origin: 'https://evil.test'})).status, 403);
+  const {code, secret, expiresIn} = await (await post('/quiz/studio/session/code', {})).json();
+  assert.match(code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  assert.equal(expiresIn, 600);
+  const finish = s => post('/quiz/studio/session/code/finish', {secret: s});
+  const waiting = await finish(secret);
+  assert.deepEqual([await waiting.json(), waiting.headers.get('set-cookie')], [{signedIn: false}, null]);
+  // Only the computer's token approves, and the code itself is not the secret.
+  assert.equal((await post('/api/studio/session/approve', {code})).status, 401);
+  assert.equal((await post('/api/studio/session/approve', {code: 'AAAA-AAAA'}, pc)).status, 404);
+  assert.equal((await post('/api/studio/session/approve', {code: ` ${code.toLowerCase()}`}, pc)).status, 200);
+  assert.equal((await finish(code)).status, 404);
+  assert.equal((await finish(undefined)).status, 404);
+  const done = await finish(secret);
+  assert.deepEqual(await done.json(), {signedIn: true});
+  const cookie = done.headers.get('set-cookie').split(';')[0];
+  assert.equal((await call('/quiz/studio/ai', {headers: {cookie}})).status, 200);
+  assert.equal((await finish(secret)).status, 404, 'a code signs in once');
+  // Expired codes neither get approved nor sign in.
+  const old = await (await post('/quiz/studio/session/code', {})).json();
+  const db = await mf.getD1Database('DB');
+  await post('/api/studio/session/approve', {code: old.code}, pc);
+  await db.prepare('UPDATE quiz_studio_logins SET created_at = ?').bind(new Date(Date.now() - 11 * 60000).toISOString()).run();
+  assert.equal((await finish(old.secret)).status, 404);
+  assert.equal((await post('/api/studio/session/approve', {code: old.code}, pc)).status, 404);
+  // Codes cannot pile up without end.
+  let status = 200;
+  for (let i = 0; i < 51; i++) status = (await post('/quiz/studio/session/code', {})).status;
+  assert.equal(status, 429);
+  await db.prepare('DELETE FROM quiz_studio_logins').run();
 });
 
 test('catalog: the seed plus players found on Wikidata', async () => {

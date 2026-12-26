@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.11.0
+# Football Quiz cloud 0.12.0
 
 A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and the online Clip Studio. Clip Studio publishes to it, locally or online at `/studio/`; players open `/quiz/` on any phone.
 
@@ -7,7 +7,7 @@ A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and t
 | Worker (`src/index.ts`) | The API, signed clip URLs and server-side scoring. Scoring reuses `quiz-arena/src/scoring.ts`, so online and local points match. |
 | Static assets (`public/`, built) | Quiz Arena from `quiz-arena/` and the Clip Studio editor from `clip-studio/`, copied by `npm run assets`. Assets and code go live together in one `wrangler deploy`. |
 | Online studio (`src/studio.ts`, `src/ai.ts`, `src/wikidata.ts`) | Sign-in, draft packs, the catalog with Wikidata lookups, and the Gemini AI helper for `/studio/`. |
-| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts, player reports, the nightly question review, and the online studio's draft packs and Wikidata catalog (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 6). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
+| D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts, player reports, the nightly question review, and the online studio's draft packs and Wikidata catalog (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 7). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
 | R2 `football-quiz-clips` | Clips, stored once as `clips/<sha256>.<ext>`. |
 | Durable Object `Room` (`src/room.ts`) | One live party room: WebSockets to the shared screen and the phones, the rules from `quiz-arena/src/room.ts`, timers as alarms. SQLite-backed, which the free plan allows. A room is deleted 12 hours after it was created or finished. |
 
@@ -17,6 +17,7 @@ A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and t
 
 - **YouTube links** (`src/imports.ts`) wait in D1 until the local service on the author's computer (`clip-studio/links.py`) claims one, downloads it and uploads the video to R2 as `sources/<id>.mp4` (at most 95 MB). Only a signed-in studio can read it; the public `/media/` route serves `clips/` only. Links and videos are deleted a day after their last change, on the next import or by the nightly cron.
 - **Sign in** in the Quiz questions panel with the studio token. The Worker answers with an HttpOnly, Secure, SameSite=Strict session cookie for 30 days; the page never stores the token. A new `STUDIO_TOKEN` ends every session. Changes also need this site as their `Origin`.
+- **Sign in with a code** (`src/logins.ts`) for a phone without the token: it shows a code for 10 minutes, and `python clip-studio/approve_login.py <code>` on the author's computer approves it with the token kept there. Only the browser that asked for the code gets the session. Approve only a code you see on your own screen.
 - **Save** renders the redacted clip, the original with two seconds either side, and the extra-second hint in the browser. Each clip goes to R2 under its SHA-256, and a clip that is already there is not sent again. The episode is then recorded in a **draft pack** in D1, with its cut settings and masks.
 - **Publish** turns the draft into a published pack exactly like a local publish: only changed episodes get a new version.
 - A pack published from the local studio opens online too: its live episodes become the draft when you first save into it.
@@ -49,6 +50,8 @@ A Cron Trigger (`17 3 * * *`, 03:17 UTC) runs [src/review.ts](src/review.ts) ove
 | `POST /api/studio/review` | Clip Studio, tests | Runs the nightly question review now and returns `{packs, questions, pulled, reviewedAt}`. |
 | `PUT /api/studio/packs/:id` | Clip Studio | Publishes a pack whose clips are uploaded. Only changed episodes get a new version; games keep the versions they started with. |
 
+| `POST /quiz/studio/session/code`, `POST …/code/finish` | Online studio | A sign-in code `{code, secret, expiresIn}`; then `{secret}` becomes a session once the code is approved. |
+| `POST /api/studio/session/approve` | The author's computer | Approves `{code}`. |
 | `POST /api/studio/imports/claim` | Clip Studio on the computer | Hands out the oldest waiting YouTube link, `{import: {id, url} or null}`. A link without progress for 10 minutes is handed out again. |
 | `POST /api/studio/imports/:id`, `PUT …/:id/video?title=` | Clip Studio on the computer | Progress `{phase, percent}` or `{error}`; then the video. |
 | `POST /quiz/studio/imports`, `GET/DELETE …/:id`, `GET …/:id/video` | Online studio | Sends a link `{url, authorized: true}`, follows or cancels it, and reads the video. |

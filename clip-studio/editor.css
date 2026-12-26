@@ -871,3 +871,12 @@ fieldset p,
 .quiz-signin input[type="password"] {
   max-width: 420px;
 }
+.quiz-code strong {
+  display: block;
+  font: 700 2rem/1.2 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+.quiz-code code {
+  overflow-wrap: anywhere;
+}

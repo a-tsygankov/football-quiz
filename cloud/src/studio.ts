@@ -15,6 +15,7 @@ import { aiStatus, suggest, suggestOptions } from './ai.js';
 import { EDITOR_VERSION } from './generated/ui-version.js';
 import { importRoute } from './imports.js';
 import { type Env, HttpError, json, now, sha256, loadEpisodes, signedUrl } from './lib.js';
+import { finishLogin, startLogin } from './logins.js';
 import { Wikidata, foldName, type Entity } from './wikidata.js';
 
 const COOKIE = '__Host-quiz_studio';
@@ -46,6 +47,13 @@ export async function studioRoute(request: Request, env: Env, url: URL, deps: St
       checkOrigin(request, url);
       return json({ signedIn: false }, 200, { 'set-cookie': `${COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict` });
     }
+  }
+  // Signing in with a code that the author's computer approves (src/logins.ts).
+  if ((path === '/quiz/studio/session/code' || path === '/quiz/studio/session/code/finish') && method === 'POST') {
+    checkOrigin(request, url);
+    if (!env.STUDIO_TOKEN) throw new HttpError(503, 'Sign-in is not set up: the server has no STUDIO_TOKEN.');
+    if (path.endsWith('/code')) return json(await startLogin(env));
+    return (await finishLogin(env, (await body(request))?.secret)) ? newSession(env) : json({ signedIn: false });
   }
   await authorize(request, env, url, deps);
   let m: RegExpMatchArray | null;
@@ -107,6 +115,10 @@ async function signIn(request: Request, env: Env, url: URL, deps: StudioDeps) {
   if (!env.STUDIO_TOKEN) throw new HttpError(503, 'Sign-in is not set up: the server has no STUDIO_TOKEN.');
   const { token } = await body(request) as { token?: unknown };
   if (!deps.timingSafeEqual(await sha256(String(token ?? '')), await sha256(env.STUDIO_TOKEN))) throw new HttpError(401, 'That studio token is not right.');
+  return newSession(env);
+}
+
+async function newSession(env: Env) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
   const value = `${exp}.${await sign(env, `studio-session|${exp}`)}`;
   return json({ signedIn: true }, 200, { 'set-cookie': `${COOKIE}=${value}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; Secure; SameSite=Strict` });
