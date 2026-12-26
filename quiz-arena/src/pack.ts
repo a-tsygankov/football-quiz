@@ -1,4 +1,4 @@
-// Pack format v1: one pack holds episodes; each episode holds its verified facts
+// Pack format v1: one pack holds episodes; each episode holds its facts
 // and the finished questions built from them. schema/pack-v1.schema.json mirrors
 // these types for tools that are not written in TypeScript (Clip Studio).
 
@@ -28,7 +28,7 @@ export interface Fact {
   entityId?: string;
   /** Where the fact was checked. */
   source?: string;
-  /** A person confirmed the fact. Unverified facts must not reach a published pack. */
+  /** Whether a person confirmed the fact. Unconfirmed facts are played too; the flag is there to find them later. */
   verified: boolean;
 }
 
@@ -140,7 +140,7 @@ export function validatePack(data: unknown): string[] {
       else factIds.add(fact.id);
       if (!FACT_KINDS.includes(fact.kind as FactKind)) fail(`${fat}.kind`, 'is not a known fact kind');
       if (!(isText(fact.value) || typeof fact.value === 'number')) fail(`${fat}.value`, 'is required');
-      if (fact.verified !== true) fail(`${fat}.verified`, 'must be true before a pack is played');
+      if (typeof fact.verified !== 'boolean') fail(`${fat}.verified`, 'must say whether the fact was confirmed (true or false)');
     });
     if (!Array.isArray(ep.questions) || ep.questions.length === 0) { fail(`${at}.questions`, 'needs at least one question'); return; }
     const questionIds = new Set<string>();

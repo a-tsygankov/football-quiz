@@ -559,7 +559,7 @@ function questionCard(draft, q, i) {
       <ol class="quiz-options" role="radiogroup" aria-label="Correct answer">
         <li class="correct"><input type="radio" name="qCorrect" checked aria-label="Correct answer">
           <input data-correct value="${esc(correct)}" aria-label="Correct answer for ${esc(q.prompt)}" placeholder="${esc(FACT_LABELS[q.kind])}">
-          <label class="check" title="Tick once you have checked it. This is the ${esc(FACT_LABELS[q.kind].toLowerCase())} fact."><input type="checkbox" data-correct-verified ${fact?.verified ? 'checked' : ''}> Verified</label></li>
+          <label class="check" title="Optional: tick once you have checked it. This is the ${esc(FACT_LABELS[q.kind].toLowerCase())} fact."><input type="checkbox" data-correct-verified ${fact?.verified ? 'checked' : ''}> Verified</label></li>
         ${wrong.map((o, j) => `<li>
           <input type="radio" name="qCorrect" data-make-correct="${j}" aria-label="Make option ${j + 1} the correct answer" ${o.label.trim() ? '' : 'disabled'}>
           <input data-q="${i}" data-wrong="${j}" value="${esc(o.label)}" aria-label="Wrong option ${j + 1} for ${esc(q.prompt)}" placeholder="Wrong option ${j + 1}">
@@ -658,16 +658,15 @@ function renderPublish() {
             undo.onclick = message.undo;
     }
 }
-const ALL_CONFIRMED = 'All filled facts are confirmed.';
-/** Above the facts: how many of them still keep the clip from being uploaded. */
+/** Above the facts: the ones a question still waits for, and how many nobody confirmed, which blocks nothing. */
 function needLine(d) {
     const needs = d.facts.map(f => factNeed(d, f.kind));
     const confirm = needs.filter(n => n === 'confirm').length, fill = needs.filter(n => n === 'value').length;
     const facts = (n) => `${n} fact${n === 1 ? '' : 's'}`;
-    if (confirm || fill) {
-        return `Before you can upload this clip: ${[confirm && `confirm ${facts(confirm)} (check, then tick Verified)`, fill && `fill in ${facts(fill)} that a question asks for`].filter(Boolean).join(' and ')}.`;
-    }
-    return d.facts.some(f => f.value.trim() && f.verified) ? ALL_CONFIRMED : '';
+    return [
+        fill && `Before you can upload this clip: fill in ${facts(fill)} that a question asks for.`,
+        confirm ? `${facts(confirm)} not verified. You can upload anyway; the clip keeps a note of it.` : d.facts.some(f => f.value.trim()) && 'All filled facts are verified.',
+    ].filter(Boolean).join(' ');
 }
 function renderProblems() {
     const list = document.getElementById('qProblems');
@@ -703,13 +702,13 @@ function renderProblems() {
         const need = factNeed(e.draft, f.kind), row = body.querySelector(`[data-fact-row="${i}"]`);
         if (row) {
             row.dataset.need = need ?? '';
-            row.querySelector('.fact-need').textContent = need === 'confirm' ? 'To confirm' : need === 'value' ? 'Fill in' : '';
+            row.querySelector('.fact-need').textContent = need === 'confirm' ? 'Not verified' : need === 'value' ? 'Fill in' : '';
         }
     });
     const needText = needLine(e.draft), needEl = $('qFactsNeed');
     if (needEl.textContent !== needText)
         needEl.textContent = needText;
-    needEl.dataset.done = String(needText === ALL_CONFIRMED);
+    needEl.dataset.blocked = String(e.draft.facts.some(f => factNeed(e.draft, f.kind) === 'value'));
     const follows = revealFollows(e.draft), built = revealFromFacts(e.draft);
     show(body.querySelector('#qReveal'), e.draft.reveal);
     $('qIntroNote').textContent = e.draft.introAi ? 'Written by the AI. Players read it before they answer, so check that it gives nothing away.' : '';
@@ -781,14 +780,14 @@ function removeCurrent() {
     const e = entry(), at = current, q = e?.draft.questions[at];
     if (!e || !q)
         return;
-    const key = keyOf(bridge.state()), fact = e.draft.facts.find(f => f.kind === q.kind);
+    const key = keyOf(bridge.state());
     const asked = aiOptions.get(q.kind);
     if (asked?.state === 'running')
         asked.controller.abort();
     aiOptions.delete(q.kind);
     notes.delete(q.kind);
     message = {
-        text: `Removed "${q.prompt || FACT_LABELS[q.kind]}".${fact?.value.trim() && !fact.verified ? ` The ${FACT_LABELS[q.kind]} fact is not checked, so it will not be saved.` : ''}`,
+        text: `Removed "${q.prompt || FACT_LABELS[q.kind]}".`,
         error: false,
         undo: () => {
             if (keyOf(bridge.state()) !== key)

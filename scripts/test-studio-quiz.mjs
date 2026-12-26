@@ -207,12 +207,13 @@ try {
   assert.ok(phone.wide <= 390, JSON.stringify(phone));
   assert.deepEqual(phone.order, [...phone.order].sort((a, b) => a - b));
   await page.setViewportSize(desktop);
-  // An unchecked fact blocks saving only while its question is there.
+  // An unchecked fact is noted and blocks nothing.
   await page.getByLabel('Venue verified').uncheck();
-  await page.locator('#qProblems').filter({hasText: 'Tick "verified" for Venue'}).waitFor();
+  await page.locator('#qFactsNeed').filter({hasText: '1 fact not verified. You can upload anyway'}).waitFor();
+  assert.equal(await page.locator('#qProblems li').count(), 1);
   await page.getByRole('button', {name: 'Remove question 5'}).click();
   await page.locator('#qProblems:empty').waitFor({state: 'attached'});
-  await page.locator('#qMessage').filter({hasText: 'Removed "Where was it played?". The Venue fact is not checked'}).waitFor();
+  await page.locator('#qMessage').filter({hasText: 'Removed "Where was it played?".'}).waitFor();
   await page.getByLabel('Venue verified').check();
   // Undo brings a question back in its place, and building from facts leaves a removed one out.
   await go(1);
@@ -532,10 +533,11 @@ try {
   // The reveal line is there without "Use", follows the facts, and is the designer's once edited.
   const reveal = auto.getByLabel('Reveal line');
   assert.equal(await reveal.inputValue(), 'Save by Gianluigi Donnarumma. Paris Saint-Germain v Benfica. UEFA Champions League, 2019.');
-  // Every filled fact is marked until it is confirmed.
+  // Filled facts are marked until they are confirmed, which is optional.
   const needs = () => auto.locator('[data-need="confirm"] th').allTextContents();
   assert.deepEqual(await needs(), ['Goalkeeper', 'Teams (A v B)', 'Year', 'Competition']);
-  await auto.locator('#qFactsNeed').filter({hasText: 'Before you can upload this clip: confirm 4 facts'}).waitFor();
+  await auto.locator('#qFactsNeed').filter({hasText: '4 facts not verified. You can upload anyway'}).waitFor();
+  assert.equal(await auto.locator('#qProblems').filter({hasText: /verif/i}).count(), 0);
   if (process.env.SHOTS) { await auto.locator('.quiz-facts').scrollIntoViewIfNeeded(); await auto.screenshot({path: `${process.env.SHOTS}/ai-facts.png`}); }
   // An edited fact is the designer's.
   await auto.getByLabel('Goalkeeper', {exact: true}).fill('Odysseas Vlachodimos');

@@ -1,4 +1,4 @@
-# Football Quiz cloud 0.16.0
+# Football Quiz cloud 0.17.0
 
 A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and the online Clip Studio. Clip Studio publishes to it, locally or online at `/studio/`; players open `/quiz/` on any phone.
 
@@ -10,6 +10,20 @@ A Cloudflare Worker that hosts published quiz packs, the public Quiz Arena and t
 | D1 `fc26-preview` (shared) | Packs, versioned episodes, games, plays, finished rooms, per-question answer counts, player reports, the nightly question review, and the online studio's draft packs and Wikidata catalog (`migrations/`). The database is shared with other apps, so every quiz table starts with `quiz_`, wrangler logs the quiz's applied migration files in `quiz_d1_migrations`, and `quiz_schema_migrations` holds the quiz's schema version (now 7). Other apps keep their own tables and versions, so each app's schema changes and version bumps stay separate. |
 | R2 `football-quiz-clips` | Clips, stored once as `clips/<sha256>.<ext>`. |
 | Durable Object `Room` (`src/room.ts`) | One live party room: WebSockets to the shared screen and the phones, the rules from `quiz-arena/src/room.ts`, timers as alarms. SQLite-backed, which the free plan allows. A room is deleted 12 hours after it was created or finished. |
+
+## Facts nobody confirmed
+
+Confirming a fact in Clip Studio is optional. Each episode's JSON (`quiz_episodes.data` once uploaded, `quiz_studio_episodes.data` as an online draft) keeps `"verified": false` on the facts nobody ticked. This lists them for the clips players get now:
+
+```sql
+SELECT e.pack_id AS pack, e.id AS clip, json_extract(f.value, '$.kind') AS fact, CAST(json_extract(f.value, '$.value') AS TEXT) AS value
+FROM quiz_packs p
+JOIN json_each(p.episodes) live
+JOIN quiz_episodes e ON e.pack_id = p.id AND e.id = json_extract(live.value, '$[0]') AND e.version = json_extract(live.value, '$[1]')
+JOIN json_each(e.data, '$.facts') f
+WHERE json_extract(f.value, '$.verified') = 0
+ORDER BY pack, clip, fact
+```
 
 ## Online Clip Studio
 

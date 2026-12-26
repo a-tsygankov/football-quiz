@@ -20,7 +20,7 @@ Quiz questions scrolls. The pack, clip and draft state are on top. Then the ques
 
 **Masks.** While drawing, the picture gets an amber dashed outline and a crosshair, and Esc cancels. Saved masks show as amber boxes numbered in drawing order. They dim outside their time range. Masks are optional and only hide what gives an answer away.
 
-**Facts to confirm.** A filled fact that is not verified has an amber edge and "To confirm" under its tick; an empty one that a question asks for says "Fill in". The line above the table starts like the problems list, "Before you can upload this clip", and turns muted once every fact is confirmed. A removed question's fact is not marked.
+**What facts lack.** An empty fact that a question asks for blocks saving: it has an amber edge and says "Fill in", and the line above the table turns amber. A filled fact that is not verified says "Not verified" in muted text, because confirming is optional; the line above counts them and says that uploading works anyway.
 
 **New question.** A question always belongs to a fact, which holds its answer. New question offers every fact without one and adds the fact to the table if needed. The list in the bottom bar jumps to a question, and Remove question beside it takes out the one shown. There is no confirmation: the status line offers Undo, and focus moves to the list.
 
