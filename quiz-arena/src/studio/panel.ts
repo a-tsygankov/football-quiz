@@ -84,7 +84,7 @@ let drawing = false;
 let working = '';
 /** Why the last save or upload failed. It stays beside the button, which is always in view, until the next edit or try. */
 let failed = '';
-let message: { text: string; error: boolean; links?: [string, string][]; undo?: () => void; blocked?: boolean; /** About a save or an upload, so Export shows it too. */ job?: boolean } | null = null;
+let message: { text: string; error: boolean; links?: [string, string][]; undo?: () => void; /** About a save or an upload, so Export shows it too. */ job?: boolean } | null = null;
 let lastKey = '';
 let lastRange = '';
 
@@ -457,7 +457,7 @@ function render() {
       </select></label>
       ${packId === NEW ? `<label>New pack title <input id="qPackTitle" value="${esc(newTitle)}" maxlength="80" placeholder="World Cup goals"></label>
         <small>${folderLabel(meta.id)}</small>` : ''}
-      ${renameable && renaming ? `<label>Pack title <input id="qRename" value="${esc(meta.title)}" maxlength="80"></label><small>Saving a clip saves the new title.</small>` : ''}
+      ${renameable && renaming ? `<label>Pack title <input id="qRename" value="${esc(meta.title)}" maxlength="80"></label><small>Saving or uploading in Export saves the new title.</small>` : ''}
       ${renameable ? `<button id="qRenameToggle" class="bare" aria-label="Rename pack" title="Rename pack" aria-pressed="${renaming}">${icon('pencil')}</button>` : ''}`;
   if (!s.source || !s.active) {
     body.innerHTML = `<p class="quiz-empty">${s.source ? 'Select a clip on the timeline to write its questions.' : 'Import footage and keep a clip to write its questions.'}</p>
@@ -485,7 +485,6 @@ function render() {
       <label>about <select id="qNewKind">${kinds.map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
       <span class="gap"></span>
       <button id="qDiscard" ${saved ? '' : 'disabled'} title="${saved ? 'Goes back to the saved version of this clip' : 'This clip is not saved in the pack yet'}">Discard changes</button>
-      <button id="qSave" title="Optional: renders the clip and saves it in the pack. An upload saves it too.">Save clip</button>
       <output id="qState"></output>
     </div>
     <div class="quiz-save">
@@ -532,7 +531,7 @@ function render() {
       <button id="qDraw" class="outline" aria-pressed="${drawing}">${drawing ? 'Drag on the picture… (Esc cancels)' : 'Draw a mask'}</button>
     </div>`)}
     ${section('preview', 'Preview', false, `<div class="buttons">
-      ${!CLOUD && packId !== NEW && saved ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this clip. Save again to preview your latest edits.">Preview as player</a>` : ''}
+      ${!CLOUD && packId !== NEW && saved ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this clip. Save again in Export to preview your latest edits.">Preview as player</a>` : ''}
       ${packPreview() || '<small>Upload the pack to play it.</small>'}
     </div>`)}`;
   wirePack();
@@ -681,7 +680,7 @@ function renderMessages() {
 // ---------- Upload, in the Export tab ----------
 
 const exportTab = $('finish');
-/** The upload card: which pack, the one button, and what an upload would do now. */
+/** The upload card: which pack, the buttons for all selected clips, and what an upload would do now. */
 function renderCloud() {
   const card = $('cloudUpload');
   if (!session.signedIn) {
@@ -700,6 +699,7 @@ function renderCloud() {
     </div>
     <div class="buttons">
       <button id="uUpload" class="accent" aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby="uState" title="Saves the selected clips with their questions and puts them online for players">${icon('export')}Upload to cloud<kbd aria-hidden="true">${/Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl'} Enter</kbd></button>
+      <button id="uSave" title="Optional: renders the selected clips and saves them with their questions in the pack, without uploading. An upload saves them too.">Save without uploading</button>
       <button id="uPublish" title="${esc(cloud.configured ? `Uploads every saved clip of this pack to ${cloud.url}, without the clips on the timeline` : cloud.error ?? '')}">Upload saved pack</button>
     </div>
     <output id="uState" class="cloud-state"></output>
@@ -709,6 +709,7 @@ function renderCloud() {
   const title = document.getElementById('uPackTitle') as HTMLInputElement | null;
   if (title) title.oninput = () => { newTitle = title.value; failed = ''; renderUpload(); };
   $('uUpload').onclick = () => void uploadSelected();
+  $('uSave').onclick = () => void saveSelected();
   $('uPublish').onclick = () => void publishPack();
   renderMessages();
   renderUpload();
@@ -729,7 +730,7 @@ function renderUpload() {
     row.dataset.state = state;
     const more = problems.length - 3;
     row.firstElementChild!.textContent = state === 'online' ? 'Quiz app: uploaded, players get this version'
-      : state === 'ready' ? `Quiz app: ready to upload${replaces(e!)}`
+      : state === 'ready' ? `Quiz app: ${isSaved(e!, clip) ? 'saved, ready to upload' : `ready to upload${replaces(e!)}`}`
       : `Quiz app: not ready. ${problems.slice(0, 3).join(' ')}${more > 0 ? ` And ${more} more.` : ''}`;
   });
   const status = document.getElementById('uState');
@@ -747,6 +748,7 @@ function renderUpload() {
       : `Uploads ${clips(ready.length)}${missing ? `. ${missing} selected ${missing === 1 ? 'is' : 'are'} not ready and will be left out` : ''}`
         + (others.length ? `. Also uploads ${others.length === 1 ? `the saved clip ${others[0]}` : `${others.length} other saved clips of this pack`}` : ''));
   $<HTMLButtonElement>('uUpload').disabled = s.busy || !ready.length || !title;
+  $<HTMLButtonElement>('uSave').disabled = s.busy || !title || ready.every(({ clip, e }) => isSaved(e!, clip));
   $<HTMLButtonElement>('uPublish').disabled = s.busy || packId === NEW || !packs.some(p => p.id === packId && p.episodes > 0);
   $<HTMLSelectElement>('uPack').disabled = s.busy;
 }
@@ -764,13 +766,10 @@ function needLine(d: EpisodeDraft) {
 
 function renderProblems() {
   const list = document.getElementById('qProblems');
-  const saveButton = document.getElementById('qSave') as HTMLButtonElement | null;
   const e = entry();
   renderUpload();
-  if (!list || !saveButton || !e) { renderMessages(); return; }
+  if (!list || !e) { renderMessages(); return; }
   const problems = clipProblems(e);
-  // "Not uploaded yet" goes once nothing is missing.
-  if (message?.blocked && !problems.length) { message = null; $('qMessage').textContent = ''; }
   $('qProblemsHead').textContent = problems.length ? 'Before you can upload this clip:' : '';
   list.innerHTML = problems.map(p => `<li>${esc(p)}</li>`).join('');
   const leaks = document.getElementById('qLeaks');
@@ -815,7 +814,6 @@ function renderProblems() {
     el.hidden = !(st?.state === 'done' && st.asked !== askedWith(e.draft));
   });
   const state = clipState(e), status = $('qState');
-  saveButton.disabled = s.busy || problems.length > 0;
   status.dataset.state = working ? 'working' : failed ? 'failed' : state === 'ready' && !cloud.configured ? 'blocked' : state;
   const text = stateText(e);
   if (status.textContent !== text) status.textContent = text;
@@ -1044,7 +1042,6 @@ function wireEpisode() {
     b.onclick = () => update(e => { e.masks.splice(Number(b.dataset.removeMask), 1); }, true);
   });
   $('qDraw').onclick = () => { drawing = !drawing; render(); if (drawing) $('video').scrollIntoView({ block: 'nearest' }); };
-  $('qSave').onclick = () => void saveOnly();
 }
 
 // ---------- Masks on the picture ----------
@@ -1106,11 +1103,13 @@ layer.addEventListener('pointerup', ev => {
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && drawing) { drawing = false; origin = null; render(); }
 });
-// Ctrl+Enter (Cmd+Enter on a Mac) uploads the selected clips in Export, and the clip on screen in Quiz questions, also while typing.
+// Ctrl+Enter (Cmd+Enter on a Mac) uploads the selected clips. From Quiz questions it opens Export, which shows each clip's progress.
 document.addEventListener('keydown', ev => {
   if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey) || ev.repeat || !session.signedIn) return;
-  if (!exportTab.hidden) { ev.preventDefault(); void uploadSelected(); }
-  else if (!panel.hidden && document.getElementById('qState')) { ev.preventDefault(); void uploadEpisode(); }
+  if (exportTab.hidden && panel.hidden) return;
+  ev.preventDefault();
+  if (exportTab.hidden) $('tabExport').click();
+  void uploadSelected();
 });
 $<HTMLVideoElement>('video').addEventListener('timeupdate', drawMasks);
 new ResizeObserver(drawMasks).observe($('video'));
@@ -1137,45 +1136,37 @@ function step(status: string, text: string) {
   renderProblems();
 }
 
-async function saveOnly() {
-  const s = bridge.state(), e = entry();
-  if (!e || !s.source || !s.active || s.busy || clipProblems(e).length) return;
-  await work(() => saveEpisode(e, s, s.active!));
-}
-
-/** The clip on screen in Quiz questions. */
-async function uploadEpisode() {
-  const s = bridge.state(), e = entry();
-  if (!e || !s.source || !s.active || s.busy) return;
-  const state = clipState(e);
-  if (state !== 'ready') {
-    message = state === 'online' ? { text: 'This version is already uploaded.', error: false } : { text: 'Not uploaded yet.', error: true, blocked: true };
-    renderProblems();
-    $(state === 'online' ? 'qMessage' : 'qProblems').scrollIntoView({ block: 'nearest' });
-    return;
-  }
-  await uploadClips([{ clip: s.active, e }]);
-}
 /** The selected clips that are ready; the others stay on the timeline and say what they need. */
+function readyClips(): Ready[] {
+  const all = slots();
+  return all.flatMap(({ clip, e }) => (clip.selected && e && clipState(e, clip, contentProblems(e, clip, all)) === 'ready' ? [{ clip, e }] : []));
+}
+interface Ready { clip: Active; e: Entry }
+/** Saves the clips that changed since their last save; the first failure stops it. */
+async function saveClips(list: Ready[]) {
+  const s = bridge.state(), changed = list.filter(({ clip, e }) => !isSaved(e, clip)), done: string[] = [];
+  for (const { clip, e } of changed) {
+    try { await saveEpisode(e, s, clip, changed.length > 1 ? `Saving clip ${done.length + 1} of ${changed.length}…` : undefined); } catch (err) {
+      throw list.length === 1 ? err : new Error(`${clip.name} could not be saved: ${(err as Error).message}${done.length ? ` Saved before it: ${done.join(', ')}.` : ''}`);
+    }
+    done.push(e.draft.id);
+  }
+  if (done.length > 1) message = { text: `Saved ${done.length} clips to ${packMeta().title}: ${done.join(', ')}.`, error: false, job: true };
+}
+async function saveSelected() {
+  if (bridge.state().busy || !packMeta().title) return;
+  const list = readyClips();
+  if (list.length) await work(() => saveClips(list));
+}
+/** The one command: saves the selected clips that changed, then uploads their pack. */
 async function uploadSelected() {
   if (bridge.state().busy) return;
-  const all = slots();
-  const ready = all.filter(({ clip, e }) => clip.selected && e && clipState(e, clip, contentProblems(e, clip, all)) === 'ready');
-  if (!ready.length || !packMeta().title) { $('cloudUpload').scrollIntoView({ block: 'nearest' }); return; }
-  await uploadClips(ready.map(({ clip, e }) => ({ clip, e: e! })));
-}
-/** The one command: saves the clips that changed since their last save, then uploads their pack. */
-async function uploadClips(list: { clip: Active; e: Entry }[]) {
+  const list = readyClips();
+  if (!list.length || !packMeta().title) { $('cloudUpload').scrollIntoView({ block: 'nearest' }); return; }
   // Without a cloud address nothing would leave this computer, so say that before a long render.
   if (!cloud.configured) { await publishPack(); return; }
   await work(async () => {
-    const s = bridge.state();
-    for (const [i, { clip, e }] of list.entries()) {
-      if (isSaved(e, clip)) continue;
-      try { await saveEpisode(e, s, clip, list.length > 1 ? `Saving clip ${i + 1} of ${list.length}…` : undefined); } catch (err) {
-        throw list.length === 1 ? err : new Error(`Nothing was uploaded, because ${clip.name} could not be saved: ${(err as Error).message}`);
-      }
-    }
+    try { await saveClips(list); } catch (err) { throw new Error(`Nothing was uploaded. ${(err as Error).message}`); }
     try { await sendPack(); } catch (err) {
       throw new Error(`Saved ${list.map(x => x.e.draft.id).join(', ')}, but the upload failed: ${(err as Error).message} Upload again to retry; nothing is rendered twice.`);
     }

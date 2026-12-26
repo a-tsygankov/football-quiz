@@ -203,7 +203,7 @@ try {
   const desktop = page.viewportSize();
   await page.setViewportSize({width: 390, height: 844});
   const phone = await page.evaluate(() => ({wide: Math.max(document.documentElement.scrollWidth, document.querySelector('#workspace').scrollWidth),
-    order: ['questionCard', 'answerPane', 'qPrompt', 'qSave'].map(id => document.getElementById(id).getBoundingClientRect().top)}));
+    order: ['questionCard', 'answerPane', 'qPrompt', 'qState'].map(id => document.getElementById(id).getBoundingClientRect().top)}));
   assert.ok(phone.wide <= 390, JSON.stringify(phone));
   assert.deepEqual(phone.order, [...phone.order].sort((a, b) => a - b));
   await page.setViewportSize(desktop);
@@ -258,12 +258,12 @@ try {
   // A wrong end is explained and blocks saving; the typed value stays.
   await page.locator('#answerEnd').fill('3');
   await page.locator('#answerProblem').filter({hasText: 'ends before it starts'}).waitFor();
-  assert.ok(await page.locator('#qSave').isDisabled());
+  await page.locator('#qState').filter({hasText: 'Not ready to upload: 1 thing missing'}).waitFor();
   await page.locator('#answerEnd').fill('');
   await page.locator('#answerProblem').filter({hasText: 'Set the start and end'}).waitFor();
   await page.locator('#answerEnd').fill('5.52');
   await page.locator('#answerProblem').waitFor({state: 'hidden'});
-  assert.ok(await page.locator('#qSave').isEnabled());
+  await page.locator('#qState[data-state="blocked"], #qState[data-state="ready"]').waitFor();
   // Going back to the clip keeps the range for the next change of mind.
   await page.locator('#answerSame').check();
   await page.locator('#answerRange').filter({hasText: '0:00.00–0:05.00 (5.00 s)'}).waitFor();
@@ -307,8 +307,12 @@ try {
   assert.equal(entry.draft.id, 'test-goal');
   assert.equal(entry.masks[0].questionId, 'scorer');
 
-  await page.getByRole('button', {name: 'Save clip'}).click();
-  await page.locator('#qMessage').filter({hasText: `Saved test-goal to ${title} (1 clips).`}).waitFor({timeout: 120000});
+  // Saving is in Export too, beside Upload; Quiz questions has neither button.
+  assert.equal(await page.locator('#quizPanel').getByRole('button', {name: /^save/i}).count(), 0);
+  await page.locator('#tabExport').click();
+  await page.locator('#uSave').click();
+  await page.locator('#uMessage').filter({hasText: `Saved test-goal to ${title} (1 clips).`}).waitFor({timeout: 120000});
+  await page.locator('#tabQuiz').click();
   await page.locator('#qPack').filter({has: page.locator(`option[value="${packId}"]`)}).waitFor();
   assert.equal(await page.locator('#qPack').inputValue(), packId);
 
@@ -370,8 +374,10 @@ try {
   await page.waitForFunction(() => document.querySelector('#output').videoHeight === 320 && Math.abs(document.querySelector('#output').duration - 0.8) < 0.1);
   await page.locator('.export-answer').filter({hasText: 'Replay'}).getByRole('button').click();
   await page.locator('#answerUpload').waitFor();
-  await page.getByRole('button', {name: 'Save clip'}).click();
-  await page.locator('#qMessage').filter({hasText: 'Saved test-goal'}).waitFor({timeout: 120000});
+  await page.locator('#tabExport').click();
+  await page.locator('#uSave').click();
+  await page.locator('#uMessage').filter({hasText: 'Saved test-goal'}).waitFor({timeout: 120000});
+  await page.locator('#tabQuiz').click();
   assert.deepEqual(['redacted', 'original', 'glimpse'].map(k => pictures(ep.media[k])), [50, 40, 25]);
   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'].answer, {start: 1.2, end: 2, file: 'Replay'});
 
@@ -389,7 +395,7 @@ try {
   if (!process.env.QUIZ_CLOUD_URL) {
     await page.locator('#qState').filter({hasText: 'Ready, but uploading is not set up'}).waitFor();
     await page.locator('#qPrompt').press('Control+Enter');
-    await page.locator('#qState[data-state="failed"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    await page.locator('#uState[data-state="failed"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
   }
   // With one, the status follows the clip. The service's answers are faked: nothing leaves this machine.
   const uploading = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce', storageState: await page.context().storageState()});
@@ -429,16 +435,19 @@ try {
   await uploading.locator('#qProblemsHead').filter({hasText: 'Before you can upload this clip:'}).waitFor();
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-missing.png`});
   await uploading.getByLabel('Reveal line').press('Control+Enter');
-  await uploading.locator('#qMessage[data-error="true"]').filter({hasText: 'Not uploaded yet.'}).waitFor();
+  await cloud.filter({hasText: 'Not ready to upload: the selected clip needs more in Quiz questions'}).waitFor();
+  assert.ok(await uploading.locator('#uSave').isDisabled());
   assert.equal(saves, 0);
+  await uploading.locator('#tabQuiz').click();
   await uploading.getByLabel('Reveal line').fill('Uploaded in one step.');
-  assert.equal(await uploading.locator('#qMessage').textContent(), '');
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-ready.png`});
-  // One key saves and uploads. When only the upload fails, trying again does not render again.
+  // One key opens Export, saves and uploads. When only the upload fails, trying again does not render again.
   await uploading.getByLabel('Reveal line').press('Control+Enter');
-  await uploading.locator('#qMessage[data-error="true"]').filter({hasText: 'Saved test-goal, but the upload failed: Could not reach the cloud.'}).waitFor({timeout: 120000});
+  await uploading.locator('#uMessage[data-error="true"]').filter({hasText: 'Saved test-goal, but the upload failed: Could not reach the cloud.'}).waitFor({timeout: 120000});
   assert.deepEqual([saves, uploads], [1, 0]);
-  // The failure also stands beside the button, which stays in view wherever the page is scrolled.
+  // The failure also stands beside the button, and in Quiz questions, where the line stays in view wherever the page is scrolled.
+  await uploading.locator('#uState[data-state="failed"]').filter({hasText: 'the upload failed: Could not reach the cloud.'}).waitFor();
+  await uploading.locator('#tabQuiz').click();
   await uploading.locator('#qState[data-state="failed"]').filter({hasText: 'the upload failed: Could not reach the cloud.'}).waitFor();
   await uploading.evaluate(() => window.scrollTo(0, 0));
   assert.ok(await state.evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
@@ -446,7 +455,7 @@ try {
   // Export shows each clip's status and uploads the selected ones that are ready.
   await uploading.locator('#tabExport').click();
   const clip = uploading.locator('.export-cloud');
-  await clip.first().filter({hasText: 'Quiz app: ready to upload: replaces test-goal in this pack'}).waitFor();
+  await clip.first().filter({hasText: 'Quiz app: saved, ready to upload'}).waitFor();
   await uploading.locator('#exportParts input[type="checkbox"]').first().uncheck();
   await cloud.filter({hasText: 'Select the clips to upload'}).waitFor();
   assert.ok(await upload.isDisabled());
@@ -497,6 +506,13 @@ try {
   await uploading.getByLabel('Reveal line').fill('Edited again.');
   await uploading.locator('#tabExport').click();
   await cloud.filter({hasText: 'Uploads 2 clips'}).waitFor();
+  // Save does both too, and leaves nothing for the upload to render.
+  await uploading.locator('#uSave').click();
+  await uploading.locator('#uMessage').filter({hasText: /Saved 2 clips to .*: test-goal, second-goal\./}).waitFor({timeout: 120000});
+  assert.deepEqual([saves, uploads], [4, 2]);
+  assert.ok(await uploading.locator('#uSave').isDisabled());
+  await clip.nth(1).filter({hasText: 'Quiz app: saved, ready to upload'}).waitFor();
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/export-saved.png`});
   await upload.click();
   await cloud.filter({hasText: 'Uploaded: players get this version'}).waitFor({timeout: 120000});
   assert.deepEqual([saves, uploads], [4, 3]);
