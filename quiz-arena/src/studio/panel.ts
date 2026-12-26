@@ -134,6 +134,7 @@ async function loadSession() {
 }
 
 async function signIn(token: string) {
+  setCodeLogin(null);
   try {
     const r = await fetch('/quiz/studio/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
     const d = await r.json();
@@ -145,8 +146,73 @@ async function signIn(token: string) {
 async function signOut() {
   try { await fetch('/quiz/studio/session', { method: 'DELETE' }); } catch { /* the cookie expires anyway */ }
   session = { configured: true, signedIn: false };
+  setCodeLogin(null);
   catalog = null; rules = null; packs = []; loaded = null;
   render();
+}
+
+// Signing in with a code: this browser shows it, and the author's computer, which holds the studio
+// token, approves it. The secret proves to the server that this is the browser that asked. It is
+// kept for this tab, because a phone may drop the page while the author is in another app.
+interface CodeLogin { code: string; secret: string; until: number }
+const CODE_KEY = 'clip-studio-code-login';
+let codeLogin: CodeLogin | null = null;
+let codeTimer = 0;
+
+function setCodeLogin(value: CodeLogin | null) {
+  codeLogin = value;
+  clearTimeout(codeTimer);
+  try {
+    if (value) sessionStorage.setItem(CODE_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(CODE_KEY);
+  } catch { /* private browsing: the code still works while the page stays open */ }
+}
+
+async function askForCode() {
+  try {
+    const r = await fetch('/quiz/studio/session/code', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'No code could be made.');
+    setCodeLogin({ code: d.code, secret: d.secret, until: Date.now() + d.expiresIn * 1000 });
+    session = { configured: true, signedIn: false };
+    codeTimer = window.setTimeout(checkCode, 3000);
+  } catch (e) {
+    session = { configured: true, signedIn: false, error: e instanceof TypeError ? 'The quiz server could not be reached.' : (e as Error).message };
+  }
+  render();
+}
+
+async function checkCode() {
+  clearTimeout(codeTimer);
+  const login = codeLogin;
+  if (!login || document.hidden) return;
+  try {
+    const r = await fetch('/quiz/studio/session/code/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: login.secret }) });
+    const d = await r.json();
+    if (codeLogin !== login) return;
+    if (r.ok && d.signedIn) {
+      setCodeLogin(null);
+      session = { configured: true, signedIn: true };
+      await loadCatalog();
+      await loadPacks();
+      return;
+    }
+    if (r.status === 404) {
+      setCodeLogin(null);
+      session = { configured: true, signedIn: false, error: d.error };
+      render();
+      return;
+    }
+  } catch { /* offline for a moment: ask again */ }
+  if (codeLogin === login) codeTimer = window.setTimeout(checkCode, 3000);
+}
+
+if (CLOUD) {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkCode(); });
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(CODE_KEY) ?? 'null') as CodeLogin | null;
+    if (kept && kept.until > Date.now()) codeLogin = kept;
+  } catch { /* nothing kept */ }
 }
 
 /** Online sign-in: the studio token is exchanged for a session cookie and never stored by the page. */
@@ -154,7 +220,10 @@ function renderSignIn() {
   body.innerHTML = `<form class="quiz-signin" id="qSignIn">
       <p>${session.configured ? 'Sign in to save episodes into online packs, use the AI helper and publish. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
       ${session.configured ? `<label>Studio token<input id="qToken" type="password" autocomplete="current-password" required></label>
-      <div class="buttons"><button class="accent" type="submit">Sign in</button></div>` : ''}
+      <div class="buttons"><button class="accent" type="submit">Sign in</button>${codeLogin ? '' : '<button id="qCode" type="button">Sign in with a code</button>'}</div>` : ''}
+      ${codeLogin ? `<div class="quiz-code" role="status"><p>Your code, good for 10 minutes:</p><strong>${esc(codeLogin.code)}</strong>
+        <p>Approve it on your computer, in the football-quiz folder: <code>python clip-studio/approve_login.py ${esc(codeLogin.code)}</code>. This page then signs in by itself.</p>
+        <button id="qCodeCancel" type="button">Cancel code</button></div>` : ''}
       ${session.error ? `<p class="quiz-ai-status" role="alert" data-error="true">${esc(session.error)}</p>` : ''}
     </form>`;
   const form = document.getElementById('qSignIn') as HTMLFormElement;
@@ -163,6 +232,10 @@ function renderSignIn() {
     const token = (document.getElementById('qToken') as HTMLInputElement | null)?.value ?? '';
     if (token) void signIn(token);
   };
+  const ask = document.getElementById('qCode');
+  if (ask) ask.onclick = () => void askForCode();
+  const cancel = document.getElementById('qCodeCancel');
+  if (cancel) cancel.onclick = () => { setCodeLogin(null); render(); };
 }
 
 async function loadCatalog() {
@@ -1012,4 +1085,4 @@ document.addEventListener('clipstudio:change', () => {
   else { renderProblems(); summary(); }
 });
 panel.addEventListener('toggle', drawMasks);
-void loadSession().then(loadCatalog).then(loadPacks);
+void loadSession().then(() => { if (session.signedIn) setCodeLogin(null); else void checkCode(); }).then(loadCatalog).then(loadPacks);

@@ -4,6 +4,8 @@
 // Then the same on a phone-size screen with a YouTube link, this script standing in for the computer
 // that downloads it. Needs the Worker running (cd cloud && npm run dev) with STUDIO_TOKEN from cloud/.dev.vars.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {chromium, devices} from 'playwright';
 
 const baseURL = process.env.CLOUD_BASE_URL || 'http://127.0.0.1:8787';
@@ -30,10 +32,10 @@ try {
   // Sign in from the quiz panel; a wrong token is explained.
   await page.locator('#quizPanel summary').click();
   await page.getByLabel('Studio token').fill('wrong');
-  await page.getByRole('button', {name: 'Sign in'}).click();
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.getByText('That studio token is not right.').waitFor();
   await page.getByLabel('Studio token').fill(token);
-  await page.getByRole('button', {name: 'Sign in'}).click();
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.locator('#qPack').waitFor();
   const cookies = await page.context().cookies();
   assert.ok(cookies.some(c => c.name === '__Host-quiz_studio' && c.httpOnly && c.sameSite === 'Strict'), 'an HttpOnly session cookie');
@@ -130,9 +132,19 @@ try {
   await phone.locator('#load').click();
   // Not signed in yet: the page says so and leads to the sign-in field.
   await phone.locator('#importStatus').filter({hasText: 'Sign in under Quiz questions'}).waitFor();
-  await phone.getByLabel('Studio token').fill(token);
-  await phone.getByRole('button', {name: 'Sign in'}).click();
+  // The phone has no token: it shows a code, which the computer approves with the real script.
+  await phone.getByRole('button', {name: 'Sign in with a code'}).click();
+  const code = await phone.locator('.quiz-code strong').textContent();
+  if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-code.png`});
+  await phone.reload();
+  await phone.locator('#quizPanel summary').click();
+  assert.equal(await phone.locator('.quiz-code strong').textContent(), code, 'a reload keeps the code');
+  const approved = execFileSync(process.env.PYTHON || 'python', [fileURLToPath(new URL('../clip-studio/approve_login.py', import.meta.url)), code],
+    {encoding: 'utf8', env: {...process.env, QUIZ_CLOUD_URL: baseURL, QUIZ_CLOUD_TOKEN: token}});
+  assert.match(approved, /Approved/);
   await phone.locator('#qPack').waitFor();
+  await phone.locator('#url').fill(link);
+  await phone.locator('#authorized').check();
   await phone.locator('#load').click();
   await phone.locator('#linkStatus').filter({hasText: /Waiting for your computer|Your computer is not connected/}).waitFor();
   const task = (await computer('/claim')).import;

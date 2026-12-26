@@ -1,4 +1,4 @@
-# Clip Studio 0.14.0
+# Clip Studio 0.15.0
 
 Run the loopback-only service with Python 3.10+. FFmpeg is optional: Chrome, Edge and Safari import, filter and encode MP4 and MOV files in the browser (see [Rendering in the browser](#rendering-in-the-browser)). From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
@@ -63,7 +63,7 @@ bash scripts/rerender-pack.sh top-5-football-goals --source https://www.youtube.
 
 ## Online
 
-The same editor runs online at `/studio/` on the quiz Worker. It needs no local service. Sign in from **Quiz questions** with the studio token (the value of `STUDIO_TOKEN` in `scripts/cloud-secrets.local.env`). Open an MP4 or MOV file: it is decoded, filtered and encoded in the browser and never uploaded. Cutting, filters, masks and exports work as they do locally. Other file types need the local studio.
+The same editor runs online at `/studio/` on the quiz Worker. It needs no local service. Sign in from **Quiz questions** with the studio token (the value of `STUDIO_TOKEN` in `scripts/cloud-secrets.local.env`), or press **Sign in with a code** and run `python clip-studio/approve_login.py <code>` on the computer that publishes your packs; the token never leaves it. Open an MP4 or MOV file: it is decoded, filtered and encoded in the browser and never uploaded. Cutting, filters, masks and exports work as they do locally. Other file types need the local studio.
 
 **YouTube links on a phone.** Paste the link, confirm permission and press **Import URL**. A browser cannot download from YouTube, so the link waits online until Clip Studio on your computer picks it up: the running local service asks for links every 10 seconds, downloads the video and sends it up, and the phone opens it. The computer must be on, with the service running and the cloud address and token set as for publishing. If it is off, the page says so and the download begins when it is back; you can close the page meanwhile. Videos are limited to five minutes and about 90 MB, are visible only to a signed-in studio, and are deleted from the cloud a day later. Set `QUIZ_PHONE_LINKS=off` before starting the service to switch this off.
 
