@@ -152,6 +152,8 @@ try {
   await openFinish();
   await byId('exportLook').filter({hasText: 'Picture: Crop only, no crop.'}).waitFor();
   await byId('resolution').selectOption('144');
+  await byId('exportAnswers').uncheck();
+  assert.equal(await page.locator('.export-answer:visible').count(), 0);
   const first = await exportGroup();
   assert.equal(first.cached, false);
   const group = page.getByRole('link', {name: 'Download frame-sequence -- 01.mp4', exact: true});
@@ -170,6 +172,33 @@ try {
   await page.getByRole('link', {name: 'Download frame-sequence -- 03.mp4', exact: true}).waitFor();
   assert.equal(await downloads.count(), 3);
 
+  // With answers: the finished clips are reused and each gets the unfiltered
+  // clip with up to 2 s more on each side, named after it.
+  await byId('exportAnswers').check();
+  await page.locator('.export-answer').first().filter({hasText: 'Answer: same clip, no filter · 0:00.00 – 0:02.60'}).waitFor();
+  await byId('exportSeparate').click();
+  await byId('status').filter({hasText: 'Export complete. 4 files ready to download.'}).waitFor();
+  assert.deepEqual(await downloads.allTextContents(), ['01', '02', '03', '02 answer', '03 answer'].map(n => `Download frame-sequence -- ${n}.mp4`));
+  const answerFile = await page.request.get(await downloads.nth(3).getAttribute('href'));
+  assert.match(answerFile.headers()['content-disposition'], /frame-sequence -- 02 answer\.mp4/);
+  const answerProbe = JSON.parse(execFileSync('ffprobe', ['-v','error','-select_streams','v:0',
+    '-show_entries','stream=height,nb_frames','-of','json','pipe:0'], {input: await answerFile.body()}));
+  assert.deepEqual(answerProbe.streams.map(s => [s.height, Number(s.nb_frames)]), [[144, 65]]);
+  // One file of both clips gets an answer per clip; asking again adds nothing.
+  for (let i = 0; i < 2; i++) {
+    await byId('exportGroup').click();
+    await byId('status').filter({hasText: 'Export complete. 3 files'}).waitFor();
+    await page.waitForFunction(() => !busy);
+    assert.deepEqual((await downloads.allTextContents()).slice(5), ['01 answer 1', '01 answer 2'].map(n => `Download frame-sequence -- ${n}.mp4`));
+  }
+  const [archive] = await Promise.all([page.waitForEvent('download'), byId('zip').click()]);
+  const listing = execFileSync('python3', ['-m', 'zipfile', '-l', await archive.path()]).toString();
+  assert.match(listing, /frame-sequence -- 03 answer\.mp4/);
+  assert.match(listing, /frame-sequence -- 01 answer 2\.mp4/);
+  await page.waitForFunction(() => !busy);
+
+  // The choice is remembered.
+  await byId('exportAnswers').uncheck();
   // The same video again: the clip list and picture settings come back, and Undo takes the clips away.
   await byId('tabCut').click();
   await byId('edge0').fill('10');
@@ -187,6 +216,7 @@ try {
   assert.equal(await ranges.count(), 0);
   await addEpisode(0, 0.6);
   await openFinish();
+  assert.equal(await byId('exportAnswers').isChecked(), false);
   await byId('exportSeparate').click();
   await page.getByRole('link', {name: 'Download frame-sequence -- 01.mp4', exact: true}).waitFor();
   await importVideo();

@@ -847,35 +847,6 @@ function syncMarks() {
   $("markLength").dataset.error = String(!!problem);
   for (const id of ["start", "end"]) $(id).setAttribute("aria-invalid", String(!!problem));
 }
-$("export").onclick = async () => {
-  if (busy || !source) return;
-  setBusy(true);
-  notice("status", "Rendering locally…");
-  try {
-    let d = await renderEdit({
-      id: source,
-      segments: segments,
-      crop: crop(),
-      resolution: exportResolution(),
-      filter: $("filter").value,
-      hideCaptions: $("hideCaptions").checked,
-    }, episodeMasks(segments));
-    $("output").src = d.url;
-    const entry = addDownload(d);
-    $("download").href = entry.href;
-    $("download").download = entry.name;
-    $("result").hidden = false;
-    notice(
-      "status",
-      d.cached ? "Reused completed render." : "Export complete.",
-    );
-  } catch (e) {
-    notice("status", e.message, true);
-  } finally {
-    setBusy(false);
-  }
-};
-
 /** One kept clip. Its id stays the same while it is trimmed, so its quiz draft stays with it. */
 function item(start, end, transition = { kind: "cut", duration: 0 }, id = crypto.randomUUID()) {
   return { id, start, end, transition: { ...transition } };
@@ -1040,23 +1011,26 @@ $("clipName").onchange = () => {
   $("clipName").value = syncPrefix();
   updateZip();
 };
-function addDownload(d) {
+/** answer: the index of the clip file this answer video belongs to, and its part of the name. */
+function addDownload(d, answer = null) {
   const prefix = syncPrefix();
-  const existing = saved.find((e) => e.id === d.id && e.batch === batch);
+  const existing = saved.find(
+    (e) => e.id === d.id && e.batch === batch && e.part === answer?.part && (!answer || e.index === answer.index),
+  );
   if (existing) return existing;
-  let index = Number($("nextIndex").value);
+  let index = answer?.index ?? Number($("nextIndex").value);
   if (!Number.isInteger(index) || index < 1 || index > 99999)
     throw Error("Choose an index between 1 and 99999.");
-  while (currentEntries().some((e) => e.index === index)) index++;
+  while (!answer && currentEntries().some((e) => e.index === index)) index++;
   if (index > 99999)
     throw Error("Choose a new filename prefix to start another batch.");
-  $("nextIndex").value = Math.min(99999, index + 1);
+  if (!answer) $("nextIndex").value = Math.min(99999, index + 1);
   // Keep old downloads even when returning to a prefix used earlier.
-  const name = prefix + " -- " + String(index).padStart(2, "0") + ".mp4";
+  const name = prefix + " -- " + String(index).padStart(2, "0") + (answer ? " " + answer.part : "") + ".mp4";
   const href = d.blob
     ? d.url
-    : "download/" + d.id + "?" + new URLSearchParams({ prefix, index });
-  const entry = { id: d.id, source, prefix, index, name, href, batch, blob: d.blob };
+    : "download/" + d.id + "?" + new URLSearchParams({ prefix, index, ...(answer && { part: answer.part }) });
+  const entry = { id: d.id, source, prefix, index, part: answer?.part, name, href, batch, blob: d.blob };
   saved.push(entry);
   const row = document.createElement("p"),
     a = document.createElement("a");
@@ -1068,10 +1042,7 @@ function addDownload(d) {
   preview.type = "button";
   preview.textContent = "Preview";
   preview.onclick = () => {
-    $("output").src = d.url;
-    $("download").href = href;
-    $("download").download = name;
-    $("result").hidden = false;
+    showResult(d.url, entry);
     $("result").scrollIntoView({ block: "nearest" });
   };
   row.className = "clip-result";
@@ -1108,7 +1079,7 @@ $("zip").onclick = async () => {
         body: JSON.stringify({
           prefix: activePrefix,
           index,
-          items: items.map(({ id, prefix, index }) => ({ id, prefix, index })),
+          items: items.map(({ id, prefix, index, part }) => ({ id, prefix, index, part })),
         }),
       });
       if (!res.ok) {
@@ -1124,7 +1095,7 @@ $("zip").onclick = async () => {
       activePrefix + " -- " + String(index).padStart(2, "0") + ".zip";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    notice("zipStatus", "ZIP ready · " + items.length + " clips");
+    notice("zipStatus", "ZIP ready · " + items.length + " files");
   } catch (e) {
     notice("zipStatus", e.message, true);
   } finally {
@@ -1219,14 +1190,63 @@ document.addEventListener("keydown", (e) => {
     );
   }
 });
-async function exportSelected(separate) {
-  if (busy || !source) return;
-  const plan = selectedPlan();
-  if (!plan.length) return;
+/** The answer reveal of each clip, as Quiz questions shows it: its range, its file if it has one, and any problem. */
+function answersFor(clips) {
+  return (
+    window.clipStudio?.answersFor?.(clips) ??
+    clips.map(() => ({ problem: "Quiz questions did not load. Reload the page to export the answer video." }))
+  );
+}
+/** The Export tab says under each clip which answer video it gets. */
+function describeAnswers() {
+  const rows = [...document.querySelectorAll("#exportParts .export-answer")];
+  if (stage !== "export" || rows.length !== segments.length) return;
+  const wanted = $("exportAnswers").checked,
+    time = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(2).padStart(5, "0");
+  answersFor(segments).forEach((part, i) => {
+    rows[i].hidden = !wanted;
+    rows[i].dataset.error = String(!!part.problem);
+    rows[i].firstElementChild.textContent = part.problem
+      ? "No answer video yet. " + part.problem
+      : "Answer: " +
+        (part.file ? "“" + part.file + "”" : part.chosen ? "another part of this video" : "same clip, no filter") +
+        " · " + time(part.start) + " – " + time(part.end);
+  });
+}
+for (const event of ["clipstudio:change", "clipstudio:stage", "clipstudio:masks"])
+  document.addEventListener(event, describeAnswers);
+$("exportAnswers").checked = preference("clip-studio-export-answers") !== "off";
+$("exportAnswers").onchange = () => {
+  preference("clip-studio-export-answers", $("exportAnswers").checked ? "on" : "off");
+  describeAnswers();
+};
+/** Renders the original footage of one answer: no filter or masks, cropped like its clip unless it is another file. */
+function renderAnswer(part) {
+  const settings = {
+    id: source,
+    crop: crop(),
+    resolution: exportResolution(),
+    filter: "none",
+    segments: [{ start: part.start, end: part.end }],
+  };
+  if (!part.file) return renderEdit(settings);
+  const { id } = answer.files.get(part.file);
+  return renderEdit(
+    sourceEngine === "browser"
+      ? { ...settings, ...answerFileSettings(id, settings.resolution) }
+      : { ...settings, id, wholeFile: true },
+  );
+}
+function showResult(url, entry) {
+  $("output").src = url;
+  $("download").href = entry.href;
+  $("download").download = entry.name;
+  $("result").hidden = false;
+}
+/** Renders one MP4 per plan (a list of clips), each followed by the answer videos of its clips. */
+async function exportPlans(plans, show = false) {
+  if (busy || !source || !plans.length) return;
   syncPrefix();
-  const outputs = separate
-    ? plan.map((s) => [{ ...s, transition: { kind: "cut", duration: 0 } }])
-    : [plan];
   const settings = {
     id: source,
     crop: crop(),
@@ -1234,28 +1254,45 @@ async function exportSelected(separate) {
     filter: $("filter").value,
     hideCaptions: $("hideCaptions").checked,
   };
-  setBusy(true);
+  const answers = plans.map((plan) => ($("exportAnswers").checked ? answersFor(plan) : []));
+  const total = plans.length + answers.flat().filter((part) => !part.problem).length;
+  const missing = [];
   let completed = 0;
+  const next = () => notice("status", "Rendering file " + (completed + 1) + " of " + total + "…");
+  setBusy(true);
   try {
-    for (const output of outputs) {
-      $("status").textContent =
-        "Rendering file " + (completed + 1) + " of " + outputs.length + "…";
-      const d = await renderEdit(
-        { ...settings, segments: output },
-        episodeMasks(output),
-      );
-      addDownload(d);
+    for (const [p, plan] of plans.entries()) {
+      next();
+      const d = await renderEdit({ ...settings, segments: plan }, episodeMasks(plan)),
+        entry = addDownload(d);
       completed++;
+      if (show) showResult(d.url, entry);
+      for (const [i, part] of answers[p].entries()) {
+        if (part.problem) {
+          missing.push("Clip " + String(segments.findIndex((s) => s.id === plan[i].id) + 1).padStart(2, "0") + ": " + part.problem);
+          continue;
+        }
+        next();
+        addDownload(await renderAnswer(part), { index: entry.index, part: plan.length > 1 ? "answer " + (i + 1) : "answer" });
+        completed++;
+      }
     }
-    notice("status", completed + " separate file(s) ready to download.");
+    notice(
+      "status",
+      "Export complete. " + completed + (completed === 1 ? " file" : " files") + " ready to download." +
+        (missing.length ? " Without an answer video: " + missing.join(" ") : ""),
+      !!missing.length,
+    );
   } catch (e) {
     notice("status", completed + " file(s) completed. " + e.message, true);
   } finally {
     setBusy(false);
   }
 }
-$("exportGroup").onclick = () => exportSelected(false);
-$("exportSeparate").onclick = () => exportSelected(true);
+$("export").onclick = () => exportPlans([segments], true);
+$("exportGroup").onclick = () => exportPlans([selectedPlan()].filter((plan) => plan.length));
+$("exportSeparate").onclick = () =>
+  exportPlans(selectedPlan().map((s) => [{ ...s, transition: { kind: "cut", duration: 0 } }]));
 $("video").addEventListener("waiting", () =>
   notice("previewStatus", "Loading video preview…"),
 );
