@@ -16,4 +16,4 @@
 
 **Engine.** A muted line under Import says where video is processed: in this browser, or in the local service and why. Browser renders use the same shared operation bar and phases as service renders.
 
-**States.** No source, no active episode, a draft, ready to save, saving with progress, saved (with links to both clips and Quiz Arena), and a save error (the server's message). Drafts survive reloads.
+**States.** No source, no active episode, a draft, ready to save, saving with progress, saved (with links to both clips and Quiz Arena), and a save error (the server's message). Drafts belong to their clip: they stay with it while it is trimmed or split, and survive reloads. The clip list, crop, filter and resolution are kept per video in the browser and come back, undoably, when the same video is opened again.

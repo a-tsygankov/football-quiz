@@ -14,10 +14,10 @@ import { EVENT_TYPES, OPTIONS_PER_QUESTION, type Difficulty, type EventType, typ
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
 import { REPORT_REASONS, type ReportReason } from '../protocol.js';
 
-interface Active { index: number; name: string; start: number; end: number }
+interface Active { id: string; index: number; name: string; start: number; end: number }
 interface EditorState {
   source: string | null; duration: number; fps: number; busy: boolean; sourceTitle: string;
-  crop: number[]; filter: string; hideCaptions: boolean; resolution: string | number; active: Active | null;
+  crop: number[]; filter: string; hideCaptions: boolean; resolution: string | number; active: Active | null; clipIds: string[];
 }
 interface Bridge {
   state(): EditorState;
@@ -27,11 +27,14 @@ interface Bridge {
   /** JPEG frames of a source that exists only in the browser, or null when the service has it. */
   frames?(start: number, end: number): Promise<{ t: number; data: string }[] | null>;
   /** Set by this panel: the masks of the episodes with these source ranges, for exports and the preview. */
-  masksFor?(ranges: { start: number; end: number }[]): Mask[];
+  masksFor?(ranges: Range[]): Mask[];
 }
+interface Range { id?: string; start: number; end: number }
 /** A rectangle in percent of the source frame, shown between two source times. */
 export interface Mask { x: number; y: number; w: number; h: number; start: number; end: number; questionId?: string }
 interface Entry { draft: EpisodeDraft; masks: Mask[] }
+/** A stored draft: under its clip's id, with the video and range it was last seen at. */
+interface Stored extends Entry { touched: number; title?: string; start?: number; end?: number }
 interface PackInfo { id: string; title: string; episodes: number }
 interface StudioEpisode { sourceTitle?: string; start?: number; end?: number; masks?: Mask[] }
 
@@ -57,6 +60,7 @@ let loaded: { pack: Pack; studio: { episodes: Record<string, StudioEpisode> } } 
 let drawing = false;
 let message: { text: string; error: boolean; links?: [string, string][] } | null = null;
 let lastKey = '';
+let lastRange = '';
 
 // Wrong-option engine state: the catalog and rules come from the service.
 let catalog: Catalog | null = null;
@@ -85,11 +89,28 @@ let cloud: { configured: boolean; url?: string; error?: string } = { configured:
 
 // ---------- Drafts, kept in localStorage so a reload or an update never loses them ----------
 
-function readStore(): Record<string, Entry & { touched: number }> {
+function readStore(): Record<string, Stored> {
   try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; }
 }
 function keyOf(s: EditorState) {
-  return s.active ? `${s.sourceTitle}|${s.active.start.toFixed(3)}|${s.active.end.toFixed(3)}` : '';
+  return s.active?.id ?? '';
+}
+const rangeKey = (title: string, r: { start: number; end: number }) => `${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`;
+/**
+ * A clip without a draft takes the one written for exactly this range: stored under the range
+ * by editors before 0.18, or left by a clip that is no longer on the timeline.
+ */
+function adopt(store: Record<string, Stored>, s: EditorState): Stored | null {
+  const range = rangeKey(s.sourceTitle, s.active!);
+  const found = Object.keys(store).find(k => k === range)
+    ?? Object.keys(store).find(k => {
+      const e = store[k]!;
+      return e.title !== undefined && !s.clipIds.includes(k) && rangeKey(e.title, { start: e.start!, end: e.end! }) === range;
+    });
+  if (!found) return null;
+  const e = store[found]!;
+  delete store[found];
+  return e;
 }
 function entry(): Entry | null {
   const s = bridge.state();
@@ -97,19 +118,26 @@ function entry(): Entry | null {
   if (!key) return null;
   const store = readStore();
   if (!store[key]) {
-    store[key] = { draft: emptyDraft('goal', `${slug(s.sourceTitle || 'episode').slice(0, 40)}-${String(s.active!.index + 1).padStart(2, '0')}`), masks: [], touched: Date.now() };
+    store[key] = adopt(store, s)
+      ?? { draft: emptyDraft('goal', `${slug(s.sourceTitle || 'episode').slice(0, 40)}-${String(s.active!.index + 1).padStart(2, '0')}`), masks: [], touched: Date.now() };
+  }
+  const e = store[key]!, { start, end } = s.active!;
+  if (e.title !== s.sourceTitle || e.start !== start || e.end !== end) {
+    Object.assign(e, { title: s.sourceTitle, start, end });
     save(store);
   }
-  return store[key]!;
+  return e;
 }
-function save(store: Record<string, Entry & { touched: number }>) {
-  const keys = Object.keys(store).sort((a, b) => store[b]!.touched - store[a]!.touched);
+const isBlank = ({ draft: d, masks }: Entry) => !masks.length && !d.questions.length && !d.intro && !d.reveal && !d.facts.some(f => f.value || f.source);
+function save(store: Record<string, Stored>) {
+  // Clips nobody wrote anything for go first, so they never push out real work.
+  const keys = Object.keys(store).sort((a, b) => Number(isBlank(store[a]!)) - Number(isBlank(store[b]!)) || store[b]!.touched - store[a]!.touched);
   for (const k of keys.slice(60)) delete store[k];
   localStorage.setItem(STORE, JSON.stringify(store));
 }
 bridge.masksFor = ranges => {
   const title = bridge.state().sourceTitle, store = readStore();
-  return ranges.flatMap(r => store[`${title}|${r.start.toFixed(3)}|${r.end.toFixed(3)}`]?.masks ?? []);
+  return ranges.flatMap(r => (store[r.id ?? ''] ?? store[rangeKey(title, r)])?.masks ?? []);
 };
 function update(change: (e: Entry) => void, rerender = false) {
   const s = bridge.state();
@@ -1073,7 +1101,11 @@ function wireAi() {
 // ---------- Follow the editor ----------
 
 document.addEventListener('clipstudio:change', () => {
-  const key = keyOf(bridge.state());
+  const s = bridge.state();
+  const key = keyOf(s);
+  const range = s.active ? rangeKey(s.sourceTitle, s.active) : '';
+  const trimmed = range !== lastRange;
+  lastRange = range;
   if (key !== lastKey) {
     lastKey = key; message = null; drawing = false; notes.clear();
     for (const st of aiOptions.values()) if (st.state === 'running') st.controller.abort();
@@ -1082,6 +1114,7 @@ document.addEventListener('clipstudio:change', () => {
     ai = { state: 'idle' };
     render();
   }
+  else if (trimmed) render(); // same clip, new times in the heading
   else { renderProblems(); summary(); }
 });
 panel.addEventListener('toggle', drawMasks);

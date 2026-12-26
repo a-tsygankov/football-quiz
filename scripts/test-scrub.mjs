@@ -140,18 +140,34 @@ try {
   await page.getByRole('link', {name: 'Download frame-sequence -- 03.mp4', exact: true}).waitFor();
   assert.equal(await downloads.count(), 3);
 
+  // The same video again: the clip list and picture settings come back, and Undo takes the clips away.
+  await byId('edge0').fill('10');
+  await page.reload();
+  await byId('importStatus').filter({hasText: 'Last time you kept 2 episodes from “Frame sequence”'}).waitFor();
   await importVideo();
+  await byId('timelineStatus').filter({hasText: 'Brought back 2 episodes'}).waitFor();
+  assert.deepEqual(await page.evaluate(() => [segments.map(s => [s.start, s.end]), crop(), document.querySelector('#filter').value,
+    document.querySelector('#resolution').value]), [[[0, 0.6], [1, 1.8]], [10, 0, 0, 0], 'none', '144']);
+  await byId('undo').click();
+  assert.equal(await ranges.count(), 0);
   assert.equal(await byId('exportSeparate').isDisabled(), true);
+  // With every clip gone nothing is remembered.
+  await importVideo();
+  assert.equal(await ranges.count(), 0);
   await addEpisode(0, 0.6);
+  await openFinish();
+  await byId('exportSeparate').click();
+  await page.getByRole('link', {name: 'Download frame-sequence -- 01.mp4', exact: true}).waitFor();
+  await importVideo();
   await openFinish();
   await byId('exportSeparate').click();
   await page.getByRole('link', {name: 'Download frame-sequence -- 01.mp4', exact: true}).nth(1).waitFor();
   await page.route('**/editor-version.json', route => route.fulfill({json: {ui: '99.0.0'}}));
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await byId('updateNotice').waitFor();
-  assert.equal(await downloads.count(), 4);
+  assert.equal(await downloads.count(), 2);
   assert.deepEqual(errors, []);
-  console.log('Decoded frames, grouped and separate exports, 144p dimensions, cache, naming, and safe update passed');
+  console.log('Decoded frames, grouped and separate exports, clip list restore, 144p dimensions, cache, naming, and safe update passed');
 } finally {
   await browser?.close();
   rmSync(dir, {recursive: true, force: true});

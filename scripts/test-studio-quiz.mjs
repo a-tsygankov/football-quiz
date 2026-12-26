@@ -145,7 +145,34 @@ try {
   assert.equal(await page.locator('.quiz-mask').count(), 1);
   await page.locator('[data-mask="0"][data-key="questionId"]').selectOption('scorer');
 
-  // Drafts survive a reload of the editor (stored per source and episode range).
+  // Trimming the clip keeps its draft, and so does undoing the trim.
+  const legend = page.locator('.quiz-episode legend');
+  await page.locator('#track .active .trim-handle.end').focus();
+  await page.keyboard.press('ArrowLeft');
+  await legend.filter({hasText: '0:01.00–0:02.96'}).waitFor();
+  assert.equal(await page.getByLabel('Episode id').inputValue(), 'test-goal');
+  assert.equal(await page.locator('.quiz-mask').count(), 1);
+  await page.locator('#undo').click();
+  await legend.filter({hasText: '0:01.00–0:03.00'}).waitFor();
+  assert.equal(await page.getByLabel('Episode id').inputValue(), 'test-goal');
+
+  // A reload keeps the clips and drafts; drafts stored by editors before 0.18 are found by their range.
+  await page.evaluate(() => {
+    const store = JSON.parse(localStorage.getItem('clip-studio-quiz-drafts'));
+    const {draft, masks, touched} = Object.values(store).find(e => e.draft.id === 'test-goal');
+    localStorage.setItem('clip-studio-quiz-drafts', JSON.stringify({'Studio Fixture|1.000|3.000': {draft, masks, touched}}));
+  });
+  await page.reload();
+  await page.locator('#file').setInputFiles(fixture);
+  await page.locator('#timelineStatus').filter({hasText: 'Brought back 1 episode from last time.'}).waitFor();
+  await panel.locator('summary').click();
+  await legend.filter({hasText: '0:01.00–0:03.00'}).waitFor();
+  assert.equal(await page.getByLabel('Episode id').inputValue(), 'test-goal');
+  assert.equal(await page.locator('.quiz-mask').count(), 1);
+  assert.equal(await page.locator('#qPack').inputValue(), '__new__');
+  await page.getByLabel('New pack title').fill(title);
+
+  // Drafts are stored per clip.
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('clip-studio-quiz-drafts')));
   const entry = Object.values(stored)[0];
   assert.equal(entry.draft.id, 'test-goal');

@@ -30,7 +30,7 @@ const timeline = (() => {
 
   function snapshot() {
     return {
-      parts: segments.map(s => item(s.start, s.end, s.transition)),
+      parts: segments.map(s => item(s.start, s.end, s.transition, s.id)),
       included: segments.map(s => selected.has(s)),
       activeIndex: segments.indexOf(active),
       marks: [$('start').value, $('end').value],
@@ -73,6 +73,7 @@ const timeline = (() => {
     active = seg;
     marks(seg);
     announce();
+    saveClips();
     const i = segments.indexOf(seg);
     for (const row of document.querySelectorAll('#segments .episode-row, #track .episode-range')) {
       const current = Number(row.dataset.index) === i;
@@ -108,7 +109,9 @@ const timeline = (() => {
   function replaceAll(bounds) {
     if (!bounds || busy || !source) return;
     remember();
-    const seg = item(...bounds);
+    // Narrowing or widening the active episode is a trim: it keeps its quiz draft.
+    const same = active && active.start < bounds[1] && active.end > bounds[0];
+    const seg = item(...bounds, undefined, same ? active.id : undefined);
     segments = [seg];
     selected = new Set(segments);
     finishEdit(seg, 'Kept ' + episodeName(0) + '.');
@@ -142,8 +145,8 @@ const timeline = (() => {
       if (frame(r[0]) < frame(seg.end) && frame(r[1]) > frame(seg.start)) {
         changed = true;
         pieces = [];
-        if (frame(seg.start) < frame(r[0])) pieces.push(item(seg.start, r[0], seg.transition));
-        if (frame(seg.end) > frame(r[1])) pieces.push(item(r[1], seg.end, pieces.length ? undefined : seg.transition));
+        if (frame(seg.start) < frame(r[0])) pieces.push(item(seg.start, r[0], seg.transition, seg.id));
+        if (frame(seg.end) > frame(r[1])) pieces.push(pieces.length ? item(r[1], seg.end) : item(r[1], seg.end, seg.transition, seg.id));
       }
       parts.push(...pieces);
       if (selected.has(seg)) pieces.forEach(piece => included.add(piece));
@@ -235,6 +238,7 @@ const timeline = (() => {
         if (include.checked) selected.add(seg);
         else selected.delete(seg);
         updateSelection();
+        saveClips();
       };
       label.append(include, name + ' · ' + times);
       part.append(label);
@@ -273,6 +277,7 @@ const timeline = (() => {
       seconds.hidden = select.value === 'cut';
       syncBusy();
       updateLength();
+      saveClips();
     }
     select.onchange = change;
     seconds.onchange = change;
@@ -425,6 +430,7 @@ const timeline = (() => {
     syncPosition();
     syncBusy();
     announce();
+    saveClips();
   }
 
   // The quiz panel follows the active episode through this event.
@@ -434,7 +440,18 @@ const timeline = (() => {
 
   function activeEpisode() {
     if (!active || !segments.includes(active)) return null;
-    return {index: segments.indexOf(active), name: episodeName(segments.indexOf(active)), start: active.start, end: active.end};
+    return {id: active.id, index: segments.indexOf(active), name: episodeName(segments.indexOf(active)), start: active.start, end: active.end};
+  }
+
+  /** Clips kept earlier for this video. Undo takes them away again. */
+  function bringBack(clips, activeId) {
+    remember();
+    segments = clips.map(c => item(c.start, c.end, c.transition, c.id));
+    selected = new Set(segments.filter((_, i) => clips[i].kept));
+    active = segments.find(s => s.id === activeId) || null;
+    marks(active);
+    render();
+    feedback('Brought back ' + clips.length + (clips.length === 1 ? ' episode' : ' episodes') + ' from last time.');
   }
 
   function reset() {
@@ -539,7 +556,7 @@ const timeline = (() => {
   $('episodesToggle').onclick = () => setDrawer($('drawer').hidden);
   $('episodesToggle').setAttribute('aria-controls', 'drawer');
   setDrawer(false);
-  return {render, reset, syncPosition, syncBusy, activeEpisode};
+  return {render, reset, bringBack, syncPosition, syncBusy, activeEpisode};
 })();
 
 function renderSegments() { timeline.render(); }
