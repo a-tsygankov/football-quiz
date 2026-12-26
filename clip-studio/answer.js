@@ -2,8 +2,7 @@
    filter and masks; the answer video plays beside it from the same source, unfiltered. The quiz
    panel keeps each clip's answer range (clipStudio.answer); this file shows and edits it. */
 const answer = (() => {
-  const video = $("answerVideo"),
-    scrub = $("answerScrub");
+  const video = $("answerVideo");
   /** The answer's first and last frame, and those the scrub reaches: the whole source while a range is chosen. */
   let range = null,
     view = null;
@@ -17,6 +16,7 @@ const answer = (() => {
   const clock = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(2).padStart(5, "0");
   const current = () => target ?? Math.floor(video.currentTime * fps + 1e-6);
   const inside = (n) => Math.max(view[0], Math.min(view[1], n));
+  const short = (n) => clock(n / fps).slice(0, -1);
   const seconds = (n) => Number((n / fps).toFixed(3));
 
   function seek(n) {
@@ -26,12 +26,7 @@ const answer = (() => {
     video.currentTime = Math.min(duration - 0.000001, (target + 0.1) / fps);
     position();
   }
-  function position() {
-    if (!view) return;
-    const n = inside(current());
-    scrub.value = n;
-    $("answerPosition").textContent = clock((n - view[0]) / fps) + " / " + clock((view[1] - view[0] + 1) / fps);
-  }
+  const position = () => answerBar.show();
   function watch() {
     cancelAnimationFrame(watching);
     if (video.paused || !view) return;
@@ -44,6 +39,76 @@ const answer = (() => {
     if (from !== null) seek(from);
     video.play().catch(() => {});
   }
+
+  /** The controls on a picture: play, time, sound, full screen and a seek line over its frames. */
+  function playerBar(id, player, { frames, at, go, toggle }) {
+    const line = $(id + "Seek");
+    const sound = () => $(id + "Mute").querySelector("use").setAttribute("href", player.muted ? "#i-mute" : "#i-sound");
+    const box = player.parentElement;
+    $(id + "Toggle").onclick = toggle;
+    line.oninput = () => go(Number(line.value));
+    $(id + "Mute").onclick = () => (player.muted = !player.muted);
+    player.addEventListener("volumechange", sound);
+    // An iPhone can only show the video itself full screen, not the filtered picture.
+    $(id + "Full").hidden = !box.requestFullscreen && !player.webkitEnterFullscreen;
+    $(id + "Full").onclick = () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+      else player.webkitEnterFullscreen();
+    };
+    for (const event of ["play", "pause"])
+      player.addEventListener(event, () => {
+        setPlaying($(id + "Toggle"), event === "play");
+        box.classList.toggle("playing", event === "play");
+      });
+    sound();
+    return {
+      show() {
+        const range = frames();
+        $(id + "Bar").classList.toggle("empty", !range);
+        if (!range) return;
+        const n = Math.max(range[0], Math.min(range[1], at()));
+        line.min = range[0];
+        line.max = range[1];
+        line.value = n;
+        line.style.setProperty("--done", (100 * (n - range[0])) / Math.max(1, range[1] - range[0]) + "%");
+        $(id + "Time").textContent = short(n) + " / " + short(range[1] + 1);
+      },
+    };
+  }
+  const answerBar = playerBar("answer", video, {
+    frames: () => view,
+    at: current,
+    go: seek,
+    toggle: () => {
+      if (!view) return;
+      if (!video.paused) return video.pause();
+      play(current() >= view[1] || current() < view[0] ? view[0] : null, view[1]);
+    },
+  });
+  /** In Quiz questions the picture's controls cover the clip, elsewhere the whole source. */
+  const questionFrames = () => {
+    const clip = stage === "quiz" && timeline.activeEpisode();
+    if (!source || !frameCount) return null;
+    return clip ? [Math.round(clip.start * fps), Math.max(Math.round(clip.start * fps), Math.round(clip.end * fps) - 1)] : [0, frameCount - 1];
+  };
+  const shown = () => Math.round(frameTime() * fps);
+  const questionBar = playerBar("player", $("video"), {
+    frames: questionFrames,
+    at: shown,
+    go: (n) => {
+      seekTo(n);
+      centerFine();
+    },
+    toggle: () => {
+      const frames = questionFrames();
+      if (!frames || busy) return;
+      if (!$("video").paused) return $("video").pause();
+      if (stage === "quiz") timeline.playActive(shown() >= frames[0] && shown() < frames[1]);
+      else $("video").play().catch(() => {});
+    },
+  });
+  for (const event of ["timeupdate", "seeking", "seeked", "loadedmetadata"]) $("video").addEventListener(event, questionBar.show);
 
   /** Shows the crop: the reveal is cropped like the question clip. */
   function cropView() {
@@ -75,24 +140,27 @@ const answer = (() => {
     const clip = source && timeline.activeEpisode(),
       quiz = window.clipStudio?.answer;
     const open = stage === "quiz" && !!clip && !!quiz;
-    $("questionHead").hidden = $("answerPane").hidden = !open;
+    questionBar.show();
+    $("clipPickLabel").hidden = !source || !segments.length;
+    $("clipPick").value = clip ? clip.id : "";
+    $("questionCard").classList.toggle("no-clip", !open);
+    $("answerPane").hidden = !open;
     if (!open) {
       video.pause();
       return;
     }
-    $("questionRange").textContent = clip.name + " · " + clock(clip.start) + "–" + clock(clip.end);
-    $("questionPlay").disabled = busy;
+    $("questionRange").textContent = clock(clip.start) + "–" + clock(clip.end) + " (" + (clip.end - clip.start).toFixed(2) + " s)";
     describeQuestion();
 
     const chosen = quiz.chosen(),
       { start, end } = quiz.range(),
       problem = quiz.problem();
-    $("answerSource").value = chosen ? "range" : "clip";
-    $("answerMarks").hidden = !chosen;
+    $(chosen ? "answerOther" : "answerSame").checked = true;
     $("answerProblem").textContent = problem ?? "";
     $("answerProblem").hidden = !problem;
-    $("answerPlayRange").disabled = !!problem;
-    $("answerRange").textContent = chosen && problem ? "" : clock(start) + "–" + clock(end) + " · " + (end - start).toFixed(2) + " s · no filter or masks";
+    $("answerPlay").disabled = !!problem;
+    $("answerRange").textContent = chosen && problem ? "" : clock(start) + "–" + clock(end) + " (" + (end - start).toFixed(2) + " s)";
+    $("answerLength").textContent = problem ? "–" : (end - start).toFixed(2) + " s";
     for (const [id, value] of [["answerStart", start], ["answerEnd", end]]) {
       // Not while it is being typed in: "5." would lose its point.
       if (document.activeElement !== $(id)) $(id).value = Number.isFinite(value) ? Number(value.toFixed(3)) : "";
@@ -104,8 +172,6 @@ const answer = (() => {
       range = [first, Math.max(first, Math.min(all, Math.round(end * fps) - 1))];
     }
     view = chosen ? [0, all] : range;
-    scrub.min = view[0];
-    scrub.max = view[1];
     if ($("video").src && video.src !== $("video").src) video.src = $("video").src;
     const now = [clip.id, ...view].join();
     if (now !== key && video.readyState) seek((range ?? view)[0]);
@@ -114,12 +180,11 @@ const answer = (() => {
     position();
   }
 
+  // Plays what players will see: the answer, from the picture shown now if that is part of it.
   $("answerPlay").onclick = () => {
-    if (!view) return;
     if (!video.paused) return video.pause();
-    play(current() >= view[1] || current() < view[0] ? view[0] : null, view[1]);
+    if (range) play(current() >= range[1] || current() < range[0] ? range[0] : null, range[1]);
   };
-  $("answerPlayRange").onclick = () => range && play(range[0], range[1]);
   for (const [id, step] of [
     ["answerBackSec", () => -Math.round(fps)],
     ["answerBackTenth", () => -tenth()],
@@ -129,7 +194,6 @@ const answer = (() => {
     ["answerNextSec", () => Math.round(fps)],
   ])
     $(id).onclick = () => seek(current() + step());
-  scrub.oninput = () => seek(Number(scrub.value));
 
   function choose(next) {
     const clip = timeline.activeEpisode();
@@ -137,11 +201,11 @@ const answer = (() => {
     if (next) kept.set(clip.id, next);
     window.clipStudio.answer.choose(next);
   }
-  $("answerSource").onchange = () => {
+  $("answerSame").onchange = $("answerOther").onchange = () => {
     const clip = timeline.activeEpisode(),
       quiz = window.clipStudio.answer;
     if (!clip) return;
-    if ($("answerSource").value === "range") {
+    if ($("answerOther").checked) {
       // Starts from what was shown until now, on whole frames.
       const { start, end } = quiz.range();
       choose(kept.get(clip.id) ?? { start: seconds(Math.round(start * fps)), end: Math.min(duration, seconds(Math.round(end * fps))) });
@@ -167,21 +231,15 @@ const answer = (() => {
     position();
   });
   video.addEventListener("play", () => {
-    $("answerPlay").textContent = "Pause";
+    setPlaying($("answerPlay"), true);
     watch();
   });
-  video.addEventListener("pause", () => ($("answerPlay").textContent = "Play"));
+  video.addEventListener("pause", () => setPlaying($("answerPlay"), false));
   video.addEventListener("error", () => {
     if (video.src) $("answerError").hidden = false;
   });
   new ResizeObserver(cropView).observe(video);
 
-  $("questionPlay").onclick = () => timeline.playActive();
-  $("questionEnlarge").onclick = () => {
-    const on = document.querySelector("main").classList.toggle("enlarged");
-    $("questionEnlarge").setAttribute("aria-pressed", String(on));
-    if (on) video.pause();
-  };
   // clipstudio:masks follows every change to a clip's quiz draft, its answer range included.
   for (const event of ["clipstudio:change", "clipstudio:stage", "clipstudio:masks"]) document.addEventListener(event, sync);
   return { sync };

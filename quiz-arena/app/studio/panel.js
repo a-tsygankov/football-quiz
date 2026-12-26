@@ -1,7 +1,7 @@
 // Clip Studio's quiz panel: facts, questions, options and masks for the active
 // timeline episode, saved into a local pack by the service. Loaded by the editor
 // (clip-studio/index.html) as a module; talks to the editor through window.clipStudio.
-import { ANSWER_PADDING, FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, addQuestion, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, } from '../authoring.js';
+import { FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode, addQuestion, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, } from '../authoring.js';
 import { Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities, } from '../distractors.js';
 import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
@@ -23,6 +23,13 @@ const NEW = '__new__';
 let packs = [];
 let packId = localStorage.getItem('clip-studio-quiz-pack') || NEW;
 let newTitle = '';
+/** New titles for saved packs, by id; the next save writes them. */
+const renamed = new Map();
+let renaming = false;
+/** The question on screen; the others are one step away. */
+let current = 0;
+/** Which sections below the question the designer opened or closed. */
+const sections = new Map();
 let loaded = null;
 let drawing = false;
 let message = null;
@@ -238,6 +245,7 @@ if (CLOUD) {
 }
 /** Online sign-in: the studio token is exchanged for a session cookie and never stored by the page. */
 function renderSignIn() {
+    $('quizPack').innerHTML = '';
     body.innerHTML = `<form class="quiz-signin" id="qSignIn">
       <p>${session.configured ? 'Sign in to import YouTube links, save clips into online packs, use the AI helper and publish. Cutting and exporting work without signing in.' : 'The online studio is not set up: the Worker has no STUDIO_TOKEN.'}</p>
       ${session.configured ? `<label>Studio token<input id="qToken" type="password" autocomplete="current-password" required></label>
@@ -336,7 +344,7 @@ function packMeta() {
     if (packId === NEW)
         return { id: slug(newTitle), title: newTitle.trim() };
     const p = packs.find(x => x.id === packId);
-    return { id: packId, title: loaded?.pack.title ?? p?.title ?? packId };
+    return { id: packId, title: renamed.get(packId) ?? loaded?.pack.title ?? p?.title ?? packId };
 }
 // ---------- Rendering ----------
 function summary() {
@@ -344,10 +352,14 @@ function summary() {
     const e = s.active ? entry() : null;
     $('quizSummary').textContent = !s.source ? 'Import footage, or publish a saved pack'
         : !s.active ? 'Select a clip'
-            : `${s.active.name} · ${e.draft.questions.length} questions · ${draftProblems(e.draft).length || answerProblem(answerOf(e), s.duration) ? 'draft' : 'ready to save'}`;
+            : `${s.active.name} · ${e.draft.questions.length} question${e.draft.questions.length === 1 ? '' : 's'} · ${draftProblems(e.draft).length || answerProblem(answerOf(e), s.duration) ? 'draft' : 'ready to save'}`;
 }
 function render() {
     summary();
+    // Online, the header's account menu signs out; the local studio has no account.
+    $('account').hidden = !CLOUD || !session.signedIn;
+    $('accountText').textContent = 'Signed in to the online studio';
+    $('qSignOut').onclick = () => void signOut();
     if (!session.signedIn) {
         renderSignIn();
         drawMasks();
@@ -355,21 +367,19 @@ function render() {
     }
     const s = bridge.state();
     const meta = packMeta();
-    const packRow = `<div class="quiz-row">
-      <label>Pack<select id="qPack">
-        ${packs.map(p => `<option value="${esc(p.id)}" ${p.id === packId ? 'selected' : ''}>${esc(p.title)} (${p.episodes})</option>`).join('')}
+    const renameable = packId !== NEW;
+    $('quizPack').innerHTML = `<label class="pack-name">Pack <select id="qPack">
+        ${packs.map(p => `<option value="${esc(p.id)}" ${p.id === packId ? 'selected' : ''}>${esc(renamed.get(p.id) ?? p.title)} (${p.episodes})</option>`).join('')}
         <option value="${NEW}" ${packId === NEW ? 'selected' : ''}>New pack…</option>
       </select></label>
-      ${packId === NEW ? `<label>New pack title<input id="qPackTitle" value="${esc(newTitle)}" maxlength="80" placeholder="World Cup goals"></label>
+      ${packId === NEW ? `<label>New pack title <input id="qPackTitle" value="${esc(newTitle)}" maxlength="80" placeholder="World Cup goals"></label>
         <small>${folderLabel(meta.id)}</small>` : ''}
-      <a href="/quiz/" target="_blank" rel="noopener">Play packs in Quiz Arena</a>
-      ${!CLOUD && packId !== NEW && packs.some(p => p.id === packId && p.episodes > 0) ? `<a id="qPreviewPack" href="${previewUrl(packId)}" target="_blank" rel="noopener">Preview pack as player</a>` : ''}
-      ${CLOUD ? '<button id="qSignOut" type="button">Sign out</button>' : ''}
-    </div>`;
+      ${renameable && renaming ? `<label>Pack title <input id="qRename" value="${esc(meta.title)}" maxlength="80"></label><small>Saving a clip saves the new title.</small>` : ''}
+      ${renameable ? `<button id="qRenameToggle" class="bare" aria-label="Rename pack" title="Rename pack" aria-pressed="${renaming}">${icon('pencil')}</button>` : ''}`;
     if (!s.source || !s.active) {
         // A saved pack can be published without footage, for example after a restart.
-        body.innerHTML = `${packRow}<p class="quiz-empty">${s.source ? 'Select a clip on the timeline to write its questions.' : 'Import footage and keep a clip to write its questions.'}</p>
-      <div class="quiz-save">${publishControls()}</div>`;
+        body.innerHTML = `<p class="quiz-empty">${s.source ? 'Select a clip on the timeline to write its questions.' : 'Import footage and keep a clip to write its questions.'}</p>
+      <div class="quiz-save"><div class="buttons">${packPreview()}${publishButton()}</div><p id="qMessage" role="status"></p></div>`;
         wirePack();
         $('qPublish').onclick = () => void publishPack();
         renderPublish();
@@ -378,8 +388,28 @@ function render() {
     }
     const { draft, masks } = entry();
     const savedEpisodes = loaded?.pack.episodes ?? [];
-    body.innerHTML = `${packRow}
-    <div class="quiz-grid">
+    current = Math.max(0, Math.min(current, draft.questions.length - 1));
+    const q = draft.questions[current], count = draft.questions.length, kinds = newQuestionKinds(draft);
+    const saved = savedEpisodes.some(e => e.id === draft.id);
+    body.innerHTML = `
+    <div class="card quiz-questions">${q ? questionCard(draft, q, current) : `<div class="quiz-start"><h3>No questions yet</h3>
+      <p>Fill in the facts below, then build the questions from them. Or start with one question about a fact you choose.</p></div>`}</div>
+    <div class="quiz-footer">
+      <button id="qPrev" aria-label="Previous question" ${current > 0 ? '' : 'disabled'}>${icon('prev')}</button>
+      <select id="qGo" aria-label="Question" ${count ? '' : 'disabled'}>${draft.questions.map((x, i) => `<option value="${i}" ${i === current ? 'selected' : ''}>Question ${i + 1} of ${count} · ${esc(FACT_LABELS[x.kind])}</option>`).join('') || '<option>No questions</option>'}</select>
+      <button id="qNext" aria-label="Next question" ${current < count - 1 ? '' : 'disabled'}>${icon('next')}</button>
+      <button id="qNew" class="outline" ${kinds.length ? '' : 'disabled'}>${icon('plus')}New question</button>
+      <label>about <select id="qNewKind">${kinds.map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
+      <span class="gap"></span>
+      <button id="qDiscard" ${saved ? '' : 'disabled'} title="${saved ? 'Goes back to the saved version of this clip' : 'This clip is not saved in the pack yet'}">Discard changes</button>
+      <button id="qSave" class="accent">${icon('check')}Render and save clip</button>
+    </div>
+    <div class="quiz-save">
+      <p id="qMessage" role="status"></p>
+      <ul id="qProblems" aria-live="polite"></ul>
+      <ul id="qLeaks" aria-live="polite"></ul>
+    </div>
+    ${section('facts', 'Clip details and facts', true, `<div class="quiz-grid">
       <fieldset class="quiz-episode"><legend>${esc(s.active.name)} · ${clock(s.active.start)}–${clock(s.active.end)}</legend>
         ${savedEpisodes.length ? `<label>Edit a saved clip<select id="qLoad"><option value="">Choose…</option>${savedEpisodes.map(e => `<option value="${esc(e.id)}">${esc(e.id)}</option>`).join('')}</select></label>` : ''}
         <label>Clip id<input id="qId" value="${esc(draft.id)}" maxlength="64" spellcheck="false"></label>
@@ -397,69 +427,79 @@ function render() {
         </tr>`).join('')}
         </tbody></table>
         <label class="inline">Add a fact<select id="qAddFact"><option value="">Choose…</option>${factKindsFor(draft.eventType).filter(k => !draft.facts.some(f => f.kind === k)).map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
+        <div class="buttons"><button id="qBuild" class="outline">Build questions from facts</button><small>Each filled fact with a template becomes a question. Your edits are kept.</small></div>
       </fieldset>
-    </div>
-    ${aiSection()}
-    <fieldset class="quiz-questions"><legend>Questions</legend>
-      <div class="buttons"><button id="qBuild" class="accent">Build questions from facts</button><small>Each filled fact with a template becomes a question. Your edits are kept.</small></div>
-      <div class="buttons"><label class="inline">New question about<select id="qNewKind">${newQuestionKinds(draft).map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
-        <button id="qNew" ${newQuestionKinds(draft).length ? '' : 'disabled'}>New question</button></div>
-      ${draft.questions.length > 1 ? `<nav class="quiz-nav" aria-label="Questions">${draft.questions.map((q, i) => `<button data-go-q="${i}">${i + 1}. ${esc(FACT_LABELS[q.kind])}</button>`).join('')}</nav>` : ''}
-      ${aiAvailable.available && draft.questions.length ? '<small>AI answer suggestions use the facts, wording and options as they are now on this page, saved or not. No video is sent.</small>' : ''}
-      ${draft.questions.map((q, i) => questionCard(draft, q, i)).join('')}
-    </fieldset>
-    <fieldset class="quiz-masks"><legend>Masks</legend>
+    </div>`)}
+    ${section('ai', 'AI helper', ai.state !== 'idle', aiSection())}
+    ${section('masks', `Masks (${masks.length})`, masks.length > 0, `<div class="quiz-masks">
       <p><small>Hide only what gives an answer away, such as a name caption. Draw on the picture while the clip shows it.</small></p>
       ${masks.map((m, i) => `<div class="quiz-mask">
         <strong>Mask ${i + 1}</strong>
         <label>From<input type="number" step="0.04" min="0" data-mask="${i}" data-key="start" value="${m.start.toFixed(2)}"></label>
         <label>To<input type="number" step="0.04" min="0" data-mask="${i}" data-key="end" value="${m.end.toFixed(2)}"></label>
-        <label>Protects<select data-mask="${i}" data-key="questionId"><option value="">Any question</option>${draft.questions.map(q => `<option value="${q.kind}" ${m.questionId === q.kind ? 'selected' : ''}>${esc(q.prompt)}</option>`).join('')}</select></label>
-        <button data-remove-mask="${i}" aria-label="Remove mask ${i + 1}">Remove</button>
+        <label>Protects<select data-mask="${i}" data-key="questionId"><option value="">Any question</option>${draft.questions.map(x => `<option value="${x.kind}" ${m.questionId === x.kind ? 'selected' : ''}>${esc(x.prompt)}</option>`).join('')}</select></label>
+        <button data-remove-mask="${i}" aria-label="Remove mask ${i + 1}">${icon('trash')}</button>
       </div>`).join('')}
-      <button id="qDraw" aria-pressed="${drawing}">${drawing ? 'Drag on the picture… (Esc cancels)' : 'Draw a mask'}</button>
-    </fieldset>
-    <div class="quiz-save">
-      <ul id="qProblems" aria-live="polite"></ul>
-      <ul id="qLeaks" aria-live="polite"></ul>
-      <button id="qSave" class="accent">Render and save clip</button>
-      ${!CLOUD && packId !== NEW && savedEpisodes.some(e => e.id === draft.id) ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this clip. Save again to preview your latest edits.">Preview as player</a>` : ''}
-      ${publishControls()}
-    </div>`;
+      <button id="qDraw" class="outline" aria-pressed="${drawing}">${drawing ? 'Drag on the picture… (Esc cancels)' : 'Draw a mask'}</button>
+    </div>`)}
+    ${section('publish', 'Preview and publish', false, `<div class="buttons">
+      ${!CLOUD && packId !== NEW && saved ? `<a id="qPreview" href="${previewUrl(packId, draft.id)}" target="_blank" rel="noopener" title="Plays the saved version of this clip. Save again to preview your latest edits.">Preview as player</a>` : ''}
+      ${packPreview()}
+      ${publishButton()}
+    </div>`)}`;
     wirePack();
     wireEpisode();
     renderProblems();
     drawMasks();
 }
+const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+/** A part of the form that opens and closes, and stays that way when the form is drawn again. */
+function section(id, title, open, content) {
+    return `<details class="card quiz-section" data-section="${id}" ${sections.get(id) ?? open ? 'open' : ''}><summary>${icon('next')}${esc(title)}</summary>${content}</details>`;
+}
+const PROMPT_LENGTH = 200;
 function questionCard(draft, q, i) {
-    const correct = draft.facts.find(f => f.kind === q.kind)?.value ?? '';
+    const fact = draft.facts.find(f => f.kind === q.kind);
+    const correct = fact?.value ?? '';
     const wrong = [...q.wrong];
     while (wrong.length < OPTIONS_PER_QUESTION - 1)
         wrong.push({ label: '', source: 'designer' });
+    const asking = aiOptions.get(q.kind)?.state;
     return `<div class="quiz-question" data-q="${i}">
-    <div class="quiz-row">
-      <label class="grow">Question<input data-q="${i}" data-key="prompt" value="${esc(q.prompt)}"></label>
-      <label>Difficulty<select data-q="${i}" data-key="difficulty">${[1, 2, 3, 4, 5].map(d => `<option value="${d}" ${d === q.difficulty ? 'selected' : ''}>${DIFFICULTY_LABELS[d]} · ${BASE_POINTS[d]}</option>`).join('')}</select></label>
-      <label class="check"><input type="checkbox" data-q="${i}" data-key="optional" ${q.optional ? 'checked' : ''}> Optional</label>
-      <button data-remove-q="${i}" aria-label="Remove question ${i + 1}">Remove</button>
+    <div class="quiz-prompt">
+      <h3><label for="qPrompt">Question</label></h3>
+      <div class="counted"><textarea id="qPrompt" rows="3" maxlength="${Math.max(PROMPT_LENGTH, q.prompt.length)}" data-q="${i}" data-key="prompt">${esc(q.prompt)}</textarea><output id="qPromptCount">${q.prompt.length} / ${PROMPT_LENGTH}</output></div>
+      <div class="buttons">
+        <label class="inline">Difficulty<select data-q="${i}" data-key="difficulty">${[1, 2, 3, 4, 5].map(d => `<option value="${d}" ${d === q.difficulty ? 'selected' : ''}>${DIFFICULTY_LABELS[d]} · ${BASE_POINTS[d]}</option>`).join('')}</select></label>
+        <label class="check"><input type="checkbox" data-q="${i}" data-key="optional" ${q.optional ? 'checked' : ''}> Optional</label>
+        <button data-remove-q="${i}" aria-label="Remove question ${i + 1}">${icon('trash')}Remove</button>
+      </div>
+      ${hintLine(q, i)}
+      ${calibrationLine(draft, q, i)}
     </div>
-    ${hintLine(q, i)}
-    ${calibrationLine(draft, q, i)}
-    <ol class="quiz-options">
-      <li class="correct"><span>✓ ${esc(correct || `fill in ${FACT_LABELS[q.kind]}`)}</span><small>from the ${esc(FACT_LABELS[q.kind].toLowerCase())} fact</small></li>
-      ${wrong.map((o, j) => `<li>
-        <input data-q="${i}" data-wrong="${j}" value="${esc(o.label)}" aria-label="Wrong option ${j + 1} for ${esc(q.prompt)}" placeholder="Wrong option ${j + 1}">
-        <small class="badge" title="${esc(ruleTitles(o, q.kind))}">${o.label ? esc(badge(o, q.kind)) : ''}</small>
-        <label class="check"><input type="checkbox" data-q="${i}" data-lock="${j}" ${o.locked ? 'checked' : ''}> Lock</label>
-      </li>`).join('')}
-    </ol>
-    <div class="buttons">
-      <button data-suggest="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>${busyKinds.has(q.kind) ? 'Looking up…' : 'Suggest missing options'}</button>
-      ${PLAYER_KINDS.includes(q.kind) ? `<button data-expand="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>Find more on Wikidata</button>` : ''}
-      ${aiAvailable.available ? `<button data-ai-options="${i}" ${aiOptions.get(q.kind)?.state === 'running' || !correct.trim() ? 'disabled' : ''} title="${esc(aiAvailable.label ?? 'The AI')} ranks believable wrong options for this question, knowing the other questions players see">${aiOptions.get(q.kind)?.state === 'done' ? 'Regenerate AI answer suggestions' : 'Suggest answers with AI'}</button>` : ''}
-      ${notes.get(q.kind)?.problem ? `<small class="quiz-note">${esc(notes.get(q.kind).problem)}</small>` : ''}
+    <div class="quiz-answers">
+      <div class="quiz-answers-head"><h3>Answers</h3><small>(select the correct answer)</small>
+        ${aiAvailable.available ? `<button class="outline" data-ai-options="${i}" ${asking === 'running' || !correct.trim() ? 'disabled' : ''} title="${esc(aiAvailable.label ?? 'The AI')} ranks believable wrong options for this question. It gets the facts, wording and options as they are on this page, saved or not, and no video.">${icon('spark')}${asking === 'done' ? 'Regenerate AI answer suggestions' : 'Suggest answers with AI'}</button>` : ''}
+      </div>
+      <ol class="quiz-options" role="radiogroup" aria-label="Correct answer">
+        <li class="correct"><input type="radio" name="qCorrect" checked aria-label="Correct answer">
+          <input data-correct value="${esc(correct)}" aria-label="Correct answer for ${esc(q.prompt)}" placeholder="${esc(FACT_LABELS[q.kind])}">
+          <label class="check" title="Tick once you have checked it. This is the ${esc(FACT_LABELS[q.kind].toLowerCase())} fact."><input type="checkbox" data-correct-verified ${fact?.verified ? 'checked' : ''}> Verified</label></li>
+        ${wrong.map((o, j) => `<li>
+          <input type="radio" name="qCorrect" data-make-correct="${j}" aria-label="Make option ${j + 1} the correct answer" ${o.label.trim() ? '' : 'disabled'}>
+          <input data-q="${i}" data-wrong="${j}" value="${esc(o.label)}" aria-label="Wrong option ${j + 1} for ${esc(q.prompt)}" placeholder="Wrong option ${j + 1}">
+          <small class="badge" title="${esc([badge(o, q.kind), ruleTitles(o, q.kind)].filter(Boolean).join('. '))}">${o.label ? esc(badge(o, q.kind)) : ''}</small>
+          <label class="check"><input type="checkbox" data-q="${i}" data-lock="${j}" ${o.locked ? 'checked' : ''}> Lock</label>
+          <button class="bare" data-clear="${j}" aria-label="Clear wrong option ${j + 1}" title="Clear">${icon('trash')}</button>
+        </li>`).join('')}
+      </ol>
+      <div class="buttons">
+        <button data-suggest="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>${busyKinds.has(q.kind) ? 'Looking up…' : 'Suggest missing options'}</button>
+        ${PLAYER_KINDS.includes(q.kind) ? `<button data-expand="${i}" ${busyKinds.has(q.kind) ? 'disabled' : ''}>Find more on Wikidata</button>` : ''}
+        ${notes.get(q.kind)?.problem ? `<small class="quiz-note">${esc(notes.get(q.kind).problem)}</small>` : ''}
+      </div>
+      ${aiOptionsBlock(q, i)}
     </div>
-    ${aiOptionsBlock(q, i)}
   </div>`;
 }
 /** Labels for the rules authoring.ts applies to years, winners and scores. */
@@ -522,9 +562,11 @@ function folderLabel(id) {
 function previewUrl(pack, episode) {
     return `/quiz/?pack=${encodeURIComponent(pack)}${episode ? `&episode=${encodeURIComponent(episode)}` : ''}`;
 }
-function publishControls() {
-    return `<button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>
-      <p id="qMessage" role="status"></p>`;
+function publishButton() {
+    return `<button id="qPublish" title="${esc(cloud.configured ? `Uploads new clips and the pack to ${cloud.url}` : cloud.error ?? '')}">Publish pack to the cloud</button>`;
+}
+function packPreview() {
+    return !CLOUD && packId !== NEW && packs.some(p => p.id === packId && p.episodes > 0) ? `<a id="qPreviewPack" href="${previewUrl(packId)}" target="_blank" rel="noopener">Preview pack as player</a>` : '';
 }
 /** The publish button's state and the last message; works with or without an episode open. */
 function renderPublish() {
@@ -535,7 +577,10 @@ function renderPublish() {
     const status = document.getElementById('qMessage');
     if (status && message) {
         status.dataset.error = String(message.error);
-        status.innerHTML = esc(message.text) + (message.links ?? []).map(([href, label]) => ` <a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join(' ·');
+        status.innerHTML = esc(message.text) + (message.links ?? []).map(([href, label]) => ` <a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join(' ·') + (message.undo ? ' <button id="qUndoLoad">Undo</button>' : '');
+        const undo = document.getElementById('qUndoLoad');
+        if (undo)
+            undo.onclick = message.undo;
     }
 }
 function renderProblems() {
@@ -558,6 +603,27 @@ function renderProblems() {
     if (leaks)
         leaks.innerHTML = leakWarnings(e.draft).map(w => `<li>Possible giveaway: ${esc(w)}</li>`).join('');
     const s = bridge.state();
+    // The correct answer and the facts table show the same values.
+    const show = (el, value) => { if (el && el !== document.activeElement)
+        el.value = value; };
+    e.draft.facts.forEach((f, i) => {
+        show(body.querySelector(`[data-fact="${i}"][data-key="value"]`), f.value);
+        const box = body.querySelector(`[data-fact="${i}"][data-key="verified"]`);
+        if (box)
+            box.checked = f.verified;
+    });
+    const q = e.draft.questions[current];
+    if (q) {
+        const fact = e.draft.facts.find(f => f.kind === q.kind);
+        show(body.querySelector('[data-correct]'), fact?.value ?? '');
+        const box = body.querySelector('[data-correct-verified]');
+        if (box)
+            box.checked = !!fact?.verified;
+        const ask = body.querySelector('[data-ai-options]');
+        if (ask)
+            ask.disabled = !fact?.value.trim() || aiOptions.get(q.kind)?.state === 'running';
+        body.querySelectorAll('[data-make-correct]').forEach(el => { el.disabled = !q.wrong[Number(el.dataset.makeCorrect)]?.label.trim(); });
+    }
     // Suggestions asked for before a fact or the wording changed may no longer fit.
     body.querySelectorAll('[data-ai-stale]').forEach(el => {
         const q = e.draft.questions[Number(el.dataset.aiStale)];
@@ -569,13 +635,17 @@ function renderProblems() {
 }
 // ---------- Events ----------
 function wirePack() {
-    const out = document.getElementById('qSignOut');
-    if (out)
-        out.onclick = () => void signOut();
+    const rename = document.getElementById('qRenameToggle');
+    if (rename)
+        rename.onclick = () => { renaming = !renaming; render(); document.getElementById('qRename')?.focus(); };
+    const newName = document.getElementById('qRename');
+    if (newName)
+        newName.oninput = () => { renamed.set(packId, newName.value.trim()); renderProblems(); };
     const select = document.getElementById('qPack');
     if (select)
         select.onchange = () => {
             packId = select.value;
+            renaming = false;
             localStorage.setItem('clip-studio-quiz-pack', packId);
             message = null;
             void loadPack();
@@ -590,10 +660,36 @@ function wirePack() {
             renderProblems();
         };
 }
-function goToQuestion(i) {
-    const card = body.querySelector(`.quiz-question[data-q="${i}"]`);
-    card?.scrollIntoView({ block: 'start' });
-    card?.querySelector('[data-key="prompt"]')?.focus({ preventScroll: true });
+function goToQuestion(i, focus = false) {
+    current = i;
+    render();
+    if (focus)
+        body.querySelector('#qPrompt')?.focus();
+}
+/** Puts a saved episode into this clip's draft; the draft it replaces comes back with Undo. */
+function loadSaved(id, text) {
+    const ep = loaded?.pack.episodes.find(x => x.id === id);
+    const e = entry();
+    if (!ep || !e)
+        return;
+    const studio = loaded?.studio.episodes[ep.id];
+    const s = bridge.state();
+    const before = structuredClone({ draft: e.draft, masks: e.masks, answer: e.answer ?? null });
+    const key = keyOf(s);
+    // A chosen answer range only means something in the video it was chosen from.
+    const sameVideo = studio?.sourceTitle === s.sourceTitle;
+    current = 0;
+    update(x => { x.draft = fromEpisode(ep); x.masks = studio?.masks ?? []; x.answer = sameVideo ? studio?.answer : null; }, true);
+    const moved = studio && (!sameVideo || Math.abs((studio.start ?? 0) - s.active.start) > 0.05);
+    message = {
+        text: moved
+            ? `${text} It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.${studio.answer && !sameVideo ? ' Its answer video was a part of that video, so choose one again.' : ''}`
+            : text,
+        error: !!moved,
+        undo: () => { if (keyOf(bridge.state()) !== key)
+            return; message = null; update(x => { Object.assign(x, before); }, true); },
+    };
+    renderProblems();
 }
 function wireEpisode() {
     const field = (id, set) => {
@@ -614,20 +710,12 @@ function wireEpisode() {
     }, true);
     const loadSelect = document.getElementById('qLoad');
     if (loadSelect)
-        loadSelect.onchange = () => {
-            const ep = loaded?.pack.episodes.find(x => x.id === loadSelect.value);
-            if (!ep)
-                return;
-            const studio = loaded?.studio.episodes[ep.id];
-            const s = bridge.state();
-            // A chosen answer range only means something in the video it was chosen from.
-            const sameVideo = studio?.sourceTitle === s.sourceTitle;
-            update(e => { e.draft = fromEpisode(ep); e.masks = studio?.masks ?? []; e.answer = sameVideo ? studio?.answer : null; }, true);
-            message = studio && (studio.sourceTitle !== s.sourceTitle || Math.abs((studio.start ?? 0) - s.active.start) > 0.05)
-                ? { text: `Loaded ${ep.id}. It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.${studio.answer && !sameVideo ? ' Its answer video was a part of that video, so choose one again.' : ''}`, error: true }
-                : { text: `Loaded ${ep.id}.`, error: false };
-            renderProblems();
-        };
+        loadSelect.onchange = () => loadSaved(loadSelect.value, `Loaded ${loadSelect.value}.`);
+    $('qDiscard').onclick = () => { const id = entry()?.draft.id; if (id)
+        loadSaved(id, `Went back to the saved version of ${id}.`); };
+    body.querySelectorAll('[data-section]').forEach(el => {
+        el.querySelector('summary').onclick = () => { sections.set(el.dataset.section, !el.open); };
+    });
     const add = document.getElementById('qAddFact');
     if (add)
         add.onchange = () => update(e => { e.draft.facts.push({ kind: add.value, value: '', source: '', verified: false }); }, true);
@@ -655,16 +743,42 @@ function wireEpisode() {
         const i = entry()?.draft.questions.findIndex(q => q.kind === kind) ?? -1;
         if (i < 0)
             return;
-        goToQuestion(i);
+        goToQuestion(i, true);
         if (usesEngine(entry().draft, kind) && factOf(entry().draft, kind))
             void suggestOptions(i, false);
     };
-    body.querySelectorAll('[data-go-q]').forEach(b => { b.onclick = () => goToQuestion(Number(b.dataset.goQ)); });
+    $('qPrev').onclick = () => goToQuestion(current - 1);
+    $('qNext').onclick = () => goToQuestion(current + 1);
+    $('qGo').onchange = () => goToQuestion(Number($('qGo').value));
+    // The correct answer is the question's fact, so editing it edits the fact.
+    const answerFact = (change) => update(e => {
+        const kind = e.draft.questions[current].kind;
+        let fact = e.draft.facts.find(f => f.kind === kind);
+        if (!fact) {
+            fact = { kind, value: '', source: '', verified: false };
+            e.draft.facts.push(fact);
+        }
+        change(fact);
+    });
+    const correct = body.querySelector('[data-correct]');
+    if (correct)
+        correct.oninput = () => answerFact(f => { f.value = correct.value; });
+    const verified = body.querySelector('[data-correct-verified]');
+    if (verified)
+        verified.onchange = () => answerFact(f => { f.verified = verified.checked; });
+    body.querySelectorAll('[data-make-correct]').forEach(el => {
+        el.onchange = () => update(e => { e.draft = makeCorrect(e.draft, current, Number(el.dataset.makeCorrect)); }, true);
+    });
+    body.querySelectorAll('[data-clear]').forEach(b => {
+        b.onclick = () => update(e => { e.draft.questions[current].wrong[Number(b.dataset.clear)] = { label: '', source: 'designer' }; }, true);
+    });
     body.querySelectorAll('[data-q][data-key]').forEach(el => {
         const handler = () => update(e => {
             const q = e.draft.questions[Number(el.dataset.q)];
-            if (el.dataset.key === 'prompt')
+            if (el.dataset.key === 'prompt') {
                 q.prompt = el.value;
+                $('qPromptCount').textContent = `${el.value.length} / ${PROMPT_LENGTH}`;
+            }
             if (el.dataset.key === 'difficulty')
                 q.difficulty = Number(el.value);
             if (el.dataset.key === 'optional')
@@ -828,13 +942,15 @@ async function saveEpisode() {
             sourceTitle: s.sourceTitle,
             render: { id: s.source, start: s.active.start, end: s.active.end, crop: s.crop, filter: s.filter, hideCaptions: s.hideCaptions, resolution: s.resolution },
             masks: e.masks,
-            originalPadding: ANSWER_PADDING,
+            originalPadding: answerPadding(s.active),
             ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end } } : {}),
         });
         message = {
             text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} clips).`, error: false,
             links: [[String(d.redacted), 'Question clip'], [String(d.original), 'Answer video'], ...(CLOUD ? [] : [[previewUrl(meta.id, e.draft.id), 'Preview as player']])],
         };
+        renamed.delete(packId);
+        renaming = false;
         if (packId === NEW) {
             packId = meta.id;
             localStorage.setItem('clip-studio-quiz-pack', packId);
@@ -971,10 +1087,10 @@ function aiSection() {
             default: return `<div class="buttons"><button id="qAi">Suggest facts and wording</button></div>`;
         }
     })();
-    return `<fieldset class="quiz-ai"><legend>AI helper</legend>
+    return `<div class="quiz-ai">
     <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this clip and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
     ${body}
-  </fieldset>`;
+  </div>`;
 }
 function aiReview(r, at) {
     const e = entry();
@@ -1244,6 +1360,7 @@ document.addEventListener('clipstudio:change', () => {
     lastRange = range;
     if (key !== lastKey) {
         lastKey = key;
+        current = 0;
         message = null;
         drawing = false;
         notes.clear();

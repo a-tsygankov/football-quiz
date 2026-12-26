@@ -75,15 +75,15 @@ try {
     await choose('neutral');
     const neutral = colour();
     await choose('gray');
-    const gray = colour(), controls = document.querySelector('#video').controls;
+    const gray = colour();
     await choose('none');
-    const result = {neutral, gray, controls, hiddenAtNone: look.hidden, controlsAtNone: document.querySelector('#video').controls};
+    const result = {neutral, gray, hiddenAtNone: look.hidden};
     await choose('night');
     return result;
   });
   assert.ok(preview.neutral > 40, 'neutral preview keeps colour: ' + preview.neutral);
   assert.ok(preview.gray <= 3, 'gray preview has no colour: ' + preview.gray);
-  assert.deepEqual([preview.controls, preview.hiddenAtNone, preview.controlsAtNone], [false, true, true]);
+  assert.equal(preview.hiddenAtNone, true);
 
   // Episode masks from the quiz panel fill the preview too, even with no filter.
   const maskPreview = await page.evaluate(async () => {

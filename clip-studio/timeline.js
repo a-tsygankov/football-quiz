@@ -169,12 +169,13 @@ const timeline = (() => {
     segments.splice(i, 1);
     finishEdit(active === seg ? (segments[Math.min(i, segments.length - 1)] || null) : active, 'Deleted ' + episodeName(i) + '.');
     const rows = $('segments').querySelectorAll('.episode-select');
-    (rows[Math.min(i, rows.length - 1)] || $('episodesToggle')).focus();
+    (rows[Math.min(i, rows.length - 1)] || $('addClip')).focus();
   }
 
-  function play(seg) {
+  /** Plays a clip to its end: from its start, or from the picture shown now. */
+  function play(seg, here = false) {
     if (busy || !source) return;
-    setActive(seg);
+    if (!here) setActive(seg);
     preview = seg;
     const monitor = () => {
       if (preview !== seg) return;
@@ -220,14 +221,28 @@ const timeline = (() => {
       const title = document.createElement('strong');
       title.textContent = name;
       const timing = document.createElement('small');
-      timing.textContent = times + ' · ' + (seg.end - seg.start).toFixed(2) + ' s';
+      timing.textContent = clockLabel(seg.start, 1) + ' – ' + clockLabel(seg.end, 1) + ' (' + (seg.end - seg.start).toFixed(1) + ' s)';
+      timing.title = times;
+      const badge = document.createElement('span');
+      badge.className = 'pill';
+      badge.textContent = $('filter').value === 'none' ? 'No filter' : 'Filtered';
       const thumb = document.createElement('span');
       thumb.className = 'episode-thumb';
       thumb.setAttribute('aria-hidden', 'true');
       paintThumbnail(thumb, within(Math.floor((seg.start + seg.end) / (2 * duration) * 16), 0, 15));
-      choice.append(thumb, title, timing);
-      row.append(choice, button('episode-play', '▶', 'Play ' + name, () => play(seg)),
-        button('episode-delete', '×', 'Delete ' + name, () => remove(seg)));
+      choice.append(thumb, title, timing, badge);
+      const player = button('episode-play', '', 'Play ' + name, () => play(seg));
+      player.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
+      const menu = document.createElement('details');
+      menu.className = 'menu';
+      const more = document.createElement('summary');
+      more.setAttribute('aria-label', 'More for ' + name);
+      more.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>';
+      const actions = document.createElement('div');
+      actions.append(button('episode-quiz', 'Quiz questions', 'Quiz questions for ' + name, () => { setActive(seg); showStage('quiz'); }),
+        button('episode-delete', 'Delete clip', 'Delete ' + name, () => remove(seg)));
+      menu.append(more, actions);
+      row.append(choice, player, menu);
       $('segments').append(row);
 
       const part = document.createElement('div');
@@ -387,15 +402,41 @@ const timeline = (() => {
       const center = active ? (active.start + active.end) / 2 : frameTime();
       viewStart = within(center - windowLength() / 2, 0, Math.max(0, duration - windowLength()));
     } else viewStart = 0;
-    $('zoom').setAttribute('aria-pressed', String(magnified));
-    $('zoom').textContent = $('zoom').title = magnified ? 'Show full timeline' : 'Zoom to clip';
-    drawScale();
-    drawTrack();
-    syncPosition();
+    showZoom();
   }
 
-  function syncPosition() {
+  // The slider runs from the whole source (0) to ten frames (100), in equal ratios.
+  const closest = () => Math.min(duration, 10 / fps);
+  function setZoom(value) {
+    if (!source || busy) return;
+    const center = frameTime() >= viewStart && frameTime() <= viewStart + windowLength() ? frameTime() : viewStart + windowLength() / 2;
+    const at = (center - viewStart) / windowLength();
+    magnified = value > 0;
+    viewLength = duration * (closest() / duration) ** (Math.min(100, value) / 100);
+    viewStart = magnified ? within(center - at * windowLength(), 0, Math.max(0, duration - windowLength())) : 0;
+    showZoom();
+  }
+
+  function showZoom() {
+    const level = magnified && closest() < duration ? 100 * Math.log(windowLength() / duration) / Math.log(closest() / duration) : 0;
+    $('zoomRange').value = level;
+    $('zoomRange').setAttribute('aria-valuetext', clockLabel(windowLength(), 1) + ' shown');
+    $('zoom').setAttribute('aria-pressed', String(magnified));
+    $('zoom').textContent = magnified ? 'Fit' : 'Fit clip';
+    $('zoom').title = magnified ? 'Show the full timeline' : 'Zoom to the selected clip';
+    drawScale();
+    drawTrack();
+    syncPosition(false);
+  }
+
+  function syncPosition(follow = true) {
     const now = source ? frameTime() : 0;
+    // Zoomed in, the view moves along with the playhead, but not under a drag.
+    if (follow && magnified && !drag && (now < viewStart - 0.000001 || now > viewStart + windowLength() + 0.000001)) {
+      viewStart = within(now - windowLength() / 2, 0, Math.max(0, duration - windowLength()));
+      drawScale();
+      drawTrack();
+    }
     const fraction = (now - viewStart) / windowLength();
     $('playhead').hidden = !source || fraction < -0.000001 || fraction > 1.000001;
     $('playhead').style.left = within(fraction, 0, 1) * 100 + '%';
@@ -406,7 +447,8 @@ const timeline = (() => {
   function syncBusy() {
     const locked = busy || !source;
     $('undo').disabled = locked || !history.length;
-    $('zoom').disabled = locked;
+    $('quizUndo').disabled = $('undo').disabled;
+    for (const id of ['zoom', 'zoomIn', 'zoomOut', 'zoomRange']) $(id).disabled = locked;
     lane.setAttribute('aria-disabled', String(locked));
     lane.tabIndex = locked ? -1 : 0;
     for (const control of document.querySelectorAll('#segments button, #track button, #exportParts input, #exportParts select')) {
@@ -417,19 +459,22 @@ const timeline = (() => {
 
   function setDrawer(open) {
     $('drawer').hidden = !open;
+    $('episodesToggle').hidden = open;
     $('episodesToggle').setAttribute('aria-expanded', String(open));
   }
 
   function render() {
     if (!segments.includes(active)) active = null;
     $('episodesToggle').textContent = 'Clips & filters (' + segments.length + ')';
+    $('clipCount').textContent = 'Clips (' + segments.length + ')';
+    $('clipPick').replaceChildren(...segments.map((seg, i) => new Option(episodeName(i), seg.id)));
     renderList();
     drawTrack();
     drawScale();
     lane.setAttribute('aria-valuemax', String(Math.max(0, frameCount - 1)));
     updateLength();
     updateSelection();
-    syncPosition();
+    syncPosition(false);
     syncBusy();
     announce();
     saveClips();
@@ -464,8 +509,9 @@ const timeline = (() => {
     magnified = false;
     viewStart = 0;
     viewLength = 0;
+    $('zoomRange').value = 0;
     $('zoom').setAttribute('aria-pressed', 'false');
-    $('zoom').textContent = $('zoom').title = 'Zoom to clip';
+    $('zoom').textContent = 'Fit clip';
     feedback('');
   }
 
@@ -550,18 +596,28 @@ const timeline = (() => {
   lane.setAttribute('aria-label', 'Timeline playhead');
   $('whole').onclick = () => replaceAll([0, duration]);
   $('replace').onclick = () => replaceAll(inputRange());
-  $('add').onclick = add;
+  $('add').onclick = $('addClip').onclick = add;
   $('cut').onclick = cut;
-  $('undo').onclick = undo;
+  $('undo').onclick = $('quizUndo').onclick = undo;
   $('zoom').onclick = toggleZoom;
-  $('episodesToggle').onclick = () => {
-    setDrawer($('drawer').hidden);
-    preference('clip-studio-sidebar', $('drawer').hidden ? 'hidden' : 'open');
+  $('zoomRange').oninput = () => setZoom(Number($('zoomRange').value));
+  $('zoomIn').onclick = () => setZoom(Number($('zoomRange').value) + 10);
+  $('zoomOut').onclick = () => setZoom(Math.max(0, Number($('zoomRange').value) - 10));
+  for (const [id, open] of [['episodesToggle', true], ['drawerClose', false]]) $(id).onclick = () => {
+    setDrawer(open);
+    preference('clip-studio-sidebar', open ? 'open' : 'hidden');
+    $(open ? 'drawerClose' : 'episodesToggle').focus();
   };
+  $('clipPick').onchange = () => setActive(segments.find(s => s.id === $('clipPick').value));
+  // Menus close when something in them is chosen, or on a click elsewhere.
+  document.addEventListener('click', event => {
+    for (const menu of document.querySelectorAll('details.menu[open]'))
+      if (!menu.contains(event.target) || event.target.closest('button')) menu.open = false;
+  });
   $('episodesToggle').setAttribute('aria-controls', 'drawer');
   // The sidebar starts open where there is room beside the picture, or as it was left.
   setDrawer(preference('clip-studio-sidebar') ? preference('clip-studio-sidebar') === 'open' && innerWidth > 650 : innerWidth >= 1100);
-  return {render, reset, bringBack, playActive: () => active && play(active), syncPosition, syncBusy, activeEpisode};
+  return {render, reset, bringBack, playActive: here => active && play(active, here), syncPosition, syncBusy, activeEpisode};
 })();
 
 function renderSegments() { timeline.render(); }

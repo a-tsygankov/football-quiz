@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addQuestion, answerProblem, answerRange, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -35,10 +35,23 @@ test('the answer video is the chosen range, else the clip with 2 s around it', (
   assert.deepEqual(answerRange({start: 5, end: 12}, null, 30), {start: 3, end: 14});
   assert.deepEqual(answerRange({start: 1, end: 29}, undefined, 30), {start: 0, end: 30});
   assert.deepEqual(answerRange({start: 5, end: 12}, {start: 20, end: 24}, 30), {start: 20, end: 24});
+  // Clips near the 60 s limit get less, so that they can still be saved.
+  for (const length of [56, 58.04, 59.96, 60]) assert.equal(answerProblem(answerRange({start: 10, end: 10 + length}, null, 90), 90), null, `${length} s`);
+  assert.equal(answerRange({start: 10, end: 70}, null, 90).start, 10);
   assert.equal(answerProblem({start: 20, end: 24}, 30), null);
   assert.equal(answerProblem({start: 0, end: 60}, 90), null);
   for (const [range, message] of [[{start: null, end: 4}, /Set the start/], [{start: 20, end: 31}, /outside/], [{start: -1, end: 3}, /outside/], [{start: 4, end: 4}, /ends before/], [{start: 0, end: 62}, /longer than 60/]])
     assert.match(answerProblem(range, 90 - (range.end === 31 ? 60 : 0)), message);
+});
+
+test('choosing another answer swaps it with the fact, which must be checked again', () => {
+  const d = generateQuestions(filled()), i = d.questions.findIndex(q => q.kind === 'year');
+  const old = d.facts.find(f => f.kind === 'year').value, label = d.questions[i].wrong[1].label;
+  const next = makeCorrect(d, i, 1);
+  assert.deepEqual(next.facts.find(f => f.kind === 'year'), {kind: 'year', value: label, source: '', verified: false});
+  assert.equal(next.questions[i].wrong[1].label, old);
+  assert.equal(d.facts.find(f => f.kind === 'year').value, old, 'the draft before is untouched');
+  assert.equal(makeCorrect({...d, questions: [{...d.questions[i], wrong: []}]}, 0, 2).questions[0].wrong.length, 0, 'an empty option cannot be the answer');
 });
 
 test('a question can be added for any fact, once', () => {
