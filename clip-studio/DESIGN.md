@@ -4,7 +4,11 @@
 
 **Identity.** Dark slate surfaces (`--bg #10161e`, `--panel #17212b`, `--edge #344454`), text `#eef3f6`, muted `#abb9c6` and the mint accent `#82ebbd` for primary actions and the brand line. Problems and masks use amber `#ffd9a8`, errors `#ffb9ad`. The system UI font is 14 px.
 
-**Layout.** The page is one screen high. Collapsible folds sit on top (Import, Finish & export, Quiz questions). Below them come the picture, then the timeline and transport. An open fold scrolls inside at most 47% of the viewport height, so the picture stays visible for drawing masks.
+**Layout.** The page is one screen high. A tab row holds the four stages: Import, Cut clips, Quiz questions and Export. Switching only shows and hides, so the source, clips, filters and drafts stay. A header button hides the whole row and returns its height to the picture; the header then names the open stage. Cut clips has the picture, a 260 px sidebar with the clips and the filters under them, then the timeline and transport. The sidebar can be closed. Quiz questions puts the form beside the picture, or below it under 900 px, and keeps the timeline to pick clips. The tab row and sidebar states are remembered per browser.
+
+**Filters.** The Preview filters switch, in the sidebar, or above the timeline while the sidebar is closed, changes the preview only and turns amber while off. Exports and quiz clips always use the chosen filters. The Export tab says which ones.
+
+**Words.** Clip Studio says clip. Quiz Arena, pack files and server messages say episode.
 
 **Quiz panel.** Pack choice comes first, then the episode (id, event, intro, reveal) beside the facts table, then question cards, masks and Save. Every question card shows the correct option from its fact, outlined in mint, next to three wrong-option inputs. Each input has a source badge (designer, or suggested plus its rule ids) and a Lock checkbox. Save stays disabled while the problems list names what is missing, in plain words. Render progress uses the editor's shared operation bar.
 

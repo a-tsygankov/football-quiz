@@ -27,13 +27,12 @@ try {
   await page.locator('#end').fill('3');
   await page.locator('#add').click();
 
-  const panel = page.locator('#quizPanel');
-  await panel.locator('summary').click();
-  await page.locator('#quizSummary').filter({hasText: 'Episode 01 · 0 questions · draft'}).waitFor();
+  await page.locator('#tabQuiz').click();
+  await page.locator('#quizSummary').filter({hasText: 'Clip 01 · 0 questions · draft'}).waitFor();
   await page.locator('#qPack').selectOption('__new__');
   await page.getByLabel('New pack title').fill(title);
   await page.getByText(`Folder: quiz-packs/${packId}`).waitFor();
-  await page.getByLabel('Episode id').fill('test-goal');
+  await page.getByLabel('Clip id').fill('test-goal');
   await page.getByLabel('Reveal line').fill('Test scorer, 1998 test final.');
 
   const fact = async (label, value) => {
@@ -150,11 +149,11 @@ try {
   await page.locator('#track .active .trim-handle.end').focus();
   await page.keyboard.press('ArrowLeft');
   await legend.filter({hasText: '0:01.00–0:02.96'}).waitFor();
-  assert.equal(await page.getByLabel('Episode id').inputValue(), 'test-goal');
+  assert.equal(await page.getByLabel('Clip id').inputValue(), 'test-goal');
   assert.equal(await page.locator('.quiz-mask').count(), 1);
   await page.locator('#undo').click();
   await legend.filter({hasText: '0:01.00–0:03.00'}).waitFor();
-  assert.equal(await page.getByLabel('Episode id').inputValue(), 'test-goal');
+  assert.equal(await page.getByLabel('Clip id').inputValue(), 'test-goal');
 
   // A reload keeps the clips and drafts; drafts stored by editors before 0.18 are found by their range.
   await page.evaluate(() => {
@@ -164,10 +163,10 @@ try {
   });
   await page.reload();
   await page.locator('#file').setInputFiles(fixture);
-  await page.locator('#timelineStatus').filter({hasText: 'Brought back 1 episode from last time.'}).waitFor();
-  await panel.locator('summary').click();
+  await page.locator('#timelineStatus').filter({hasText: 'Brought back 1 clip from last time.'}).waitFor();
+  await page.locator('#tabQuiz').click();
   await legend.filter({hasText: '0:01.00–0:03.00'}).waitFor();
-  assert.equal(await page.getByLabel('Episode id').inputValue(), 'test-goal');
+  assert.equal(await page.getByLabel('Clip id').inputValue(), 'test-goal');
   assert.equal(await page.locator('.quiz-mask').count(), 1);
   assert.equal(await page.locator('#qPack').inputValue(), '__new__');
   await page.getByLabel('New pack title').fill(title);
@@ -178,8 +177,8 @@ try {
   assert.equal(entry.draft.id, 'test-goal');
   assert.equal(entry.masks[0].questionId, 'scorer');
 
-  await page.getByRole('button', {name: 'Render and save episode'}).click();
-  await page.locator('#qMessage').filter({hasText: `Saved test-goal to ${title} (1 episodes).`}).waitFor({timeout: 120000});
+  await page.getByRole('button', {name: 'Render and save clip'}).click();
+  await page.locator('#qMessage').filter({hasText: `Saved test-goal to ${title} (1 clips).`}).waitFor({timeout: 120000});
   await page.locator('#qPack').filter({has: page.locator(`option[value="${packId}"]`)}).waitFor();
   assert.equal(await page.locator('#qPack').inputValue(), packId);
 
@@ -212,7 +211,7 @@ try {
   if (!process.env.QUIZ_CLOUD_URL) {
     await publish.click();
     await page.locator('#qMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
-    assert.ok(await page.getByRole('button', {name: 'Render and save episode'}).isEnabled());
+    assert.ok(await page.getByRole('button', {name: 'Render and save clip'}).isEnabled());
   }
 
   // After a restart there is no footage, but a saved pack can still be published.
