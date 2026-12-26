@@ -1224,6 +1224,27 @@ main.drawing #answerPane {
 .quiz-facts tbody th {
   white-space: nowrap;
 }
+.quiz-facts td {
+  vertical-align: top;
+}
+.quiz-facts tbody th {
+  vertical-align: top;
+  padding-top: 11px;
+}
+.quiz-facts td:last-child {
+  padding-top: 11px;
+}
+.fact-ai {
+  display: block;
+  margin: 2px 0 4px;
+  color: var(--muted);
+}
+.fact-ai[hidden] {
+  display: none;
+}
+.fact-ai[data-confidence="low"] {
+  color: var(--warn);
+}
 .quiz-masks,
 .quiz-ai {
   display: grid;

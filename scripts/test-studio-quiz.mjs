@@ -22,6 +22,9 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   // The AI helper's availability depends on the machine; the test fakes the service's answers.
   await page.route('**/quiz/studio/ai', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({available: true, model: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini'})}));
+  // Opening a clip asks the AI for its facts; here it finds none.
+  const noFacts = {eventType: 'goal', facts: [], intro: '', reveal: '', prompts: [], picks: [], notes: '', model: 'gemini-3.8-flash'};
+  await page.route('**/quiz/studio/ai/suggest', route => route.fulfill({contentType: 'application/json', body: JSON.stringify(noFacts)}));
   await page.goto('/?engine=service');  // these checks cover the service renderer
   await page.locator('#file').setInputFiles(fixture);
   await page.locator('#sourceTitle').filter({hasText: 'Studio Fixture'}).waitFor();
@@ -57,6 +60,7 @@ try {
   const [left, right] = [await page.locator('#questionCard').boundingBox(), await page.locator('#answerPane').boundingBox()];
   assert.ok(right.x > left.x + left.width && Math.abs(left.width - right.width) < 2 && left.y === right.y, JSON.stringify([left, right]));
 
+  await page.locator('#qFactsStatus').filter({hasText: 'The AI found nothing to fill in.'}).waitFor();
   await page.locator('#qPack').selectOption('__new__');
   await page.getByLabel('New pack title').fill(title);
   await page.getByText(`Folder: quiz-packs/${packId}`).waitFor();
@@ -123,7 +127,7 @@ try {
       picks: [{kind: 'scorer', options: pool.slice(3, 6).map(label => ({label, why: 'A forward from the same tournament', inPool: true}))}], notes: '', model: 'gemini-3.8-flash', frames: [1.25, 1.75, 2.25, 2.75]})}).catch(() => {});
   });
   await page.locator('[data-section="ai"] > summary').click();
-  await page.getByRole('button', {name: 'Suggest facts and wording'}).click();
+  await page.getByRole('button', {name: 'Ask again', exact: true}).click();
   await page.getByText('Looking at four frames and the title').waitFor();
   await page.getByRole('button', {name: 'Cancel'}).click();
   await page.getByText('Cancelled. Nothing was changed.').waitFor();
@@ -377,6 +381,76 @@ try {
   await player.getByText('Who scored?').waitFor();
   await player.locator('#clip').waitFor();
   assert.match(await player.locator('#clip').getAttribute('src'), /redacted/);
+
+  // The AI helper fills in the facts of a clip by itself, once, and leaves typed ones alone.
+  const auto = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
+  auto.on('pageerror', error => errors.push(error.message));
+  await auto.route('**/quiz/studio/ai', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({available: true, model: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini'})}));
+  const asked = [];
+  let answer;
+  const waiting = new Promise(r => { answer = r; });
+  await auto.route('**/quiz/studio/ai/suggest', async route => {
+    asked.push(route.request().postDataJSON());
+    if (asked.length === 1) await waiting;
+    if (asked.length === 3) return route.fulfill({status: 502, contentType: 'application/json', body: JSON.stringify({error: 'Gemini is rate limiting this key.', retry: true})});
+    const fact = (kind, value, confidence, evidence) => ({kind, value, confidence, evidence});
+    await route.fulfill({contentType: 'application/json', body: JSON.stringify({...noFacts, eventType: 'save', reveal: 'Benfica at the Parc des Princes.', facts: [
+      fact('competition', 'UEFA Champions League', 'high', 'Starball at the feet of the ball carrier.'), fact('home-team', 'Paris Saint-Germain', 'high', 'Home kit and stadium branding.'),
+      fact('away-team', 'Benfica', 'medium', 'Red kit with the Sagres sponsor.'), fact('goalkeeper', 'Gianluigi Donnarumma', 'low', 'From memory.'), fact('year', '2022', 'low', 'From memory.')]})});
+  });
+  await auto.goto('/?engine=service');
+  await auto.locator('#file').setInputFiles(fixture);
+  await auto.locator('#sourceTitle').filter({hasText: 'Studio Fixture'}).waitFor();
+  for (const [from, to] of [['0', '1'], ['2', '3'], ['4', '5']]) {
+    await auto.locator('#start').fill(from);
+    await auto.locator('#end').fill(to);
+    await auto.locator('#add').click();
+  }
+  await auto.waitForTimeout(1200);
+  assert.equal(asked.length, 0, 'cutting clips asks nothing');
+  // Stepping past a clip does not send a request for it.
+  await auto.locator('#tabQuiz').click();
+  await auto.locator('#clipPick').selectOption({index: 0});
+  await auto.locator('#qFactsStatus').filter({hasText: 'Gemini is looking at the clip'}).waitFor();
+  assert.deepEqual([asked[0].eventType, asked[0].eventChosen, asked[0].facts], ['goal', false, []]);
+  // The answer arrives while the designer types: the field, cursor and text stay.
+  const year = auto.getByLabel('Year', {exact: true});
+  await year.pressSequentially('201');
+  answer();
+  await auto.locator('#qFactsStatus').filter({hasText: 'AI filled in 3 facts.'}).waitFor();
+  await auto.keyboard.type('9');
+  assert.equal(await year.inputValue(), '2019');
+  assert.equal(await auto.locator('#qEvent').inputValue(), 'save');
+  assert.equal(await auto.getByLabel('Teams (A v B)', {exact: true}).inputValue(), 'Paris Saint-Germain v Benfica');
+  assert.equal(await auto.getByLabel('Goalkeeper', {exact: true}).inputValue(), 'Gianluigi Donnarumma');
+  assert.equal(await auto.getByLabel('Competition', {exact: true}).inputValue(), 'UEFA Champions League');
+  assert.equal(await auto.locator('[data-key="verified"]:checked').count(), 0);
+  assert.equal(await auto.locator('.fact-ai').count(), 3);
+  if (process.env.SHOTS) { await auto.locator('.quiz-facts').scrollIntoViewIfNeeded(); await auto.screenshot({path: `${process.env.SHOTS}/ai-facts.png`}); }
+  // An edited fact is the designer's.
+  await auto.getByLabel('Goalkeeper', {exact: true}).fill('Odysseas Vlachodimos');
+  assert.equal(await auto.locator('.fact-ai:visible').count(), 2);
+  // Questions still come from the facts.
+  await auto.route('**/quiz/studio/catalog/lookup', route => route.fulfill({status: 502, contentType: 'application/json', body: JSON.stringify({error: 'offline (test)'})}));
+  await auto.getByRole('button', {name: 'Build questions from facts'}).click();
+  assert.equal(await auto.locator('#qGo option').count(), 3);
+  // Asking again replaces only what the AI wrote; an event the designer picks is kept and asked about.
+  await auto.locator('#clipPick').selectOption({index: 1});
+  await auto.locator('#qEvent').selectOption('penalty');
+  await auto.locator('#qFactsStatus').filter({hasText: 'AI filled in'}).waitFor();
+  assert.deepEqual([asked.length, asked[1].eventType, asked[1].eventChosen], [2, 'penalty', true]);
+  assert.equal(await auto.locator('#qEvent').inputValue(), 'penalty');
+  // A failure is explained and is not repeated by itself.
+  await auto.locator('#clipPick').selectOption({index: 2});
+  await auto.locator('#qFactsStatus[data-error="true"]').filter({hasText: 'rate limiting'}).waitFor();
+  // Clips that had their turn are not sent again.
+  await auto.locator('#clipPick').selectOption({index: 0});
+  await auto.waitForTimeout(1200);
+  await auto.locator('#clipPick').selectOption({index: 2});
+  await auto.waitForTimeout(1200);
+  assert.equal(asked.length, 3);
+  assert.equal(await auto.getByLabel('Goalkeeper', {exact: true}).count(), 0);
+  await auto.close();
 
   assert.deepEqual(errors, []);
   console.log('Clip Studio quiz authoring passed');

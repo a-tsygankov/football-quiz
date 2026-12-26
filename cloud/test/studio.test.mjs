@@ -173,14 +173,16 @@ test('the AI helper asks Gemini with the shared instructions and checks the answ
   assert.match(sent.body.contents[0].parts[0].text, /The correct answer is: 1998/);
   assert.equal(sent.body.generationConfig.responseJsonSchema.properties.options.items.properties.label.type, 'string');
 
-  outbound.reply = JSON.stringify({facts: [{kind: 'year', value: '1998', confidence: 'high', evidence: 'scoreboard'}], intro: 'x', reveal: 'y', prompts: [],
+  outbound.reply = JSON.stringify({eventType: 'save', facts: [{kind: 'year', value: '1998', confidence: 'high', evidence: 'scoreboard'}], intro: 'x', reveal: 'y', prompts: [],
     picks: [{kind: 'scorer', options: [{label: 'Marc Overmars', why: 'Dutch winger'}, {label: 'Dennis Bergkamp', why: 'answer'}]}], notes: ''});
   const frames = [{t: 1, data: '/9j/' + 'A'.repeat(40)}];
-  const s = await send('/quiz/studio/ai/suggest', {sourceTitle: 'Best Goals', facts: [{kind: 'scorer', value: 'Dennis Bergkamp'}], questions: [{kind: 'scorer', prompt: 'Who scored?'}],
+  const s = await send('/quiz/studio/ai/suggest', {sourceTitle: 'Best Goals', eventType: 'goal', eventChosen: false, facts: [{kind: 'scorer', value: 'Dennis Bergkamp'}], questions: [{kind: 'scorer', prompt: 'Who scored?'}],
     pools: {scorer: {open: false, candidates: [{label: 'Marc Overmars'}]}}, start: 1, end: 3, frames});
   const sd = await s.json();
   assert.equal(s.status, 200, JSON.stringify(sd));
   assert.deepEqual(sd.picks[0].labels, ['Marc Overmars']);
+  assert.equal(sd.eventType, 'save');
+  assert.match(outbound.gemini.at(-1).body.contents[0].parts.at(-1).text, /Event type: goal \(the form's default/);
   assert.equal(outbound.gemini.at(-1).body.contents[0].parts[0].inlineData.mimeType, 'image/jpeg');
   assert.equal((await send('/quiz/studio/ai/suggest', {frames: [{t: 1, data: 'not-a-jpeg'}]})).status, 400);
   assert.equal((await send('/quiz/studio/ai/options', {...body, facts: []})).status, 400);

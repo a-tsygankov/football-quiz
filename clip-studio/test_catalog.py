@@ -113,6 +113,9 @@ class AiSanitizeTest(unittest.TestCase):
              'picks':[{'kind':'scorer','labels':['ruud gullit','Lionel Messi','Dennis Bergkamp','Marc Overmars'],'reason':'Dutch forwards'}],'notes':''}
         out=ai_helper.sanitize(raw,d)
         self.assertEqual([f['kind'] for f in out['facts']],['scorer'])
+        self.assertNotIn('eventType',out)
+        self.assertEqual(ai_helper.sanitize({**raw,'eventType':'save'},d)['eventType'],'save')
+        self.assertNotIn('eventType',ai_helper.sanitize({**raw,'eventType':'corner'},d))
         self.assertEqual(out['picks'][0]['labels'],['Ruud Gullit','Marc Overmars'])
         self.assertEqual(out['prompts'],[{'kind':'scorer','prompt':'Who scored this one?'}])
 
@@ -138,6 +141,8 @@ class AiSanitizeTest(unittest.TestCase):
         self.assertIn('Marc Overmars (FW; Netherlands; fame 4/5)',text)
         self.assertIn('Options now: Netherlands v Argentina | Brazil v Argentina',text)
         self.assertIn('open: pick from these or write your own',text)
+        self.assertNotIn("form's default",text)
+        self.assertIn("Event type: goal (the form's default",ai_helper.build_prompt({**d,'eventType':'goal','eventChosen':False},[(1.0,'x')])[-1]['text'])
         self.assertIn('as famous as the correct answer',ai_helper.SYSTEM)
 
     def test_options_keep_the_designers_choices_and_check_concerns(self):

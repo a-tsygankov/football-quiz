@@ -23,6 +23,7 @@ GEMINI_KEY = ('Add your Gemini API key to clip-studio/ai.local.env as GEMINI_API
 SPEC_FILE = Path(__file__).resolve().parent.parent / 'quiz-arena' / 'rules' / 'ai-helper.json'
 SPEC = json.loads(SPEC_FILE.read_text(encoding='utf-8'))
 FACT_KINDS = SPEC['factKinds']
+EVENT_TYPES = SPEC['eventTypes']
 SIGN_IN = 'Sign in for the AI helper: run "ant auth login" (or set ANTHROPIC_API_KEY), then restart the service.'
 # Kinds whose wrong options are people or teams from the catalog; the others are values (years, scores, names of things).
 PERSON_KINDS = {'scorer', 'assister', 'goalkeeper', 'shooter', 'player'}
@@ -105,7 +106,7 @@ def context_lines(d):
         questions.append(f"- {q['kind']}: {q.get('prompt', '')}" + (f" Options now: {' | '.join(options)}" if options else ''))
     return [
         f"Source video title: {d.get('sourceTitle') or '(none)'}",
-        f"Event type: {d.get('eventType', 'goal')}",
+        f"Event type: {d.get('eventType', 'goal')}" + (" (the form's default, not chosen by the designer)" if d.get('eventChosen') is False else ''),
         *([f"Intro players see: {d['intro']}"] if str(d.get('intro') or '').strip() else []),
         'Facts the designer entered (correct answers):', *(known or ['- none']),
         'Questions players see together:', *(questions or ['- none yet']),
@@ -388,7 +389,8 @@ def sanitize(raw, d):
             picks.append({'kind': kind, 'options': options, 'labels': [o['label'] for o in options]})
     asked = {q['kind'] for q in d.get('questions', [])}
     prompts = [{'kind': p['kind'], 'prompt': str(p['prompt']).strip()[:80]} for p in raw.get('prompts', []) if p.get('kind') in asked and str(p.get('prompt', '')).strip()]
-    return {'facts': facts, 'intro': str(raw.get('intro', '')).strip()[:160], 'reveal': str(raw.get('reveal', '')).strip()[:300],
+    event = {'eventType': raw['eventType']} if raw.get('eventType') in EVENT_TYPES else {}
+    return {**event, 'facts': facts, 'intro': str(raw.get('intro', '')).strip()[:160], 'reveal': str(raw.get('reveal', '')).strip()[:300],
             'prompts': prompts, 'picks': picks, 'notes': str(raw.get('notes', '')).strip()[:400]}
 
 

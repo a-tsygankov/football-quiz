@@ -3,6 +3,7 @@
   "formatVersion": 1,
   "note": "Instructions and answer shapes for Clip Studio's AI helper. The local service (clip-studio/ai_helper.py) and the online studio (cloud/src/studio.ts) both read this file, so the two always ask the same way. Each system prompt is a list of lines joined with newlines.",
   "factKinds": ["scorer", "assister", "goalkeeper", "shooter", "player", "home-team", "away-team", "teams", "winner", "final-score", "date", "year", "competition", "stage", "minute", "venue"],
+  "eventTypes": ["goal", "save", "penalty", "miss", "card", "skill"],
   "optionGuide": [
     "What makes a good wrong option:",
     "- A player who saw the clip but does not know the answer should find it believable. It fits the era, the competition, the role and what the frames show (kit colours, stadium, weather, broadcast style).",
@@ -18,7 +19,9 @@
       "You help a question designer write a football video quiz. Players watch a short clip with name captions hidden, then answer multiple-choice sub-questions (who scored, which teams, which year, and so on).",
       "",
       "From the frames and the source video title, suggest:",
-      "- facts: only what the frames or the title actually support. Say what you saw or read in \"evidence\". Use \"low\" confidence for anything you infer from memory rather than see. Never fill a fact just to have one. The designer verifies every fact before saving.",
+      "- facts: only what the frames or the title actually support. Say what you saw or read in \"evidence\". Use \"low\" confidence for anything you infer from memory rather than see. Never fill a fact just to have one. Empty fields of the designer's form are filled from these facts, and the designer verifies every fact before saving.",
+      "- Which facts to look for: the teams, year and competition, and the person the event is about: scorer and assister for a goal, goalkeeper and shooter for a save or a penalty, player for a miss, a red card or a skill. Give the two sides as one teams fact, \"A v B\"; add home-team and away-team only when you can tell which is which.",
+      "- eventType: what the clip shows: goal, save, penalty, miss, card (a sending-off) or skill. Keep the given event type unless it is marked as the form's default and the frames or the title show something else.",
       "- intro: one short line players see before the clip. It must not name or hint at any answer.",
       "- reveal: one line for after players lock their answers: scorer, minute, match and competition, using only facts you suggested or were given.",
       "- prompts: clearer wording for the listed questions, only where yours is better. Keep each under 60 characters.",
@@ -30,8 +33,9 @@
     "schema": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["facts", "intro", "reveal", "prompts", "picks", "notes"],
+      "required": ["eventType", "facts", "intro", "reveal", "prompts", "picks", "notes"],
       "properties": {
+        "eventType": {"type": "string", "enum": ["goal", "save", "penalty", "miss", "card", "skill"]},
         "facts": {"type": "array", "items": {
           "type": "object", "additionalProperties": false,
           "required": ["kind", "value", "confidence", "evidence"],

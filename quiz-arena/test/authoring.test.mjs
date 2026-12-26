@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {applyAiFacts, isUntouched, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -141,4 +141,33 @@ test('option ids stay unique when labels slug alike', () => {
   d.questions[0].wrong = ['Dennis-Bergkamp!', 'dennis bergkamp jr', 'X'].map(label => ({label, source: 'designer'}));
   const ids = toEpisode(d).questions[0].options.map(o => o.id);
   assert.equal(new Set(ids).size, 4);
+});
+
+const ai = (kind, value, confidence = 'high') => ({kind, value, confidence, evidence: `saw ${value}`});
+const values = d => Object.fromEntries(d.facts.filter(f => f.value).map(f => [f.kind, f.value]));
+
+test('AI facts fill an empty form unverified, and home and away become the teams', () => {
+  const d = emptyDraft('goal', 'x');
+  const out = applyAiFacts(d, {eventType: 'save', facts: [ai('competition', 'UEFA Champions League'), ai('home-team', 'Paris Saint-Germain'), ai('away-team', 'Benfica', 'medium'), ai('goalkeeper', 'Gianluigi Donnarumma', 'low'), ai('year', 'about 2022')]}, {fresh: true, eventChosen: false});
+  assert.equal(out.eventType, 'save');
+  assert.deepEqual(out.facts.slice(0, 5).map(f => f.kind), TEMPLATES.save.map(t => t.kind));
+  assert.deepEqual(values(out), {goalkeeper: 'Gianluigi Donnarumma', teams: 'Paris Saint-Germain v Benfica', competition: 'UEFA Champions League'});
+  assert.ok(out.facts.every(f => !f.verified));
+  assert.equal(out.facts.find(f => f.kind === 'teams').ai.confidence, 'medium');
+  assert.ok(isUntouched(d) && !isUntouched(out), 'the given draft is not changed');
+  // The note about the AI stays in the editor.
+  assert.ok(toEpisode(out).facts.every(f => !('ai' in f)));
+});
+
+test('AI facts never replace typed or verified facts, the chosen event, or add rows to a started form', () => {
+  const d = emptyDraft('goal', 'x');
+  d.facts.find(f => f.kind === 'scorer').value = 'Dennis Bergkamp';
+  const first = applyAiFacts(d, {eventType: 'save', facts: [ai('scorer', 'Marc Overmars'), ai('year', '1997'), ai('winner', 'Netherlands'), ai('venue', 'Marseille')]}, {fresh: false});
+  assert.equal(first.eventType, 'goal');
+  assert.deepEqual(values(first), {scorer: 'Dennis Bergkamp', year: '1997', winner: 'Netherlands'});
+  first.facts.find(f => f.kind === 'winner').verified = true;
+  // Asking again corrects only what the AI filled in and nobody checked.
+  assert.deepEqual(values(applyAiFacts(first, {facts: [ai('year', '1998'), ai('winner', 'Argentina')]})), {scorer: 'Dennis Bergkamp', year: '1998', winner: 'Netherlands'});
+  assert.equal(applyAiFacts(emptyDraft('goal'), {eventType: 'save', facts: []}, {fresh: true, eventChosen: true}).eventType, 'goal');
+  assert.deepEqual(values(applyAiFacts(emptyDraft('save'), {facts: [ai('year', '1998'), ai('goalkeeper', 'Edwin van der Sar')]}, {only: ['goalkeeper']})), {goalkeeper: 'Edwin van der Sar'});
 });
