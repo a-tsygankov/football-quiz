@@ -422,7 +422,7 @@ function stateText(e: Entry): string {
   if (state === 'online') return 'Uploaded: players get this version';
   if (!cloud.configured) return 'Ready, but uploading is not set up';
   const others = waitingClips(loaded?.studio, e.draft.id);
-  return (loaded?.studio.published?.episodes?.[e.draft.id] !== undefined ? 'Ready to upload: replaces the version online' : 'Ready to upload')
+  return (loaded?.pack.episodes.some(x => x.id === e.draft.id) ? `Ready to upload: replaces ${e.draft.id} in this pack` : 'Ready to upload')
     + (others.length ? `. Also uploads ${others.length === 1 ? `the saved clip ${others[0]}` : `${others.length} other saved clips`}` : '');
 }
 

@@ -448,7 +448,7 @@ try {
   assert.equal(JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8')).episodes[0].reveal, 'Uploaded in one step.');
   // An edit makes it ready again.
   await uploading.getByLabel('Reveal line').fill('Edited.');
-  await state.filter({hasText: 'Ready to upload: replaces the version online'}).waitFor();
+  await state.filter({hasText: 'Ready to upload: replaces test-goal in this pack'}).waitFor();
   await uploading.close();
 
   // Publishing without a cloud address explains how to set it up and leaves the pack alone.

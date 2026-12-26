@@ -284,4 +284,4 @@ The owner could not tell when a question could be uploaded, and had to save, ope
 
 ## Editor 0.26.1, Quiz Arena 0.25.1: a failed upload stays in view
 
-A failed save or upload was only reported in the message below the questions, which can be scrolled out of sight, while the line beside the button went back to "Ready to upload". That line now shows the failure until the next edit or try.
+A failed save or upload was only reported in the message below the questions, which can be scrolled out of sight, while the line beside the button went back to "Ready to upload". That line now shows the failure until the next edit or try. It also names the clip an upload would replace, whenever the pack already holds one with the same id, so a new clip never takes an old one's place unnoticed.
