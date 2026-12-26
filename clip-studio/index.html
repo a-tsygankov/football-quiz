@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.23.0" />
+    <link rel="stylesheet" href="editor.css?v=0.24.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -48,7 +48,7 @@
         <div class="header-actions">
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.23.0</span></small
+          ><small>v<span id="editorVersion">0.24.0</span></small
           ><details id="account" class="menu" hidden>
             <summary aria-label="Account" title="Account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
             <div><small id="accountText"></small><button id="qSignOut" type="button">Sign out</button></div>
@@ -128,9 +128,15 @@
                   max="99999"
                   value="1"
               /></label>
+              <label class="check"
+                ><input id="exportAnswers" type="checkbox" checked /> Add an
+                answer reveal video for each clip</label
+              >
               <p id="exportLook"></p>
               <p>
                 Silent H.264 MP4 · up to 60 seconds of kept footage per render.
+                Answer videos have no filter or masks and are always separate
+                files.
               </p>
               <div class="buttons">
                 <button id="export">Render all as one MP4</button
@@ -353,9 +359,9 @@
       </section>
       </div>
     </main>
-    <script src="editor.js?v=0.23.0"></script>
-    <script src="timeline.js?v=0.23.0"></script>
-    <script src="answer.js?v=0.23.0"></script>
+    <script src="editor.js?v=0.24.0"></script>
+    <script src="timeline.js?v=0.24.0"></script>
+    <script src="answer.js?v=0.24.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -395,6 +401,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.23.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.24.0"></script>
   </body>
 </html>
