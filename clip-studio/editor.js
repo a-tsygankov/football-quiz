@@ -191,7 +191,7 @@ function validateUrl() {
         : "Valid YouTube link · ready to import.",
     !!$("url").value && !valid,
   );
-  $("load").disabled = busy || !!link || !valid || !allowed;
+  $("load").disabled = busy || (!!link && !link.id) || !valid || !allowed;
   return valid && allowed;
 }
 function setBusy(value) {
@@ -415,11 +415,11 @@ function askSignIn() {
 async function sendLink(url) {
   await engineReady;
   if (!engine) return notice("importStatus", engineReason, true);
-  if (link) return;
+  // A different link takes the place of the one before.
+  if (link && !link.id) return;
   $("importStatus").hidden = true;
   setLink({ id: "" });
   showLink("Sending the link…");
-  $("linkPanel").scrollIntoView({ block: "nearest" });
   try {
     const r = await linkCall("", {
       method: "POST",
@@ -445,10 +445,15 @@ function followLink(d) {
   }
   if (d.status === "ready") {
     link.title = d.title;
-    // Open it at once, unless that would replace a video being edited.
-    if (!source && !busy) return openLink();
-    showLink("“" + d.title + "” is ready. Opening it replaces the current video and its episodes.", 100, true);
-    $("importPanel").open = true;
+    // Open it at once, unless that would drop episodes kept from the current video.
+    if (!segments.length && !busy) return openLink();
+    showLink(
+      segments.length
+        ? "“" + d.title + "” is ready. Opening it replaces the current video and its " + segments.length + " episode(s)."
+        : "“" + d.title + "” is ready.",
+      100,
+      true,
+    );
     return;
   }
   showLink(
@@ -553,6 +558,8 @@ async function load(task) {
     $("finish").open = false;
     $("start").max = duration;
     $("video").src = d.url || "media/" + d.id;
+    // iPhones load no picture until the video plays or seeks, so ask for the first frame.
+    $("video").addEventListener("loadedmetadata", () => ($("video").currentTime = 0.001), { once: true });
     if (sourceEngine === "browser")
       engine
         .filmstrip(d.id)

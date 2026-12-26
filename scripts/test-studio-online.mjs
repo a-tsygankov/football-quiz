@@ -42,7 +42,7 @@ try {
 
   // A local MP4 made in the page; its bytes come back for the YouTube link test below: 320x240, 25 fps, 3 seconds, its grass shade new on every run
   // (clips are stored under their hash, so the same video would already be in the bucket).
-  const fixture = Buffer.from(await page.evaluate(async shade => {
+  const makeVideo = async shade => Buffer.from(await page.evaluate(async shade => {
     const {muxMp4} = await import('./browser/mux.js');
     const width = 320, height = 240, fps = 25, canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
     const samples = [];
@@ -71,7 +71,8 @@ try {
     let binary = '';
     for (const b of new Uint8Array(await file.arrayBuffer())) binary += String.fromCharCode(b);
     return btoa(binary);
-  }, 60 + Math.floor(Math.random() * 150)), 'base64');
+  }, shade), 'base64');
+  const fixture = await makeVideo(60 + Math.floor(Math.random() * 90));
   await page.locator('#sourceTitle').filter({hasText: 'Online Fixture'}).waitFor();
   await page.waitForFunction(() => document.querySelector('#video').readyState >= 2 && !document.querySelector('#add').disabled);
   await page.locator('#start').fill('0.4');
@@ -122,6 +123,11 @@ try {
   };
   const videoId = `T${suffix}`.padEnd(11, '_').slice(0, 11), link = `https://youtu.be/${videoId}?si=share`;
   const phoneContext = await browser.newContext({...devices['iPhone 15'], baseURL, reducedMotion: 'reduce'});
+  // Like Safari on an iPhone: no frame is announced until the video plays or seeks.
+  await phoneContext.addInitScript(() => {
+    window.addEventListener('loadeddata', e => e.stopImmediatePropagation(), true);
+    delete HTMLVideoElement.prototype.requestVideoFrameCallback;
+  });
   const phone = await phoneContext.newPage();
   phone.setDefaultTimeout(60000);
   phone.on('pageerror', e => errors.push(e.message));
@@ -160,12 +166,39 @@ try {
   await phone.waitForFunction(() => document.querySelector('#video').readyState >= 2 && !document.querySelector('#add').disabled);
   assert.equal(await phone.locator('#linkPanel').isVisible(), false);
   if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-open.png`});
-  // The same link again does not replace the open video without asking.
+  // The picture on screen: the brightness of the filtered preview, or null while it is hidden.
+  const picture = () => phone.evaluate(() => {
+    const look = document.querySelector('#look');
+    if (look.hidden) return null;
+    const c = new OffscreenCanvas(8, 8), x = c.getContext('2d');
+    x.drawImage(look, 0, 0, 8, 8);
+    return [...x.getImageData(1, 6, 1, 1).data].slice(0, 3).join();
+  });
+  await phone.locator('#filter').evaluate(el => { el.value = 'gray'; el.dispatchEvent(new Event('change')); });
+  await phone.waitForFunction(() => !document.querySelector('#look').hidden);
+  const firstPicture = await picture();
+  // A second link: nothing was kept from the first video, so the new one opens by itself and shows.
+  const secondId = `U${suffix}`.padEnd(11, '_').slice(0, 11), brighter = await makeVideo(250);
+  await phone.locator('#importPanel summary').click();
+  await phone.locator('#url').fill(`https://youtu.be/${secondId}`);
+  await phone.locator('#authorized').check();
+  await phone.locator('#load').click();
+  await phone.locator('#linkStatus').waitFor();
+  const second = (await computer('/claim')).import;
+  await computer(`/${second.id}/video?title=Second%20Goals`, {method: 'PUT', body: brighter});
+  await phone.locator('#sourceTitle').filter({hasText: 'Second Goals'}).waitFor();
+  await phone.waitForFunction(() => !document.querySelector('#look').hidden && !document.querySelector('#add').disabled);
+  assert.notEqual(await picture(), firstPicture, 'the picture is of the new video');
+  // With an episode kept, the first link again (still in the cloud) asks before replacing the video.
+  await phone.locator('#add').click();
   await phone.locator('#importPanel summary').click();
   await phone.locator('#url').fill(link);
   await phone.locator('#authorized').check();
   await phone.locator('#load').click();
+  await phone.locator('#importPanel summary').click();
   await phone.locator('#linkOpen').waitFor();
+  assert.match(await phone.locator('#sourceTitle').textContent(), /Second Goals/);
+  if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-ready.png`});
   await phone.locator('#linkCancel').click();
   assert.equal(await phone.locator('#linkPanel').isVisible(), false);
   await phoneContext.close();
