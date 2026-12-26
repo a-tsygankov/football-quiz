@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyAiFacts, isUntouched, isOnline, waitingClips, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {applyAiIntro, factNeed, revealFromFacts, syncReveal, applyAiFacts, isUntouched, isOnline, waitingClips, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -217,4 +217,58 @@ test('a clip is online when its last save is the one that was uploaded', () => {
   const older = {at: '2026-12-26T11:00:00Z', episodes: {a: 1, b: 1}};
   assert.deepEqual(['a', 'b'].map(id => isOnline({episodes, published: older}, id)), [true, false]);
   assert.deepEqual(waitingClips({episodes}, 'a'), ['b']);
+});
+
+test('the reveal line follows the facts until the designer writes one', () => {
+  const d = filled();
+  Object.assign(d, {reveal: '', revealAuto: undefined});
+  assert.equal(syncReveal(d), true);
+  assert.equal(d.reveal, 'Dennis Bergkamp. Netherlands v Argentina, won by Netherlands. FIFA World Cup, 1998.');
+  assert.equal(syncReveal(d), false);
+  d.facts.push({kind: 'minute', value: "90'", source: '', verified: true});
+  Object.assign(d.facts.find(f => f.kind === 'final-score'), {value: '2-1', verified: true});
+  syncReveal(d);
+  assert.equal(d.reveal, "Dennis Bergkamp, 90'. Netherlands v Argentina, 2-1, won by Netherlands. FIFA World Cup, 1998.");
+  // Written, or emptied on purpose, it stays.
+  for (const reveal of ['Bergkamp!', '']) {
+    Object.assign(d, {reveal, revealAuto: false});
+    assert.equal(syncReveal(d), false);
+    assert.equal(d.reveal, reveal);
+  }
+  // Text from a saved clip or an older draft is the designer's.
+  Object.assign(d, {reveal: 'Older text.', revealAuto: undefined});
+  assert.equal(syncReveal(d), false);
+  assert.ok(!('revealAuto' in toEpisode(d)));
+});
+
+test('the reveal line fits each event and leaves out what the pack leaves out', () => {
+  const line = (type, facts, removed) => revealFromFacts({...emptyDraft(type), removed, facts: Object.entries(facts).map(([kind, value]) => ({kind, value, source: '', verified: false}))});
+  assert.equal(line('save', {goalkeeper: 'Gordon Banks', shooter: 'Pelé', year: '1970', competition: '1970 FIFA World Cup'}), 'Save by Gordon Banks from Pelé. 1970 FIFA World Cup.');
+  assert.equal(line('penalty', {shooter: 'Antonín Panenka', goalkeeper: 'Sepp Maier'}), 'Penalty by Antonín Panenka against Sepp Maier.');
+  assert.equal(line('card', {player: 'Zinedine Zidane', year: '2006'}, ['year']), 'Zinedine Zidane sent off.');
+  assert.equal(line('goal', {}), '');
+});
+
+test('the AI intro fills an empty field, unless it names a fact', () => {
+  const facts = [ai('home-team', 'Netherlands'), ai('scorer', 'Dennis Bergkamp')], blank = emptyDraft('goal');
+  const d = applyAiIntro(blank, {intro: 'A long ball and one perfect touch.', facts});
+  assert.deepEqual([d.intro, d.introAi], ['A long ball and one perfect touch.', true]);
+  assert.equal(applyAiIntro(d, {intro: 'Watch the first touch.', facts}).intro, 'Watch the first touch.');
+  assert.equal(applyAiIntro({...d, introAi: false}, {intro: 'Watch the first touch.', facts}).intro, d.intro);
+  for (const intro of ['Bergkamp at his best.', 'The Netherlands need a goal.']) assert.equal(applyAiIntro(blank, {intro, facts}).intro, '');
+  // Also when it names what the designer typed.
+  assert.equal(applyAiIntro(filled(), {intro: 'Late drama in 1998.', facts: []}).intro, '');
+  assert.ok(!('introAi' in toEpisode({...filled(), introAi: true})));
+});
+
+test('facts say what they still need before the clip can be saved', () => {
+  let d = filled();
+  assert.equal(factNeed(d, 'scorer'), null);
+  d.facts.find(f => f.kind === 'scorer').verified = false;
+  assert.equal(factNeed(d, 'scorer'), 'confirm');
+  assert.equal(factNeed(d, 'assister'), null, 'an empty fact nobody asks about');
+  d = addQuestion(d, 'assister');
+  assert.equal(factNeed(d, 'assister'), 'value');
+  d = removeQuestion(generateQuestions(d), 'scorer');
+  assert.equal(factNeed(d, 'scorer'), null);
 });

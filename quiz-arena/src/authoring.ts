@@ -211,7 +211,11 @@ export interface EpisodeDraft {
   id: string;
   eventType: EventType;
   intro: string;
+  /** The AI helper wrote the intro and nobody edited it. */
+  introAi?: boolean;
   reveal: string;
+  /** The reveal line is built from the facts and follows them; false once the designer writes it. */
+  revealAuto?: boolean;
   facts: { kind: FactKind; value: string; source: string; verified: boolean; ai?: AiNote }[];
   questions: QuestionDraft[];
   /** Questions the designer removed: building from facts leaves them out until New question adds them again. */
@@ -332,13 +336,65 @@ export function suggest(draft: EpisodeDraft, kind: FactKind): OptionDraft[] {
   return [];
 }
 
+/**
+ * What a fact still needs before the clip can be saved: a value, because a question asks for it,
+ * or the designer's confirmation. A removed question's unchecked fact needs nothing: it stays out of the pack.
+ */
+export function factNeed(draft: EpisodeDraft, kind: FactKind): 'value' | 'confirm' | null {
+  const fact = draft.facts.find(f => f.kind === kind);
+  if (!fact?.value.trim()) return draft.questions.some(q => q.kind === kind) ? 'value' : null;
+  return fact.verified || isRemoved(draft, kind) ? null : 'confirm';
+}
+
+/** The reveal line the facts make, such as "Dennis Bergkamp, 90'. Netherlands v Argentina, 2-1. FIFA World Cup, 1998." */
+export function revealFromFacts(draft: EpisodeDraft): string {
+  const v = (kind: FactKind) => {
+    const f = draft.facts.find(x => x.kind === kind);
+    return f && (f.verified || !isRemoved(draft, kind)) ? f.value.trim() : '';
+  };
+  const list = (...parts: string[]) => parts.filter(Boolean).join(', ');
+  const keeper = v('goalkeeper'), shooter = v('shooter');
+  const who: Record<EventType, string> = {
+    goal: list(v('scorer'), v('assister') && `assisted by ${v('assister')}`),
+    save: keeper ? `Save by ${keeper}${shooter ? ` from ${shooter}` : ''}` : shooter && `Shot by ${shooter}`,
+    penalty: shooter ? `Penalty by ${shooter}${keeper ? ` against ${keeper}` : ''}` : keeper && `${keeper} in goal`,
+    miss: v('player') && `Missed by ${v('player')}`,
+    card: v('player') && `${v('player')} sent off`,
+    skill: v('player'),
+  };
+  const minute = v('minute').replace(/['’]$/, '');
+  const teams = v('teams') || [v('home-team'), v('away-team')].filter(Boolean).join(' v ');
+  const winner = v('winner');
+  const competition = v('competition');
+  // "1998 FIFA World Cup" already says the year.
+  const when = v('date') || (competition.includes(v('year')) ? '' : v('year'));
+  const sentences = [
+    list(who[draft.eventType], minute && (/^\d+(\+\d+)?$/.test(minute) ? `${minute}'` : minute)),
+    list(teams, v('final-score'), winner && (/^(a )?draw$/i.test(winner) ? 'a draw' : `won by ${winner}`)),
+    list(competition, v('stage'), v('venue'), when),
+  ].filter(Boolean);
+  return sentences.length ? `${sentences.join('. ')}.`.slice(0, 300) : '';
+}
+
+/** Whether the reveal line follows the facts: until the designer writes one. */
+export const revealFollows = (draft: EpisodeDraft) => draft.revealAuto ?? !draft.reveal.trim();
+
+/** Brings a reveal line that follows the facts up to date. Returns whether it changed. */
+export function syncReveal(draft: EpisodeDraft): boolean {
+  if (!revealFollows(draft)) return false;
+  const line = revealFromFacts(draft);
+  if (line === draft.reveal && (draft.revealAuto || !line)) return false;
+  Object.assign(draft, { reveal: line, revealAuto: true });
+  return true;
+}
+
 /** Problems a designer must fix before saving, in plain words. */
 export function draftProblems(draft: EpisodeDraft): string[] {
   const problems: string[] = [];
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id)) problems.push('Give the clip a short id (lowercase letters, digits and hyphens).');
   if (!draft.reveal.trim()) problems.push('Write the reveal line players see after locking.');
   for (const f of draft.facts) {
-    if (f.value.trim() && !f.verified && !isRemoved(draft, f.kind)) problems.push(`Tick "verified" for ${FACT_LABELS[f.kind]} once you have checked it.`);
+    if (factNeed(draft, f.kind) === 'confirm') problems.push(`Tick "verified" for ${FACT_LABELS[f.kind]} once you have checked it.`);
   }
   if (!draft.questions.length) problems.push('Add at least one question.');
   if (draft.questions.length && draft.questions.every(q => q.optional)) problems.push('Make at least one question required.');
@@ -425,6 +481,28 @@ const mentions = (text: string, answer: string) => {
   const a = foldText(answer);
   return a.length >= 3 && ` ${foldText(text)} `.includes(` ${a} `);
 };
+
+/** Whether a text names any of these facts, a team of the match, or a person by surname. */
+export function givesAway(text: string, facts: { kind: FactKind; value: string }[]): boolean {
+  return facts.some(({ kind, value }) => {
+    const v = value.trim();
+    if (!v) return false;
+    const parts = kind === 'teams' ? [v, ...v.split(/\s+(?:v|vs\.?|–|-)\s+/i)] : [v];
+    const surname = PERSON_KINDS.includes(kind) ? v.split(/\s+/).at(-1)! : '';
+    if (surname.length >= 4) parts.push(surname);
+    return parts.some(p => mentions(text, p));
+  });
+}
+
+/**
+ * Fills an empty intro, or one the AI wrote before, with the AI's. Players read it before they answer,
+ * so one that names any fact stays a suggestion.
+ */
+export function applyAiIntro(draft: EpisodeDraft, ai: { intro: string; facts: AiFact[] }): EpisodeDraft {
+  const intro = ai.intro.trim();
+  if (!intro || (draft.intro.trim() && !draft.introAi) || givesAway(intro, [...draft.facts, ...ai.facts])) return draft;
+  return { ...draft, intro, introAi: true };
+}
 
 /**
  * Warnings when one part of an episode gives away another answer. Players see every

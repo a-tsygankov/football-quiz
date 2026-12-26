@@ -1274,6 +1274,31 @@ main.drawing #answerPane {
 .quiz-facts td:last-child {
   padding-top: 11px;
 }
+#qFactsNeed,
+.reveal-note {
+  margin: 0 0 6px;
+}
+#qFactsNeed:empty {
+  display: none;
+}
+#qFactsNeed,
+.fact-need {
+  color: var(--warn);
+}
+#qFactsNeed[data-done="true"] {
+  color: var(--muted);
+}
+.fact-need {
+  display: block;
+  white-space: nowrap;
+}
+.quiz-facts tr:is([data-need="confirm"], [data-need="value"]) th {
+  box-shadow: inset 3px 0 var(--warn);
+  padding-left: 10px;
+}
+.reveal-note {
+  color: var(--muted);
+}
 .fact-ai {
   display: block;
   margin: 2px 0 4px;

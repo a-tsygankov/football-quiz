@@ -20,6 +20,8 @@ Quiz questions scrolls. The pack, clip and draft state are on top. Then the ques
 
 **Masks.** While drawing, the picture gets an amber dashed outline and a crosshair, and Esc cancels. Saved masks show as amber boxes numbered in drawing order. They dim outside their time range. Masks are optional and only hide what gives an answer away.
 
+**Facts to confirm.** A filled fact that is not verified has an amber edge and "To confirm" under its tick; an empty one that a question asks for says "Fill in". The line above the table starts like the problems list, "Before you can upload this clip", and turns muted once every fact is confirmed. A removed question's fact is not marked.
+
 **New question.** A question always belongs to a fact, which holds its answer. New question offers every fact without one and adds the fact to the table if needed. The list in the bottom bar jumps to a question, and Remove question beside it takes out the one shown. There is no confirmation: the status line offers Undo, and focus moves to the list.
 
 **Wrong options.** Suggested options show their rules as readable labels joined by a middle dot (for example "suggested: Same position · Same era"). Hovering shows each rule's description. A question's note line explains a failed lookup in plain words. While a lookup runs, the suggest buttons read "Looking up…" and are disabled. The difficulty hint appears only when it differs from the chosen difficulty. Giveaway warnings are muted text under the amber problems list, because they inform rather than block.

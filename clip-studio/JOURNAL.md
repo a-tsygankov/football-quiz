@@ -285,3 +285,9 @@ The owner could not tell when a question could be uploaded, and had to save, ope
 ## Editor 0.26.1, Quiz Arena 0.25.1: a failed upload stays in view
 
 A failed save or upload was only reported in the message below the questions, which can be scrolled out of sight, while the line beside the button went back to "Ready to upload". That line now shows the failure until the next edit or try. It also names the clip an upload would replace, whenever the pack already holds one with the same id, so a new clip never takes an old one's place unnoticed.
+
+## Editor 0.27.0, service 0.26.1, Quiz Arena 0.26.0: the reveal line writes itself, and facts say what they need
+
+The reveal line stays filled in from the facts (`revealFromFacts`) instead of taking the AI's sentence, because nothing makes the designer check that sentence: it would keep a wrong scorer after the fact was corrected. Built from the facts, it says only what has to be confirmed anyway, and works without the AI. Once edited it is the designer's (`revealAuto: false` in the draft, never in the pack). Existing text counts as the designer's. The AI's own line is still under AI helper with "Use". Facts that block an upload are now marked in the table; `factNeed` decides both the marks and the problems list, so they cannot disagree.
+
+The AI's intro now fills an empty intro. Players read it before they answer, so an intro that names a fact, a team or a surname stays a suggestion (`applyAiIntro`). The check finds names, not hints, so the field says to read it.
