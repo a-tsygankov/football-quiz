@@ -67,7 +67,7 @@ try {
   assert.equal(await byId('clipName').inputValue(), 'frame-sequence');
   assert.equal(await byId('tabCut').getAttribute('aria-selected'), 'true', 'importing opens Cut clips');
   assert.equal(await byId('exportSeparate').isDisabled(), true);
-  for (const id of ['video', 'markStart', 'markEnd', 'fineScrub', 'add', 'cut', 'nextTenth', 'markLength', 'track', 'zoom', 'episodesToggle']) {
+  for (const id of ['video', 'markStart', 'markEnd', 'add', 'cut', 'nextTenth', 'markLength', 'track', 'zoom', 'zoomRange', 'drawer', 'playerSeek']) {
     const box = await byId(id).boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height <= 828, id + ' outside desktop viewport');
   }
@@ -85,10 +85,20 @@ try {
   await verifyFrame(28);
   await byId('backTenth').click();
   await verifyFrame(25);
+  await page.getByLabel('More timeline tools').click();
   await byId('fineScrub').fill('17');
   await verifyFrame(17);
   await byId('centerFine').click();
   assert.equal(await byId('fineScrub').getAttribute('max'), '42');
+  // Comma and full stop step frames too, and the seek line on the picture covers the source.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('.');
+  await verifyFrame(18);
+  await page.keyboard.press(',');
+  await verifyFrame(17);
+  await byId('playerSeek').fill('50');
+  await verifyFrame(50);
+  assert.equal(await byId('playerTime').textContent(), '0:02.0 / 0:03.0');
   await page.evaluate(() => { document.querySelector('#video').currentTime = 18.75 / 25; });
   await verifyFrame(18);
   await byId('markStart').click();
@@ -116,6 +126,12 @@ try {
   assert.ok((await ranges.nth(1).boundingBox()).width > oldWidth, 'zoom should enlarge the episode');
   assert.equal(await byId('playhead').isVisible(), true);
   await byId('zoom').click();
+  // The slider zooms around the playhead and Fit shows everything again.
+  await byId('zoomRange').fill('50');
+  assert.equal(await byId('zoom').textContent(), 'Fit');
+  assert.ok((await ranges.nth(1).boundingBox()).width > oldWidth);
+  await byId('zoom').click();
+  assert.equal(await byId('zoomRange').inputValue(), '0');
   const endHandle = page.locator('#track .active .trim-handle.end');
   await endHandle.focus();
   await page.keyboard.press('ArrowLeft');
@@ -128,6 +144,7 @@ try {
   assert.deepEqual(await availableSizes(), ['original', '144']);
   await byId('resolution').selectOption('144');
   await byId('tabCut').click();
+  await page.getByText('Captions and crop').click();
   await byId('edge1').fill('45');
   assert.deepEqual(await availableSizes(), ['original']);
   assert.equal(await byId('resolution').inputValue(), 'original');

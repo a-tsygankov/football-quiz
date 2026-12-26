@@ -67,7 +67,15 @@ function fileTitle(name) {
 // ---------- Workflow tabs ----------
 // Tabs only show and hide: the source, clips, filters and drafts stay as they are.
 const STAGES = ["import", "cut", "quiz", "export"];
+/** The screens' names in the header. */
+const STAGE_NAMES = { import: "Import", cut: "Timeline Studio", quiz: "Quiz Pairing", export: "Export" };
 const stageTab = (name) => document.querySelector('#tabs [data-stage="' + name + '"]');
+/** Switches a play button between its two pictures. */
+function setPlaying(button, playing) {
+  const label = button.getAttribute("aria-label");
+  button.setAttribute("aria-label", playing ? label.replace(/play/i, (w) => (w === "Play" ? "Pause" : "pause")) : label.replace(/pause/i, (w) => (w === "Pause" ? "Play" : "play")));
+  button.querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play");
+}
 /** Reads or writes a layout preference; private browsing may refuse, then the default is used. */
 function preference(key, value) {
   try {
@@ -82,7 +90,7 @@ function showStage(name) {
   document.querySelector("main").dataset.stage = name;
   $("importPanel").hidden = name !== "import";
   $("finish").hidden = name !== "export";
-  // Quiz questions keeps the picture and the timeline in view, to choose clips and draw masks.
+  // Quiz questions keeps the picture, and takes the filmstrip along to choose and trim clips.
   $("workspace").hidden = name !== "cut" && name !== "quiz";
   $("quizPanel").hidden = name !== "quiz";
   $("workspace").setAttribute("aria-labelledby", stageTab(name === "quiz" ? "quiz" : "cut").id);
@@ -90,16 +98,18 @@ function showStage(name) {
     stageTab(s).setAttribute("aria-selected", String(s === name));
     stageTab(s).tabIndex = s === name ? 0 : -1;
   }
-  $("stageName").textContent = stageTab(name).firstChild.textContent.trim();
+  $("stageName").textContent = STAGE_NAMES[name];
+  const body = document.querySelector(".timeline-body"),
+    home = $(name === "quiz" ? "questionStrip" : "timelineHome");
+  if (body.parentElement !== home) home.append(body);
   if ($("workspace").hidden) $("video").pause();
   if (name === "export") describeLook();
   document.dispatchEvent(new CustomEvent("clipstudio:stage", { detail: name }));
 }
 function showTabs(open) {
   $("tabs").hidden = !open;
-  $("stageName").hidden = open;
   $("tabsToggle").setAttribute("aria-expanded", String(open));
-  $("tabsToggle").textContent = open ? "Hide workflow tabs" : "Show workflow tabs";
+  $("tabsToggle").querySelector("span").textContent = open ? "Hide workflow tabs" : "Show workflow tabs";
 }
 $("tabs").onclick = (e) => {
   const tab = e.target.closest("[data-stage]");
@@ -196,13 +206,13 @@ const lookReady = import(
   .catch(() => null);
 /** Preview only: off shows the plain picture; the chosen filters stay and exports still use them. */
 let lookOn = true;
-for (const id of ["lookToggle", "lookQuick"])
+for (const id of ["lookToggle", "questionLook"])
   $(id).onclick = () => {
     lookOn = !lookOn;
-    for (const other of ["lookToggle", "lookQuick"]) {
+    for (const other of ["lookToggle", "questionLook"])
       $(other).setAttribute("aria-pressed", String(lookOn));
-      $(other).textContent = "Preview filters: " + (lookOn ? "on" : "off");
-    }
+    $("questionLook").textContent = lookOn ? "Filtered" : "Filter off";
+    $("lookNote").hidden = lookOn;
     syncLook();
     document.dispatchEvent(new CustomEvent("clipstudio:change"));
   };
@@ -238,6 +248,7 @@ document.addEventListener("clipstudio:change", syncMasks);
 $("filter").onchange = () => {
   $("hideCaptions").disabled = $("filter").value !== "night";
   syncLook();
+  renderSegments();
 };
 function notice(id, text, error = false) {
   const el = $(id);
@@ -282,7 +293,7 @@ function setBusy(value) {
   for (const [id, sign] of [["backTenth", "Back"], ["nextTenth", "Forward"]])
     $(id).title = sign + " " + (tenth() / fps).toFixed(3).replace(/0+$/, "") + " s (" + tenth() + (tenth() === 1 ? " frame)" : " frames)");
   syncMarks();
-  ["whole", "replace", "add", "cut", "markStart", "markEnd"].forEach(
+  ["whole", "replace", "add", "addClip", "cut", "markStart", "markEnd"].forEach(
     (id) => ($(id).disabled = value || !source),
   );
   $("file").disabled = value;
@@ -732,7 +743,7 @@ async function uploadClip(blob, label) {
 }
 /**
  * The quiz panel's service calls. Saving a browser source renders its clips here first:
- * the redacted clip, the original with padding, and the extra-second hint (the last
+ * the redacted clip, the original (the chosen answer range, else the clip with padding), and the extra-second hint (the last
  * second of the event, unredacted). Locally they go to the service in one form; online
  * each clip is uploaded under its hash and the episode is saved with the clip keys.
  */
@@ -753,17 +764,17 @@ async function bridgeCall(path, body) {
     progress(label + " · " + phase, percent);
   const redacted = await engine.render(
     { ...settings, start: r.start, end: r.end },
-    step("Redacted clip"),
+    step("Question clip"),
     body.masks || [],
   );
   const original = await engine.render(
     {
       ...settings,
       filter: "none",
-      start: Math.max(0, r.start - pad),
-      end: Math.min(duration, r.end + pad),
+      start: body.answer?.start ?? Math.max(0, r.start - pad),
+      end: body.answer?.end ?? Math.min(duration, r.end + pad),
     },
-    step("Original clip"),
+    step("Answer video"),
   );
   const glimpse = await engine
     .render(
@@ -1104,7 +1115,7 @@ function updatePosition() {
     ),
   );
   $("position").textContent =
-    (n / fps).toFixed(3) + "s · frame " + (n + 1) + " / " + frameCount;
+    (n / fps).toFixed(3) + " s · frame " + (n + 1) + " / " + frameCount + " · " + fps.toFixed(2) + " fps";
   const scrub = $("fineScrub");
   if (n >= Number(scrub.min) && n <= Number(scrub.max)) scrub.value = n;
 }
@@ -1167,6 +1178,7 @@ document.addEventListener("keydown", (e) => {
     e.target.closest("input,select,textarea,button,video,a,[contenteditable]")
   )
     return;
+  if (e.key === "," || e.key === ".") stepFrames(e.key === "," ? -1 : 1);
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     stepFrames(

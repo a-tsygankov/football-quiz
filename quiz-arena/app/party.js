@@ -324,7 +324,7 @@ function hostScreen(token) {
           ${lateJoin()}
           <button id="next">${last ? 'See final scores' : 'Next episode'}</button>
         </aside></div>`;
-            placeVideo(document.getElementById('videoSlot'), media?.original, 'Original clip');
+            placeVideo(document.getElementById('videoSlot'), media?.original, 'Answer video');
         }
         else if (v.phase === 'final') {
             const winner = v.teams ? { name: `Team ${v.teams[0].name}` } : v.players[0];
@@ -497,7 +497,7 @@ function phone() {
                 return `<div class="question"><strong>${esc(q.prompt)}</strong><p>${said} Answer: <strong>${esc(label(right))}</strong></p>${reportBox}</div>`;
             }).join('')}
         <p><small>The host moves on to the next episode.</small></p>`;
-            placeVideo(document.getElementById('videoSlot'), media?.original, 'Original clip');
+            placeVideo(document.getElementById('videoSlot'), media?.original, 'Answer video');
             app.querySelectorAll('[data-report]').forEach(select => {
                 select.onchange = () => { if (select.value)
                     send({ type: 'report', questionId: select.dataset.report, reason: select.value }); };

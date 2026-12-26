@@ -2,7 +2,7 @@
 
 Each episode's questions, options, answers and details stay as they are in
 pack.json; only media/<episode>-redacted.mp4 and -original.mp4 are rendered
-again, from the range, crop, filter, caption setting, resolution and masks
+again, from the range, answer range, crop, filter, caption setting, resolution and masks
 that studio.json stored when the episode was saved.
 
 The pack does not keep the source video, so give it again: the YouTube URL or
@@ -107,8 +107,10 @@ def body(pack, episode, saved, source):
         meta['description'] = pack['description']
     render = {'id': source['id'], 'start': saved['start'], 'end': saved['end']}
     render.update({k: saved[k] for k in RENDER_KEYS if saved.get(k) is not None})
+    # Without this a chosen answer video would turn back into the clip with its padding.
+    answer = {'answer': saved['answer']} if saved.get('answer') else {}
     return {'pack': meta, 'episode': {k: v for k, v in episode.items() if k != 'media'}, 'render': render,
-            'masks': saved.get('masks') or [], 'originalPadding': saved.get('originalPadding', 2),
+            'masks': saved.get('masks') or [], 'originalPadding': saved.get('originalPadding', 2), **answer,
             'sourceTitle': saved.get('sourceTitle') or source.get('title') or ''}
 
 

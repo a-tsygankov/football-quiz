@@ -1,11 +1,15 @@
 :root {
   color-scheme: dark;
-  --bg: #10161e;
-  --panel: #17212b;
-  --edge: #344454;
+  --bg: #06111c;
+  --panel: #0b1927;
+  --raised: #10202f;
+  --edge: #233a4d;
+  --line: #4a6076;
   --text: #eef3f6;
-  --muted: #abb9c6;
-  --mint: #82ebbd;
+  --muted: #a9b8c6;
+  --mint: #7df3c1;
+  --deep: #17513f;
+  --warn: #ffd9a8;
   font:
     14px/1.35 "Segoe UI",
     system-ui,
@@ -27,89 +31,89 @@ main {
 }
 h1,
 h2,
+h3,
 p {
   margin: 0;
 }
 h1 {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 650;
   display: flex;
   align-items: center;
   gap: 10px;
   white-space: nowrap;
 }
-.brand-line {
-  display: inline-block;
-  background: var(--mint);
-  height: 19px;
-  width: 4px;
-  border-radius: 4px;
-}
-h2 {
+h2,
+h3 {
   font-size: 16px;
   font-weight: 650;
 }
-header,
-.timeline-head,
-.buttons,
-.transport,
-.marks,
-.clip-result,
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.brand-line {
+  display: inline-block;
+  background: var(--mint);
+  height: 22px;
+  width: 4px;
+  border-radius: 4px;
 }
-header {
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--edge);
-  gap: 18px;
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-#sourceTitle {
-  min-width: 0;
-  border-left: 1px solid var(--edge);
-  padding-left: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-small,
-.fine,
-.timeline-head output,
-fieldset p,
-#urlHint {
-  color: var(--muted);
-}
-.header-actions {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.header-actions a {
-  font-size: 12px;
+.solid {
+  fill: currentColor;
+  stroke: none;
 }
 a {
   color: var(--mint);
 }
+small,
+.muted,
+fieldset p,
+#urlHint {
+  color: var(--muted);
+}
+[hidden] {
+  display: none !important;
+}
+
+/* Controls */
 button,
 select,
-input:not([type="range"]):not([type="checkbox"]),
-.more summary,
+input:not([type="range"], [type="checkbox"], [type="radio"]),
+textarea,
+summary,
 a.download {
   font: inherit;
-  border: 1px solid #4a5d70;
-  border-radius: 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   color: var(--text);
-  background: #192530;
+  background: var(--panel);
   padding: 6px 10px;
   max-width: 100%;
 }
 button,
 summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   cursor: pointer;
 }
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
 button:hover:enabled,
-.more summary:hover {
-  background: #243443;
+summary:hover {
+  background: #1a3043;
 }
 button:disabled,
 input:disabled,
@@ -120,189 +124,173 @@ select:disabled {
 button.accent {
   background: var(--mint);
   border-color: var(--mint);
-  color: #10231b;
+  color: #06251a;
   font-weight: 650;
 }
 button.accent:hover:enabled {
-  background: #a1f5ce;
+  background: #a5f8d5;
 }
-button:focus-visible,
-summary:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-#lane:focus-visible {
+button.outline {
+  border-color: var(--mint);
+}
+button.bare {
+  border-color: transparent;
+  background: none;
+  padding: 4px;
+}
+.pill {
+  justify-self: start;
+  border: 0;
+  border-radius: 6px;
+  background: var(--deep);
+  color: #b6f7dc;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+button.pill[aria-pressed="false"] {
+  background: #4a3a22;
+  color: var(--warn);
+}
+:is(button, summary, a, input, select, textarea, #lane):focus-visible {
   outline: 2px solid var(--mint);
   outline-offset: 2px;
 }
 input[type="range"],
 input[type="checkbox"],
+input[type="radio"],
 progress {
   accent-color: var(--mint);
 }
-[hidden] {
-  display: none !important;
-}
-/* The workflow: a tab row that can be hidden, then the open stage fills the rest of the screen. */
-#tabs {
+.buttons {
   display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.check {
+  display: flex !important;
+  align-items: center;
+  gap: 7px;
+}
+.menu {
+  position: relative;
+}
+.menu > summary {
+  padding: 6px;
+}
+.menu:not(.up) > summary {
+  border-color: transparent;
+  background: none;
+}
+.menu > div {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 6;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+  min-width: 160px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 8px 24px #0009;
+}
+.menu.up > div {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.card {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.card-head {
   flex: none;
-  gap: 2px;
-  padding: 0 14px;
-  background: #151e27;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  min-width: 0;
+}
+.card-head output {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Header and workflow steps */
+header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 18px;
   border-bottom: 1px solid var(--edge);
 }
-#tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  padding: 6px 12px;
-  color: var(--muted);
-  font-weight: 600;
+#stageName {
+  border-left: 1px solid var(--edge);
+  padding-left: 16px;
+  color: var(--mint);
+  font-size: 18px;
+  font-weight: 650;
   white-space: nowrap;
+}
+#sourceTitle {
+  min-width: 0;
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-#tabs button:hover {
-  color: var(--text);
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+#tabsToggle .icon {
+  width: 15px;
+}
+#tabsToggle[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+#tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 40px;
+  border-bottom: 1px solid var(--edge);
+}
+#tabs > .icon {
+  color: var(--muted);
+  width: 15px;
+}
+#tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 420px;
+  padding: 7px 10px;
+  border-color: var(--edge);
+  font-weight: 600;
+  white-space: nowrap;
+}
+#tabs {
+  justify-content: center;
 }
 #tabs button[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--mint);
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #06251a;
 }
-#tabs button:focus-visible {
-  outline-offset: -2px;
-}
-#tabs span {
-  font-weight: 400;
-  font-size: 12px;
-  margin-left: 6px;
-  color: var(--muted);
-}
-#stageName {
-  font-weight: 600;
-}
+
+/* Import and Export */
 .panel {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
   padding: 14px 18px;
-}
-#workspace {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.work {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-}
-#quizPanel {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: auto;
-  padding: 10px 18px 14px;
-  border-right: 1px solid var(--edge);
-}
-main[data-stage="quiz"] :is(.cut-only, #drawer) {
-  display: none;
-}
-/* One switch at a time: the one above the timeline stands in while the sidebar is closed. */
-main[data-stage="cut"]:has(#drawer:not([hidden])) #lookQuick {
-  display: none;
-}
-/* The two previews of Quiz questions, one above the other beside the form. */
-main[data-stage="quiz"] .stage {
-  flex-direction: column;
-}
-main[data-stage="quiz"] .picture {
-  flex: 3 1 0;
-  min-height: 0;
-}
-.preview-head {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  padding: 5px 12px;
-  background: #131c25;
-}
-.preview-head h2 {
-  font-size: 14px;
-}
-.preview-head span,
-.preview-head p {
-  color: var(--muted);
-  font-size: 12px;
-}
-.preview-head p {
-  flex-basis: 100%;
-}
-.preview-head .buttons {
-  margin-left: auto;
-}
-.preview-head button,
-.answer-controls button {
-  padding: 3px 9px;
-}
-button[aria-pressed="true"]#questionEnlarge {
-  border-color: var(--mint);
-}
-#answerPane {
-  flex: 2 1 60px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--edge);
-}
-#answerVideo {
-  flex: 1 1 0;
-  min-height: 0;
-  width: 100%;
-  object-fit: contain;
-  background: #080d12;
-}
-.answer-controls {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 12px;
-}
-.answer-controls input {
-  flex: 1 1 80px;
-  min-width: 60px;
-}
-.answer-controls output {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-/* Drawing a mask or Enlarge gives the question clip the whole column. */
-main:not([data-stage="quiz"]) :is(#questionHead, #answerPane),
-main:is(.enlarged, .drawing) #answerPane {
-  display: none;
-}
-#lookToggle {
-  width: 100%;
-}
-button[aria-pressed="false"]:is(#lookToggle, #lookQuick) {
-  border-color: #ffd9a8;
-  color: #ffd9a8;
-}
-#markLength {
-  color: var(--muted);
-  font-size: 12px;
-  min-width: 48px;
-  font-variant-numeric: tabular-nums;
-}
-#markLength[data-error="true"] {
-  color: #ffb9ad;
 }
 .settings {
   display: grid;
@@ -312,7 +300,7 @@ button[aria-pressed="false"]:is(#lookToggle, #lookQuick) {
 fieldset {
   min-width: 0;
   border: 1px solid var(--edge);
-  border-radius: 5px;
+  border-radius: 8px;
 }
 legend {
   font-weight: 600;
@@ -322,21 +310,6 @@ fieldset > label,
   display: grid;
   gap: 4px;
   margin: 5px 0;
-}
-.check {
-  display: flex !important;
-  align-items: center;
-  gap: 7px;
-}
-#edges {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px 12px;
-  margin: 8px 0;
-}
-#edges input {
-  display: block;
-  width: 100%;
 }
 fieldset .buttons,
 .import-body .buttons {
@@ -354,6 +327,14 @@ fieldset p,
 .import-body .buttons {
   margin-top: 8px;
 }
+.export-part {
+  margin: 7px 0;
+}
+.export-part label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .join {
   display: flex;
   gap: 4px;
@@ -367,35 +348,70 @@ fieldset p,
   max-height: 26vh;
 }
 .clip-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 5px 0;
 }
 #updateNotice,
 #operation {
   padding: 6px 18px;
-  background: #263e3e;
+  background: #1c3d3c;
 }
 #operation progress {
   max-width: 35vw;
   width: 230px;
   margin-left: 12px;
 }
-.notice[data-error="true"],
 [data-error="true"] {
   color: #ffb9ad;
+}
+/* A YouTube link on its way: outside the tabs, so "Open video" is never out of sight. */
+#linkPanel {
+  flex: none;
+  padding: 8px 18px;
+  background: #1c3d3c;
+}
+#linkPanel progress {
+  width: 100%;
+}
+#linkPanel .buttons {
+  margin-top: 6px;
+}
+
+/* Cut clips: the picture and the clip list, then the timeline. */
+#workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+main[data-stage="cut"] .quiz-only,
+main[data-stage="quiz"] :is(.cut-only, #drawer) {
+  display: none !important;
 }
 .stage {
   flex: 1 1 0;
   min-height: 90px;
   display: flex;
+  gap: 14px;
+  padding: 10px 16px;
+}
+#questionCard {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 .picture {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   min-width: 0;
   position: relative;
-  background: #080d12;
+  background: #03090f;
 }
-#video {
+.picture video {
   display: block;
   width: 100%;
   height: 100%;
@@ -414,8 +430,7 @@ fieldset p,
   position: absolute;
   left: 10px;
   top: 8px;
-  color: var(--text);
-  background: #10161ee8;
+  background: #06111ce8;
   border-radius: 4px;
   padding: 4px 8px;
   font-size: 12px;
@@ -424,91 +439,269 @@ fieldset p,
 #previewStatus[data-error="false"] {
   display: none;
 }
-#drawer {
-  background: var(--panel);
-  border-left: 1px solid var(--edge);
-  padding: 10px;
-  flex: none;
-  width: 260px;
-  overflow-y: auto;
+/* The controls lie on the picture and step aside while it plays. */
+.player-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0 6px;
+  padding: 26px 14px 6px;
+  background: linear-gradient(transparent, #000c);
+  transition: opacity 0.2s;
 }
-#drawer h2 {
-  margin: 0 4px 10px;
+.player-bar.empty,
+main.drawing .player-bar {
+  display: none;
+}
+.playing:not(:hover, :focus-within) .player-bar {
+  opacity: 0;
+}
+.player-bar button {
+  border: 0;
+  background: none;
+  padding: 5px;
+  color: white;
+}
+.player-bar .icon {
+  width: 21px;
+  height: 21px;
+}
+.player-bar output {
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+.player-bar input {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: linear-gradient(white, white) 0 50% / var(--done, 0%) 4px no-repeat, linear-gradient(#fff5, #fff5) 0 50% / 100% 4px no-repeat;
+  cursor: pointer;
+}
+.player-bar input::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: white;
+}
+.player-bar input::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+}
+#drawer {
+  flex: none;
+  width: clamp(340px, 27%, 400px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#drawer .card-head {
+  padding: 10px 12px;
+}
+#drawer .card-head h2 {
+  font-size: 18px;
+}
+#drawerClose {
+  border-color: transparent;
+  background: none;
+  padding: 4px;
+}
+#addClip {
+  margin-left: auto;
+}
+#segments {
+  flex: 1 1 0;
+  min-height: 60px;
+  overflow-y: auto;
+  padding: 0 10px;
 }
 .episode-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  padding: 6px;
-  margin: 5px 0;
+  border: 1px solid transparent;
+  border-bottom-color: var(--edge);
+  padding: 7px 4px 7px 7px;
 }
 .episode-row.active {
   border-color: var(--mint);
+  border-radius: 8px;
+}
+.episode-row:not(.active):last-child {
+  margin-bottom: 60px; /* room for the last clip's menu */
 }
 .episode-select {
-  flex: 1 1 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  justify-items: start;
+  gap: 1px 12px;
+  padding: 0;
+  border: 0;
+  background: none !important;
   text-align: left;
 }
-.episode-play,
-.episode-delete {
+.episode-thumb {
+  grid-row: span 3;
+  width: 96px;
+  aspect-ratio: 16/10;
+  background-repeat: no-repeat;
+  border-radius: 6px;
+}
+.episode-select strong {
+  font-size: 15px;
+}
+.episode-select small {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.episode-play {
+  padding: 7px;
+}
+.episode-empty {
+  color: var(--muted);
+  padding: 6px;
+}
+#filters {
+  flex: none;
+  margin: 0 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--edge);
+}
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.filter-row label {
+  margin-left: auto;
+}
+.filter-row select {
+  width: 128px;
+  padding: 5px 4px;
+}
+.switch {
+  padding: 2px;
+  gap: 0;
+  border-radius: 20px;
+}
+.switch span {
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+.switch[aria-pressed="true"] span:first-child {
+  background: var(--mint);
+  color: #06251a;
+  font-weight: 650;
+}
+.switch[aria-pressed="false"] span:last-child {
+  background: var(--warn);
+  color: #2b1c05;
+  font-weight: 650;
+}
+#lookNote {
+  margin-top: 6px;
+  color: var(--warn);
   font-size: 12px;
 }
-.export-part {
-  margin: 7px 0;
+#filters details {
+  margin-top: 6px;
 }
-.export-part label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+#filters summary {
+  border: 0;
+  padding: 2px 0;
+  background: none;
+  color: var(--muted);
 }
+#filters summary::before {
+  content: "▸";
+}
+#filters [open] summary::before {
+  content: "▾";
+}
+#edges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+#edges input {
+  display: block;
+  width: 100%;
+}
+
 .timeline {
-  border-top: 1px solid var(--edge);
-  background: #131c25;
   flex: none;
+  border-top: 1px solid var(--edge);
 }
 .timeline-head {
-  padding: 6px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 18px;
+}
+.timeline-head h2 {
+  font-size: 18px;
+}
+.timeline-head output {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .timeline-head .buttons {
   margin-left: auto;
 }
-.timeline-head button {
-  padding: 4px 9px;
+#zoomRange {
+  width: 150px;
 }
-.timeline-head output {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+#timelineStatus {
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .timeline-body {
-  padding: 0 16px 6px;
+  padding: 0 18px 8px;
 }
-.timeline-body #ruler {
-  height: 22px;
+#ruler {
+  height: 18px;
   position: relative;
-  border-bottom: 1px solid #748394;
+  border-bottom: 1px solid var(--line);
 }
 .ruler-tick {
   position: absolute;
   bottom: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ruler-tick:after {
+.ruler-tick::after {
   content: "";
   display: block;
   width: 1px;
   height: 4px;
-  background: #748394;
+  background: var(--line);
+}
+.ruler-tick:last-child {
+  transform: translateX(-100%);
 }
 #lane {
   position: relative;
-  height: 52px;
-  background: #263440;
+  height: 54px;
+  border-radius: 6px;
+  background: var(--raised);
   touch-action: none;
   cursor: crosshair;
   overflow: hidden;
@@ -520,7 +713,7 @@ fieldset p,
 }
 #strip {
   display: flex;
-  opacity: 0.78;
+  opacity: 0.85;
   pointer-events: none;
 }
 .film-tile {
@@ -536,8 +729,8 @@ fieldset p,
   top: 1px;
   bottom: 1px;
   border: 1px solid #9befc9;
-  border-radius: 4px;
-  background: #49b88755;
+  border-radius: 6px;
+  background: #49b88744;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -545,8 +738,8 @@ fieldset p,
   overflow: hidden;
 }
 .episode-range.active {
-  border: 2px solid var(--mint);
-  background: #50d59b70;
+  border: 3px solid var(--mint);
+  background: #50d59b44;
 }
 .range-select {
   width: 100%;
@@ -565,9 +758,10 @@ fieldset p,
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: 9px;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: var(--mint);
   cursor: ew-resize;
   touch-action: none;
@@ -588,274 +782,424 @@ fieldset p,
   box-shadow: 0 0 3px black;
 }
 .transport {
-  border-top: 1px solid var(--edge);
-  padding: 8px 16px;
-  gap: 8px;
+  display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 20px;
+  padding: 9px 18px 7px;
+  border-top: 1px solid var(--edge);
 }
 .transport button,
-.more summary {
-  min-height: 30px;
+.transport summary {
+  min-height: 40px;
   white-space: nowrap;
 }
-.marks {
-  gap: 4px;
+.steps button {
+  min-width: 58px;
+  font-weight: 600;
 }
-.marks input {
-  width: 74px;
+.steps {
+  align-items: flex-start;
+}
+.captioned {
+  display: grid;
+  justify-items: center;
+}
+.captioned small {
+  font-size: 11px;
+  color: var(--text);
+}
+.marks {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0 18px;
+  border: solid var(--edge);
+  border-width: 0 1px;
+}
+/* A time with a button that takes it from the picture shown now, in one box. */
+.mark {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mark button {
+  min-height: 34px;
+  padding: 4px 6px 4px 8px;
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+}
+.mark input {
+  width: 84px;
+  height: 34px;
+  padding: 4px 6px;
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.mark input[aria-invalid="true"] {
+  color: #ffb9ad;
+}
+.marks .mark {
+  padding-top: 17px;
+}
+.marks .mark > span {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  font-size: 13px;
+}
+#markLength {
+  align-self: center;
+  min-width: 48px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#markLength[data-error="true"] {
+  color: #ffb9ad;
+}
+.keep {
+  margin-left: auto;
+}
+.keep > button {
+  padding-inline: 18px;
 }
 .fine {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-}
-.fine input {
-  width: clamp(65px, 7vw, 130px);
-}
-.more {
-  position: relative;
-}
-.more > div {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 4px);
-  z-index: 4;
-  padding: 6px;
-  display: grid;
-  gap: 4px;
-  border: 1px solid var(--edge);
-  border-radius: 5px;
-  background: var(--panel);
-}
-#timelineStatus:not([hidden]) {
-  padding: 2px 16px 5px;
-}
-#exportParts .buttons {
-  margin-block: 3px;
-}
-@media (max-width: 900px) {
-  header,
-  .timeline-head,
-  .transport {
-    padding-inline: 9px;
-  }
-  .settings {
-    grid-template-columns: 1fr 1fr;
-  }
-  .marks input {
-    width: 65px;
-  }
-  .transport {
-    gap: 5px;
-  }
-}
-@media (max-width: 650px) {
-  header {
-    gap: 8px;
-  }
-  h1 {
-    font-size: 17px;
-  }
-  #sourceTitle {
-    font-size: 12px;
-    padding-left: 8px;
-  }
-  .header-actions a,
-  .header-actions small {
-    display: none;
-  }
-  .header-actions button {
-    font-size: 12px;
-    padding: 4px 7px;
-  }
-  .settings {
-    grid-template-columns: 1fr;
-  }
-  .stage {
-    position: relative;
-    min-height: 125px;
-  }
-  #drawer {
-    position: absolute;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    max-width: 72%;
-    z-index: 2;
-  }
-  .timeline-head {
-    flex-wrap: wrap;
-  }
-  .timeline-head .buttons {
-    gap: 4px;
-  }
-  .timeline-head button {
-    font-size: 12px;
-  }
-  .timeline-body {
-    padding-inline: 9px;
-  }
-  #lane {
-    height: 42px;
-  }
-  .fine {
-    flex: 1;
-    min-width: 126px;
-  }
-  .transport button,
-  .more summary {
-    padding: 4px 7px;
-    font-size: 12px;
-  }
-  .transport .buttons {
-    gap: 3px;
-  }
-  #tabs {
-    padding: 0 4px;
-  }
-  #tabs button {
-    flex: 1 1 auto;
-    padding: 7px 4px;
-    font-size: 13px;
-  }
-  #tabs span {
-    display: none;
-  }
-  .panel {
-    padding: 10px;
-  }
-  .transport {
-    padding-block: 5px;
-  }
-}
-@media (max-height: 560px) {
-  main {
-    height: auto;
-    min-height: 100dvh;
-  }
-  .panel,
-  #workspace,
-  .work {
-    flex: none;
-  }
-  .stage {
-    height: 48dvh;
-    flex: auto;
-  }
-  .timeline {
-    position: relative;
-  }
-}
-.ruler-tick:last-child {
-  transform: translateX(-100%);
-}
-.episode-select {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 10px;
-  border: 0;
-  background: transparent;
-}
-.episode-thumb {
-  grid-row: span 2;
-  display: block;
-  width: 72px;
-  aspect-ratio: 16/9;
-  background-repeat: no-repeat;
-  border-radius: 3px;
-}
-.episode-select strong,
-.episode-select small {
-  display: block;
-}
-@media (min-width: 901px) {
-  header {
-    padding-block: 3px;
-  }
-  .header-actions button {
-    padding-block: 3px;
-  }
-  .timeline-head {
-    padding-block: 3px;
-  }
-  .timeline-head button {
-    padding-block: 3px;
-  }
-  .timeline-body {
-    padding-bottom: 3px;
-  }
-  .timeline-body #ruler {
-    height: 18px;
-  }
-  #lane {
-    height: 45px;
-  }
-  .transport {
-    padding-block: 5px;
-  }
-  .timeline-head #timelineStatus {
-    padding: 0;
-    margin-left: 5px;
-    font-size: 12px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-/* Quiz panel (quiz-arena/src/studio/panel.ts) */
-#quizBody label {
-  display: grid;
-  gap: 3px;
-}
-#quizBody label.check,
-#quizBody label.inline {
+  color: var(--muted);
   white-space: nowrap;
+}
+
+/* Quiz questions: two videos side by side, one question with its answers, then the sections. */
+main[data-stage="quiz"] #workspace {
+  overflow: auto;
+}
+#quizBar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--edge);
+}
+#quizPack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+#quizBar label {
+  color: var(--muted);
+}
+.pack-name select {
+  max-width: 380px;
+  font-size: 16px;
+  font-weight: 650;
+}
+#clipPickLabel {
+  margin-left: auto;
+}
+#clipPick {
+  font-weight: 600;
+}
+#quizSummary {
+  color: var(--muted);
+}
+#clipPickLabel[hidden] + #quizSummary {
+  margin-left: auto;
+}
+main[data-stage="quiz"] .stage {
+  flex: none;
+  height: clamp(370px, 49dvh, 620px);
+  padding-block: 10px 6px;
+}
+main[data-stage="quiz"].drawing .stage {
+  height: 72dvh;
+}
+main.drawing #answerPane {
+  display: none;
+}
+.no-clip :is(.card-head, #questionStrip, .card-foot) {
+  display: none;
+}
+#answerPane {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.card-head > .icon {
+  color: var(--mint);
+}
+#questionStrip .timeline-body {
+  padding: 6px 12px 0;
+}
+#questionStrip #ruler {
+  display: none;
+}
+#questionStrip #lane {
+  height: 40px;
+}
+.card-foot {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  padding: 5px 12px;
 }
-#quizBody input:not([type="checkbox"]),
-#quizBody select,
+.card-foot p {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.card-foot button {
+  padding: 2px 9px;
+  font-size: 12px;
+}
+.answer-box {
+  flex: none;
+  display: grid;
+  gap: 7px;
+  margin: 8px;
+  padding: 8px 12px;
+  border: 2px solid var(--mint);
+  border-radius: 8px;
+}
+.answer-box > .buttons {
+  justify-content: center;
+}
+.answer-box > .buttons button {
+  min-width: 52px;
+  min-height: 32px;
+}
+.answer-box > .buttons .accent {
+  min-width: 70px;
+}
+.answer-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.answer-source .mark {
+  gap: 8px;
+}
+.answer-source .mark button {
+  margin-right: -8px;
+}
+.answer-source output {
+  font-weight: 650;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.choice:has(:checked) {
+  border: 2px solid var(--mint);
+  padding: 4px 13px;
+}
+#quizPanel {
+  flex: none;
+  padding: 0 16px 14px;
+}
+#quizBody {
+  display: grid;
+  gap: 8px;
+}
+#quizBody > * {
+  min-width: 0;
+}
+#quizBody input:not([type="checkbox"], [type="radio"]),
 #quizBody textarea {
   width: 100%;
   min-width: 0;
 }
 #quizBody textarea {
-  font: inherit;
-  color: var(--text);
-  background: #192530;
-  border: 1px solid #4a5d70;
-  border-radius: 5px;
-  padding: 6px 10px;
   resize: vertical;
+}
+#quizBody label.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.quiz-questions {
+  padding: 12px 16px;
+}
+.quiz-start {
+  display: grid;
+  gap: 6px;
+}
+.quiz-start p,
+.quiz-empty {
+  color: var(--muted);
+}
+.quiz-question {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 22px;
+}
+.quiz-answers {
+  padding-left: 22px;
+  border-left: 1px solid var(--edge);
+}
+.quiz-prompt {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.quiz-prompt textarea {
+  display: block;
+  font-size: 16px;
+  padding-bottom: 22px;
+}
+.counted {
+  position: relative;
+}
+.counted output {
+  position: absolute;
+  right: 14px;
+  bottom: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.quiz-prompt .buttons {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.quiz-answers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.quiz-answers-head button {
+  margin-left: auto;
+}
+.quiz-options {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+.quiz-options li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.quiz-options li > input[type="radio"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.quiz-options li > input:not([type="radio"]) {
+  flex: 1 1 0;
+}
+.quiz-options .correct > input:not([type="radio"]) {
+  border-color: var(--mint);
+  background: var(--deep);
+  font-weight: 650;
+}
+.quiz-options .badge {
+  flex: 0 1 auto;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.quiz-options .badge:empty {
+  display: none;
+}
+/* The question steps and Save stay in reach while the sections scroll. */
+.quiz-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 8px 16px;
+  background: var(--bg);
+}
+.quiz-footer button {
+  min-height: 36px;
+}
+.quiz-footer label {
+  color: var(--muted);
+}
+.quiz-footer .gap {
+  flex: 1;
+}
+.quiz-save {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.quiz-save > :empty {
+  display: none;
+}
+#qProblems,
+#qLeaks {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--warn);
+}
+#qLeaks {
+  color: var(--muted);
+}
+.quiz-section {
+  padding: 0 14px;
+}
+.quiz-section > summary {
+  justify-content: flex-start;
+  margin: 0 -14px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 15px;
+  font-weight: 650;
+}
+.quiz-section > summary .icon {
+  width: 14px;
+}
+.quiz-section[open] > summary .icon {
+  transform: rotate(90deg);
+}
+.quiz-section > :last-child {
+  margin-bottom: 14px;
+}
+.quiz-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 14px;
 }
 #quizBody fieldset {
   display: grid;
   gap: 8px;
   align-content: start;
-  margin: 0 0 10px;
+  margin: 0;
+  background: var(--bg);
 }
-.quiz-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.quiz-row > label {
-  min-width: 160px;
-}
-.quiz-row .grow {
-  flex: 1 1 260px;
-}
-.quiz-grid {
+#quizBody fieldset > label:not(.inline) {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+  gap: 3px;
+  margin: 0;
 }
 .quiz-facts table {
   width: 100%;
@@ -874,36 +1218,11 @@ fieldset p,
 .quiz-facts tbody th {
   white-space: nowrap;
 }
-.quiz-question {
-  border-top: 1px solid var(--edge);
-  padding-top: 8px;
-}
-.quiz-options {
+.quiz-masks,
+.quiz-ai {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 6px;
-  padding: 0;
-  margin: 0 0 6px;
-  list-style: none;
-}
-.quiz-options li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 2px 6px;
-  border: 1px solid var(--edge);
-  border-radius: 5px;
-  padding: 6px;
-}
-.quiz-options li > input {
-  grid-column: 1 / -1;
-}
-.quiz-options li.correct {
-  border-color: var(--mint);
-}
-.quiz-options .badge {
-  color: var(--muted);
-  font-size: 12px;
+  gap: 8px;
+  justify-items: start;
 }
 .quiz-mask {
   display: flex;
@@ -912,26 +1231,12 @@ fieldset p,
   gap: 8px;
 }
 .quiz-mask label {
+  display: grid;
+  gap: 3px;
   width: 110px;
 }
 .quiz-mask label:nth-of-type(3) {
-  width: 220px;
-}
-.quiz-save {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-}
-#qProblems {
-  margin: 0;
-  padding-left: 18px;
-  color: #ffd9a8;
-}
-#qProblems:empty {
-  display: none;
-}
-.quiz-empty {
-  color: var(--muted);
+  width: 260px;
 }
 #maskLayer {
   position: absolute;
@@ -940,12 +1245,12 @@ fieldset p,
 #maskLayer.drawing {
   pointer-events: auto;
   cursor: crosshair;
-  outline: 2px dashed #ffd9a8;
+  outline: 2px dashed var(--warn);
 }
 .mask-box {
   position: absolute;
   background: #ffd9a855;
-  border: 2px solid #ffd9a8;
+  border: 2px solid var(--warn);
 }
 .mask-box.idle {
   opacity: 0.35;
@@ -956,64 +1261,28 @@ fieldset p,
   top: 0;
   font-size: 11px;
   font-weight: 700;
-  color: #10161e;
-}
-@media (max-width: 900px) {
-  /* The picture sits on top, the form scrolls below it. */
-  main[data-stage="quiz"] .work {
-    flex-direction: column;
-    overflow: auto;
-    /* What is scrolled to, or focused, stops below the picture. */
-    scroll-padding-top: 24dvh;
-  }
-  main[data-stage="quiz"] .stage {
-    display: contents;
-  }
-  /* The question clip stays in view while the form scrolls under it. */
-  main[data-stage="quiz"] .picture {
-    flex: 0 0 24dvh;
-    position: sticky;
-    top: 0;
-    z-index: 2;
-  }
-  #answerPane {
-    flex: none;
-  }
-  #answerVideo {
-    flex: none;
-    height: 24dvh;
-  }
-  #quizPanel {
-    order: 1;
-    flex: none;
-    overflow: visible;
-    border-right: 0;
-    padding: 10px;
-  }
-  .quiz-grid {
-    grid-template-columns: 1fr;
-  }
+  color: #06111c;
 }
 .quiz-hint,
 .quiz-note {
-  margin: 0 0 6px;
   color: var(--muted);
   font-size: 13px;
 }
 .quiz-hint button {
   margin-left: 6px;
+  padding: 2px 8px;
 }
-#qLeaks {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--muted);
+.quiz-stale {
+  color: var(--warn);
+  margin: 0 0 6px;
 }
-#qLeaks:empty {
-  display: none;
+.quiz-ai-options {
+  margin-top: 8px;
 }
 .quiz-ai-list {
   display: grid;
   gap: 6px;
+  width: 100%;
   margin: 0 0 6px;
   padding: 0;
   list-style: none;
@@ -1024,17 +1293,13 @@ fieldset p,
   justify-content: space-between;
   gap: 8px;
   border: 1px solid var(--edge);
-  border-radius: 5px;
+  border-radius: 6px;
   padding: 6px;
 }
-.quiz-ai-list small {
-  color: var(--muted);
-}
 .quiz-ai-status[data-error="true"] {
-  color: #ffd9a8;
+  color: var(--warn);
 }
-.quiz-ai .spinner,
-.quiz-ai-options .spinner {
+.spinner {
   display: inline-block;
   width: 12px;
   height: 12px;
@@ -1049,19 +1314,13 @@ fieldset p,
   to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .quiz-ai .spinner, .quiz-ai-options .spinner { animation: none; border-top-color: var(--edge); }
+  .spinner { animation: none; border-top-color: var(--edge); }
+  .player-bar { transition: none; }
 }
-/* A YouTube link on its way: outside the tabs, so "Open video" is never out of sight. */
-#linkPanel {
-  flex: none;
-  padding: 8px 18px;
-  background: #263e3e;
-}
-#linkPanel progress {
-  width: 100%;
-}
-#linkPanel .buttons {
-  margin-top: 6px;
+.quiz-signin {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
 }
 .quiz-signin input[type="password"] {
   max-width: 420px;
@@ -1075,19 +1334,247 @@ fieldset p,
 .quiz-code code {
   overflow-wrap: anywhere;
 }
-.quiz-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+
+/* Laptops: the same screen, a little tighter. */
+@media (max-width: 1420px), (max-height: 820px) {
+  .transport {
+    gap: 6px 12px;
+  }
+  .transport button,
+  .transport summary {
+    min-height: 34px;
+  }
+  .steps button {
+    min-width: 46px;
+  }
+  .steps {
+    gap: 5px;
+  }
+  .marks {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .mark input {
+    width: 72px;
+  }
+  .keep > button {
+    padding-inline: 12px;
+  }
+  .episode-thumb {
+    width: 84px;
+  }
+  .filter-row select {
+    width: 106px;
+  }
+  #lane {
+    height: 46px;
+  }
+  .stage {
+    padding-block: 8px;
+  }
+  #tabs {
+    padding-block: 5px;
+  }
 }
-.quiz-nav button {
-  padding: 3px 9px;
-  font-size: 12px;
+@media (max-width: 1100px) {
+  .marks {
+    border: 0;
+    padding: 0;
+  }
 }
-.quiz-question {
-  scroll-margin-top: 8px;
+@media (max-width: 900px) {
+  /* The question, then the answer, then the form, in one column. */
+  main[data-stage="quiz"] .stage {
+    flex-direction: column;
+    height: auto;
+  }
+  main[data-stage="quiz"] .picture {
+    flex: none;
+    height: 26dvh;
+  }
+  main[data-stage="quiz"].drawing .picture {
+    height: 50dvh;
+  }
+  :is(#questionCard, #answerPane) {
+    flex: none;
+  }
+  main[data-stage="cut"] #questionCard {
+    flex: 1 1 0;
+  }
+  .quiz-question,
+  .quiz-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .quiz-answers {
+    padding: 0;
+    border: 0;
+  }
 }
-.quiz-stale {
-  color: #ffd9a8;
-  margin: 0 0 6px;
+@media (max-width: 650px) {
+  header {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+  h1 {
+    font-size: 17px;
+  }
+  #stageName {
+    font-size: 13px;
+    padding-left: 8px;
+  }
+  main:has(#tabs:not([hidden])) #stageName,
+  .header-actions :is(a, small) {
+    display: none;
+  }
+  #sourceTitle {
+    font-size: 12px;
+  }
+  .header-actions button {
+    font-size: 12px;
+    padding: 4px 7px;
+  }
+  #tabs {
+    gap: 4px;
+    padding: 6px;
+  }
+  #tabs .icon {
+    display: none;
+  }
+  #tabs button {
+    flex: 1 1 auto;
+    padding: 7px 4px;
+    font-size: 13px;
+  }
+  .panel {
+    padding: 10px;
+  }
+  .settings {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    position: relative;
+    min-height: 125px;
+    padding: 6px;
+    gap: 6px;
+  }
+  #drawer {
+    position: absolute;
+    inset: 6px 6px 6px auto;
+    width: min(330px, 94%);
+    z-index: 2;
+  }
+  .player-bar {
+    padding: 16px 8px 2px;
+  }
+  .timeline-head {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 4px 9px;
+  }
+  .timeline-head h2 {
+    font-size: 14px;
+  }
+  .timeline-head output {
+    font-size: 11px;
+  }
+  .timeline-head .buttons {
+    gap: 4px;
+    margin: 0;
+    width: 100%;
+  }
+  .timeline-head button {
+    font-size: 12px;
+    padding: 4px 7px;
+  }
+  #zoomRange {
+    flex: 1;
+    width: 40px;
+  }
+  .timeline-body {
+    padding-inline: 9px;
+  }
+  .transport {
+    gap: 6px;
+    padding: 5px 9px;
+  }
+  .transport button,
+  .transport summary {
+    min-height: 32px;
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .transport .buttons {
+    gap: 4px;
+  }
+  .steps button {
+    min-width: 42px;
+  }
+  .captioned small {
+    display: none;
+  }
+  .mark button {
+    padding: 4px;
+  }
+  .keep {
+    margin: 0;
+  }
+  .card-head {
+    flex-wrap: wrap;
+    padding: 7px 10px;
+  }
+  .answer-box {
+    margin: 6px;
+    padding: 8px;
+  }
+  .answer-box > .buttons {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .answer-box > .buttons button {
+    min-width: 34px;
+    padding: 4px 5px;
+  }
+  .choice {
+    padding-inline: 8px;
+  }
+  #quizBar,
+  .quiz-questions {
+    padding-inline: 10px;
+  }
+  #quizPanel {
+    padding: 0 6px 10px;
+  }
+  .quiz-options li {
+    flex-wrap: wrap;
+  }
+  .quiz-options li > input:not([type="radio"]) {
+    flex-basis: 60%;
+  }
+  .quiz-options .badge {
+    order: 1;
+    max-width: 90%;
+    margin-left: 27px;
+  }
+  .quiz-footer {
+    position: static;
+    margin: 0;
+    padding-inline: 0;
+  }
+  .quiz-facts table input {
+    padding-inline: 5px;
+  }
+}
+@media (max-height: 560px) {
+  main {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .panel,
+  #workspace {
+    flex: none;
+  }
+  main[data-stage="cut"] .stage {
+    height: 60dvh;
+    flex: auto;
+  }
 }

@@ -30,30 +30,30 @@ try {
   await page.locator('#tabQuiz').click();
   await page.locator('#quizSummary').filter({hasText: 'Clip 01 · 0 questions · draft'}).waitFor();
   // The answer video shows the clip with 2 s before and after it; its controls leave the question clip alone.
-  await page.locator('#answerRange').filter({hasText: '0:00.00–0:05.00 · 5.00 s'}).waitFor();
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:05.00 (5.00 s)'}).waitFor();
   await page.waitForFunction(() => document.querySelector('#answerVideo').readyState >= 2);
   const times = () => page.evaluate(() => ['video', 'answerVideo'].map(id => Math.floor(document.getElementById(id).currentTime * 25 + 1e-6)));
   const questionFrame = (await times())[0];
   await page.getByRole('button', {name: 'Answer: forward one second'}).click();
   await page.getByRole('button', {name: 'Answer: forward 0.1 seconds'}).click();
-  await page.locator('#answerPosition').filter({hasText: '0:01.12 / 0:05.00'}).waitFor();
+  await page.locator('#answerTime').filter({hasText: '0:01.1 / 0:05.0'}).waitFor();
   assert.deepEqual(await times(), [questionFrame, 28]);
-  await page.locator('#nextFrame').click();
-  await page.waitForFunction(n => Math.floor(document.querySelector('#video').currentTime * 25 + 1e-6) === n, questionFrame + 1);
+  // The question's seek line covers only the clip.
+  assert.deepEqual([await page.locator('#playerSeek').getAttribute('min'), await page.locator('#playerSeek').getAttribute('max')], ['25', '74']);
+  await page.locator('#playerSeek').fill('40');
+  await page.waitForFunction(() => Math.floor(document.querySelector('#video').currentTime * 25 + 1e-6) === 40);
   assert.equal((await times())[1], 28);
   // It stops at the end of its range, not of the source.
-  await page.locator('#answerScrub').fill('120');
+  await page.locator('#answerSeek').fill('120');
   await page.locator('#answerPlay').click();
   await page.waitForFunction(() => { const v = document.querySelector('#answerVideo'); return v.paused && Math.floor(v.currentTime * 25 + 1e-6) === 124; });
-  // The question preview says what it shows; Enlarge hides the answer.
-  await page.locator('#lookQuick').click();
+  // The question preview says what it shows, and its badge switches the filter off here only.
+  await page.locator('#questionLook').click();
   await page.locator('#questionNote').filter({hasText: 'Source picture: the filter preview is off.'}).waitFor();
-  await page.locator('#lookQuick').click();
-  const height = async () => (await page.locator('#video').boundingBox()).height;
-  const small = await height();
-  await page.locator('#questionEnlarge').click();
-  assert.ok(await height() > small * 1.5);
-  await page.locator('#questionEnlarge').click();
+  await page.locator('#questionLook').click();
+  // The two videos are the same height apart from the answer's controls, side by side.
+  const [left, right] = [await page.locator('#questionCard').boundingBox(), await page.locator('#answerPane').boundingBox()];
+  assert.ok(right.x > left.x + left.width && Math.abs(left.width - right.width) < 2 && left.y === right.y, JSON.stringify([left, right]));
 
   await page.locator('#qPack').selectOption('__new__');
   await page.getByLabel('New pack title').fill(title);
@@ -74,15 +74,20 @@ try {
   // No Wikidata in tests: names outside the catalog get a plain message.
   await page.route('**/quiz/studio/catalog/lookup', route => route.fulfill({status: 502, contentType: 'application/json', body: JSON.stringify({error: 'Wikidata could not be reached (test).'})}));
   await page.getByRole('button', {name: 'Build questions from facts'}).click();
-  assert.equal(await page.locator('.quiz-question').count(), 4);
+  assert.equal(await page.locator('#qGo option').count(), 4);
+  const go = i => page.locator('#qGo').selectOption(String(i));
+  await go(2);
   // Year options come from the tournament cycle.
   assert.deepEqual(await page.locator('[data-q="2"][data-wrong]').evaluateAll(els => els.map(e => e.value)), ['1994', '2002', '1990']);
+  await go(0);
   // Player and team options come from the catalog, with the rules they matched.
   await page.locator('[data-q="0"][data-wrong="2"]:not([value=""])').waitFor();
   const scorerOptions = await page.locator('[data-q="0"][data-wrong]').evaluateAll(els => els.map(e => e.value));
   assert.equal(new Set(scorerOptions).size, 3);
   assert.ok(!scorerOptions.includes('Dennis Bergkamp'));
   assert.match(await page.locator('[data-q="0"] .badge').first().textContent(), /^suggested: .*Same era/);
+  await go(1);
+  await page.locator('[data-q="1"][data-wrong="2"]:not([value=""])').waitFor();
   const pairs = await page.locator('[data-q="1"][data-wrong]').evaluateAll(els => els.map(e => e.value));
   assert.equal(pairs.filter(p => p.startsWith('Netherlands v ')).length, 1);
   assert.equal(pairs.filter(p => p.endsWith(' v Argentina')).length, 1);
@@ -94,10 +99,13 @@ try {
   await page.locator('#qLeaks:empty').waitFor({state: 'attached'});
 
   // Unknown names: the lookup failure is explained, and typing still works.
+  await go(0);
   await page.getByLabel('Scorer', {exact: true}).fill('Test Scorer');
+  assert.equal(await page.locator('[data-correct]').inputValue(), 'Test Scorer', 'the correct answer is the fact');
   await page.locator('[data-suggest="0"]').click();
   await page.locator('[data-q="0"] .quiz-note').filter({hasText: 'Wikidata could not be reached (test).'}).waitFor();
-  await page.getByLabel('Scorer', {exact: true}).fill('Dennis Bergkamp');
+  await page.locator('[data-correct]').fill('Dennis Bergkamp');
+  assert.equal(await page.getByLabel('Scorer', {exact: true}).inputValue(), 'Dennis Bergkamp');
 
   // AI helper, with the service's answer faked: cancel first, then review and use.
   let aiRequest = null;
@@ -112,6 +120,7 @@ try {
       intro: 'A long ball, one touch, and a turn.', reveal: '', prompts: [{kind: 'scorer', prompt: 'Who scored this goal?'}],
       picks: [{kind: 'scorer', options: pool.slice(3, 6).map(label => ({label, why: 'A forward from the same tournament', inPool: true}))}], notes: '', model: 'gemini-3.8-flash', frames: [1.25, 1.75, 2.25, 2.75]})}).catch(() => {});
   });
+  await page.locator('[data-section="ai"] > summary').click();
   await page.getByRole('button', {name: 'Suggest facts and wording'}).click();
   await page.getByText('Looking at four frames and the title').waitFor();
   await page.getByRole('button', {name: 'Cancel'}).click();
@@ -143,6 +152,7 @@ try {
       options: [{label: '2006', why: 'The next World Cup but one', inPool: false}, {label: '1986', why: 'Argentina won', inPool: false}],
       concerns: [{label: '1990', why: 'Players remember the 1990 final'}]})});
   });
+  await go(2);
   await page.locator('[data-ai-options="2"]').click();
   await page.locator('[data-ai-result="2"]').waitFor();
   assert.equal(optionsRequest.kind, 'year');
@@ -160,10 +170,19 @@ try {
   assert.deepEqual(await page.locator('[data-q="2"][data-wrong]').evaluateAll(els => els.map(e => e.value)), ['1994', '2002', '2006']);
   assert.equal(await page.locator('[data-q="2"] .quiz-options .badge').last().textContent(), 'suggested: AI idea, not in the catalog');
 
+  // Choosing another answer swaps it with the fact, which then needs checking again.
+  await page.getByLabel('Make option 1 the correct answer').click();
+  assert.deepEqual([await page.locator('[data-correct]').inputValue(), await page.getByLabel('Year', {exact: true}).inputValue(), await page.getByLabel('Year verified').isChecked()], ['1994', '1994', false]);
+  await page.getByLabel('Make option 1 the correct answer').click();
+  await page.locator('[data-correct-verified]').check();
+  assert.deepEqual([await page.getByLabel('Year', {exact: true}).inputValue(), await page.getByLabel('Year verified').isChecked()], ['1998', true]);
+
   // The designer's own options replace suggestions.
   for (const [q, labels] of [[0, ['Other One', 'Other Two', 'Other Three']], [3, ['UEFA European Championship', 'Copa América', 'Olympic football tournament']]]) {
+    await go(q);
     for (const [j, label] of labels.entries()) await page.locator(`[data-q="${q}"][data-wrong="${j}"]`).fill(label);
   }
+  await go(0);
   await page.locator('[data-q="0"][data-lock="0"]').check();
   await page.locator('#qProblems:empty').waitFor({state: 'attached'});
 
@@ -171,19 +190,22 @@ try {
   await page.locator('#qNewKind').selectOption('venue');
   await page.getByRole('button', {name: 'New question', exact: true}).click();
   assert.equal(await page.locator('[data-q="4"][data-key="prompt"]').inputValue(), 'Where was it played?');
-  await page.locator('.quiz-question[data-q="4"] .correct').filter({hasText: 'Test Stadium'}).waitFor();
+  assert.equal(await page.locator('[data-correct]').inputValue(), 'Test Stadium');
+  assert.equal(await page.locator('#qGo option:checked').textContent(), 'Question 5 of 5 · Venue');
   await page.locator('#qProblems').filter({hasText: '"Where was it played?" needs 3 wrong options.'}).waitFor();
-  // On a phone the question clip stays pinned; jumping to a question lands below it.
+  // On a phone everything is one column and nothing is wider than the screen.
   const desktop = page.viewportSize();
   await page.setViewportSize({width: 390, height: 844});
-  await page.locator('[data-go-q="1"]').click();
-  const pinned = await page.locator('.picture').boundingBox(), prompt = await page.locator('[data-q="1"][data-key="prompt"]').boundingBox();
-  assert.ok(prompt.y >= pinned.y + pinned.height, `question at ${prompt.y} is behind the picture ending at ${pinned.y + pinned.height}`);
+  const phone = await page.evaluate(() => ({wide: Math.max(document.documentElement.scrollWidth, document.querySelector('#workspace').scrollWidth),
+    order: ['questionCard', 'answerPane', 'qPrompt', 'qSave'].map(id => document.getElementById(id).getBoundingClientRect().top)}));
+  assert.ok(phone.wide <= 390, JSON.stringify(phone));
+  assert.deepEqual(phone.order, [...phone.order].sort((a, b) => a - b));
   await page.setViewportSize(desktop);
   await page.getByRole('button', {name: 'Remove question 5'}).click();
   await page.locator('#qProblems:empty').waitFor({state: 'attached'});
 
   // Draw a mask on the picture.
+  await page.locator('[data-section="masks"] > summary').click();
   await page.getByRole('button', {name: 'Draw a mask'}).click();
   const box = await page.locator('#maskLayer').boundingBox();
   await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.7);
@@ -193,22 +215,49 @@ try {
   assert.equal(await page.locator('.quiz-mask').count(), 1);
   await page.locator('[data-mask="0"][data-key="questionId"]').selectOption('scorer');
 
+  // The answer video can be another part of the source: the scrub then covers the whole video.
+  await page.locator('#answerOther').check();
+  await page.locator('#answerSeek').fill('100');
+  await page.locator('#answerSetStart').click();
+  await page.locator('#answerSeek').fill('137');
+  await page.locator('#answerSetEnd').click();
+  assert.deepEqual([await page.locator('#answerStart').inputValue(), await page.locator('#answerEnd').inputValue()], ['4', '5.52']);
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 (1.52 s)'}).waitFor();
+  // A wrong end is explained and blocks saving; the typed value stays.
+  await page.locator('#answerEnd').fill('3');
+  await page.locator('#answerProblem').filter({hasText: 'ends before it starts'}).waitFor();
+  assert.ok(await page.locator('#qSave').isDisabled());
+  await page.locator('#answerEnd').fill('');
+  await page.locator('#answerProblem').filter({hasText: 'Set the start and end'}).waitFor();
+  await page.locator('#answerEnd').fill('5.52');
+  await page.locator('#answerProblem').waitFor({state: 'hidden'});
+  assert.ok(await page.locator('#qSave').isEnabled());
+  // Going back to the clip keeps the range for the next change of mind.
+  await page.locator('#answerSame').check();
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:05.00 (5.00 s)'}).waitFor();
+  await page.locator('#answerOther').check();
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 (1.52 s)'}).waitFor();
+  // Play answer starts at its start and stops on its last picture.
+  await page.locator('#answerPlay').click();
+  await page.waitForFunction(() => { const v = document.querySelector('#answerVideo'); return v.paused && Math.floor(v.currentTime * 25 + 1e-6) === 137; });
+
   // Trimming the clip keeps its draft, and so does undoing the trim.
   const legend = page.locator('.quiz-episode legend');
   await page.locator('#track .active .trim-handle.end').focus();
   await page.keyboard.press('ArrowLeft');
   await legend.filter({hasText: '0:01.00–0:02.96'}).waitFor();
+  assert.match(await page.locator('#answerRange').textContent(), /^0:04\.00–0:05\.52/, 'a chosen answer does not follow trims');
   assert.equal(await page.getByLabel('Clip id').inputValue(), 'test-goal');
   assert.equal(await page.locator('.quiz-mask').count(), 1);
-  await page.locator('#undo').click();
+  await page.locator('#quizUndo').click();
   await legend.filter({hasText: '0:01.00–0:03.00'}).waitFor();
   assert.equal(await page.getByLabel('Clip id').inputValue(), 'test-goal');
 
   // A reload keeps the clips and drafts; drafts stored by editors before 0.18 are found by their range.
   await page.evaluate(() => {
     const store = JSON.parse(localStorage.getItem('clip-studio-quiz-drafts'));
-    const {draft, masks, touched} = Object.values(store).find(e => e.draft.id === 'test-goal');
-    localStorage.setItem('clip-studio-quiz-drafts', JSON.stringify({'Studio Fixture|1.000|3.000': {draft, masks, touched}}));
+    const {draft, masks, touched, answer} = Object.values(store).find(e => e.draft.id === 'test-goal');
+    localStorage.setItem('clip-studio-quiz-drafts', JSON.stringify({'Studio Fixture|1.000|3.000': {draft, masks, touched, answer}}));
   });
   await page.reload();
   await page.locator('#file').setInputFiles(fixture);
@@ -238,14 +287,33 @@ try {
   assert.deepEqual(ep.questions.map(q => q.kind), ['scorer', 'teams', 'year', 'competition']);
   assert.deepEqual(ep.questions[0].options.map(o => [o.label, o.correct, o.locked ?? false]),
     [['Dennis Bergkamp', true, true], ['Other One', false, true], ['Other Two', false, false], ['Other Three', false, false]]);
-  assert.equal(ep.questions[2].options[1].source, 'studio');
+  // The designer swapped 1994 in and out above, so it is theirs; 2002 is still a suggestion.
+  assert.deepEqual(ep.questions[2].options.slice(1, 3).map(o => [o.label, o.source]), [['1994', 'designer'], ['2002', 'studio']]);
   assert.ok(ep.questions[1].options[1].rules.includes('same-confederation'));
   assert.equal(ep.intro, 'A long ball, one touch, and a turn.');
   for (const file of Object.values(ep.media)) assert.ok(existsSync(join(folder, file)), file);
   const studio = JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'];
   assert.deepEqual([studio.start, studio.end, studio.masks.length], [1, 3, 1]);
+  assert.deepEqual(studio.answer, {start: 4, end: 5.52});
+  const pictures = file => Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(folder, file)]));
+  assert.deepEqual([ep.media.redacted, ep.media.original, ep.media.glimpse].map(pictures), [50, 38, 25]);
+
+  // Opening the saved clip again brings its answer range back.
+  await page.locator('#answerSame').check();
+  await page.locator('#qLoad').selectOption('test-goal');
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 (1.52 s)'}).waitFor();
+  assert.ok(await page.locator('#answerOther').isChecked());
+
+  // Discard changes goes back to the saved clip, and Undo brings the edit back.
+  await page.getByLabel('Reveal line').fill('Something else.');
+  await page.locator('#qDiscard').click();
+  assert.equal(await page.getByLabel('Reveal line').inputValue(), 'Test scorer, 1998 test final.');
+  await page.locator('#qUndoLoad').click();
+  assert.equal(await page.getByLabel('Reveal line').inputValue(), 'Something else.');
+  await page.locator('#qDiscard').click();
 
   // Preview as player opens Quiz Arena straight into the saved episode.
+  await page.locator('[data-section="publish"] > summary').click();
   const [preview] = await Promise.all([page.waitForEvent('popup'), page.locator('#qPreview').click()]);
   assert.equal(new URL(preview.url()).search, `?pack=${packId}&episode=test-goal`);
   await preview.locator('.preview-note').filter({hasText: title}).waitFor();
@@ -266,7 +334,8 @@ try {
   // After a restart there is no footage, but a saved pack can still be published.
   const fresh = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
   await fresh.goto('/');
-  await fresh.locator('#quizSummary').filter({hasText: 'publish a saved pack'}).click();
+  await fresh.locator('#tabQuiz').click();
+  await fresh.locator('#quizSummary').filter({hasText: 'publish a saved pack'}).waitFor();
   await fresh.locator('#qPack').selectOption(packId);
   const publishFresh = fresh.getByRole('button', {name: 'Publish pack to the cloud'});
   await fresh.locator('#qPublish:enabled').waitFor({timeout: 10000});
@@ -283,6 +352,8 @@ try {
   await player.locator(`button[data-pack="${packId}"]`).click();
   await player.getByRole('button', {name: 'Watch and answer'}).click();
   await player.getByText('Who scored?').waitFor();
+  await player.locator('#clip').waitFor();
+  assert.match(await player.locator('#clip').getAttribute('src'), /redacted/);
 
   assert.deepEqual(errors, []);
   console.log('Clip Studio quiz authoring passed');

@@ -6,32 +6,63 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.20.0" />
+    <link rel="stylesheet" href="editor.css?v=0.21.0" />
     <title>Clip Studio</title>
   </head>
   <body>
+    <svg hidden aria-hidden="true">
+      <symbol id="i-import" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+      <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.5 8 20 19M8.5 16 20 5" /></symbol>
+      <symbol id="i-quiz" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2.5h6V4M8.5 13l2.5 2.5 4.5-5" /></symbol>
+      <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M7 4.5v15l12-7.5z" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path class="solid" d="M6 5h4v14H6zM14 5h4v14h-4z" /></symbol>
+      <symbol id="i-frame-back" viewBox="0 0 24 24"><path class="solid" d="M5 5h2.5v14H5zM19 5v14L8.5 12z" /></symbol>
+      <symbol id="i-frame-next" viewBox="0 0 24 24"><path class="solid" d="M16.5 5H19v14h-2.5zM5 5v14l10.5-7z" /></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path class="solid" d="M3 9v6h4l5 4V5L7 9z" /><path d="M15 9a4 4 0 0 1 0 6M17.5 6a8 8 0 0 1 0 12" /></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path class="solid" d="M3 9v6h4l5 4V5L7 9z" /><path d="m16 9 5 6m0-6-5 6" /></symbol>
+      <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 5 5L20 7" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><path class="solid" d="M12 4a1.8 1.8 0 1 0 .01 0M12 10.2a1.8 1.8 0 1 0 .01 0M12 16.4a1.8 1.8 0 1 0 .01 0" /></symbol>
+      <symbol id="i-filters" viewBox="0 0 24 24"><path d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3" /><circle cx="14" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="16" cy="18" r="2" /></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5M8 12h8" /></symbol>
+      <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5M7.5 10.5h6" /></symbol>
+      <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5M7.5 10.5h6m-3-3v6" /></symbol>
+      <symbol id="i-mark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" /><path d="M12 2.5v6M12 15.5v6M2.5 12h6M15.5 12h6" /></symbol>
+      <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8v.1" /></symbol>
+      <symbol id="i-answer" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5.5-6.5" /></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8zM18.5 3v4M16.5 5h4M18.5 16v4M16.5 18h4" /></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" /></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 20c1-4 4-6 8-6s7 2 8 6" /></symbol>
+    </svg>
     <main>
       <header>
         <h1><span class="brand-line"></span>Clip Studio</h1>
+        <strong id="stageName"></strong>
         <span id="sourceTitle">No source loaded</span>
         <div class="header-actions">
-          <span id="stageName" hidden></span
-          ><button id="tabsToggle" aria-controls="tabs" aria-expanded="true">
-            Hide workflow tabs
-          </button>
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.20.0</span></small>
+          ><small>v<span id="editorVersion">0.21.0</span></small
+          ><details id="account" class="menu" hidden>
+            <summary aria-label="Account" title="Account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <div><small id="accountText"></small><button id="qSignOut" type="button">Sign out</button></div>
+          </details>
+          <button id="tabsToggle" aria-controls="tabs" aria-expanded="true">
+            <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>Hide workflow tabs</span>
+          </button>
         </div>
       </header>
       <div id="tabs" role="tablist" aria-label="Workflow">
-        <button id="tabImport" role="tab" data-stage="import" aria-controls="importPanel">Import</button
-        ><button id="tabCut" role="tab" data-stage="cut" aria-controls="workspace">Cut clips</button
-        ><button id="tabQuiz" role="tab" data-stage="quiz" aria-controls="workspace">
-          Quiz questions <span id="quizSummary">Select a clip</span></button
-        ><button id="tabExport" role="tab" data-stage="export" aria-controls="finish">
-          Export <span id="length">0 clips · 0.0 s total</span>
-        </button>
+        <button id="tabImport" role="tab" data-stage="import" aria-controls="importPanel"><svg class="icon" aria-hidden="true"><use href="#i-import"/></svg>Import</button
+        ><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg><button id="tabCut" role="tab" data-stage="cut" aria-controls="workspace"><svg class="icon" aria-hidden="true"><use href="#i-cut"/></svg>Cut clips</button
+        ><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg><button id="tabQuiz" role="tab" data-stage="quiz" aria-controls="workspace"><svg class="icon" aria-hidden="true"><use href="#i-quiz"/></svg>Quiz questions</button
+        ><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg><button id="tabExport" role="tab" data-stage="export" aria-controls="finish"><svg class="icon" aria-hidden="true"><use href="#i-export"/></svg>Export</button>
       </div>
       <p id="updateNotice" role="status" hidden>
         Editor update available. Finish editing and download your exports before
@@ -77,6 +108,7 @@
           <div class="settings">
             <fieldset>
               <legend>Files</legend>
+              <p id="length">0 clips · 0.0 s total</p>
               <label
                 >Export resolution<select id="resolution">
                   <option value="original">Original</option>
@@ -132,122 +164,147 @@
         </div>
       </section>
       <div id="workspace" role="tabpanel" aria-labelledby="tabCut" hidden>
-      <div class="work">
-      <section id="quizPanel" aria-label="Quiz questions" hidden>
-        <div id="quizBody">
-          <p>Loading the quiz tools…</p>
-        </div>
-      </section>
+      <div id="quizBar" class="quiz-only">
+        <div id="quizPack"></div>
+        <label id="clipPickLabel">Clip <select id="clipPick"></select></label>
+        <output id="quizSummary">Select a clip</output>
+      </div>
       <div class="stage">
-        <div id="questionHead" class="preview-head" hidden>
-          <h2>Question clip</h2>
-          <span id="questionRange"></span>
-          <div class="buttons">
-            <button id="questionPlay">Play clip</button
-            ><button id="questionEnlarge" aria-pressed="false" title="Hides the answer video to give this picture more room">Enlarge</button>
+        <section id="questionCard" class="card" aria-label="Source preview">
+          <div class="card-head quiz-only">
+            <svg class="icon" aria-hidden="true"><use href="#i-question"/></svg><h2>Question clip</h2>
+            <button id="questionLook" class="pill" aria-pressed="true" title="Switches the filters off in this preview only">Filtered</button>
+            <output id="questionRange"></output>
           </div>
-          <p id="questionNote"></p>
-        </div>
-        <section class="picture" aria-label="Source preview">
-          <video id="video" controls playsinline preload="auto"></video>
-          <canvas id="look" hidden aria-hidden="true"></canvas>
-          <div id="crop" hidden></div>
-          <div id="maskLayer" hidden></div>
-          <p id="previewStatus" role="status" hidden></p>
-        </section>
-        <section id="answerPane" aria-label="Answer video" hidden>
-          <div class="preview-head">
-            <h2>Answer video</h2>
-            <span id="answerRange"></span>
+          <div id="questionPicture" class="picture">
+            <video id="video" playsinline preload="auto"></video>
+            <canvas id="look" hidden aria-hidden="true"></canvas>
+            <div id="crop" hidden></div>
+            <div id="maskLayer" hidden></div>
+            <p id="previewStatus" role="status" hidden></p>
+          <div class="player-bar" id="playerBar">
+            <button id="playerToggle" aria-label="Video: play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button
+            ><output id="playerTime">0:00.0 / 0:00.0</output
+            ><button id="playerMute" aria-label="Video: sound"><svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg></button
+            ><button id="playerFull" aria-label="Video: full screen"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button
+            ><input id="playerSeek" type="range" min="0" max="0" value="0" step="1" aria-label="Video position" />
           </div>
-          <video id="answerVideo" playsinline muted preload="auto"></video>
-          <p id="answerError" class="notice" role="alert" data-error="true" hidden>The answer video could not play. Import the video again.</p>
-          <div class="answer-controls">
-            <button id="answerBackSec" aria-label="Answer: back one second">−1 s</button
-            ><button id="answerBackTenth" aria-label="Answer: back 0.1 seconds">−0.1 s</button
-            ><button id="answerBackFrame" aria-label="Answer: previous frame">◀│</button
-            ><button id="answerPlay">Play</button
-            ><button id="answerNextFrame" aria-label="Answer: next frame">│▶</button
-            ><button id="answerNextTenth" aria-label="Answer: forward 0.1 seconds">+0.1 s</button
-            ><button id="answerNextSec" aria-label="Answer: forward one second">+1 s</button
-            ><input id="answerScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Answer position" /><output id="answerPosition"></output>
+          </div>
+          <div id="questionStrip" class="quiz-only"></div>
+          <div class="card-foot quiz-only">
+            <p id="questionNote"></p>
+            <button id="quizUndo" title="Undoes the last change to the clips">Undo trim</button>
           </div>
         </section>
-        <aside id="drawer" aria-label="Clips and filters" hidden>
-          <h2>Clips</h2>
+        <section id="answerPane" class="card quiz-only" aria-label="Answer video" hidden>
+          <div class="card-head">
+            <svg class="icon" aria-hidden="true"><use href="#i-answer"/></svg><h2>Answer video</h2><span class="muted">original</span>
+            <output id="answerRange"></output>
+          </div>
+          <div id="answerPicture" class="picture">
+            <video id="answerVideo" playsinline muted preload="auto"></video>
+            <p id="answerError" class="notice" role="alert" data-error="true" hidden>The answer video could not play. Import the video again.</p>
+          <div class="player-bar" id="answerBar">
+            <button id="answerToggle" aria-label="Answer video: play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button
+            ><output id="answerTime">0:00.0 / 0:00.0</output
+            ><button id="answerMute" aria-label="Answer video: sound"><svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg></button
+            ><button id="answerFull" aria-label="Answer video: full screen"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button
+            ><input id="answerSeek" type="range" min="0" max="0" value="0" step="1" aria-label="Answer video position" />
+          </div>
+          </div>
+          <div class="answer-box">
+            <div class="buttons">
+              <button id="answerBackSec" aria-label="Answer: back one second">−1 s</button
+              ><button id="answerBackTenth" aria-label="Answer: back 0.1 seconds">−0.1 s</button
+              ><button id="answerBackFrame" aria-label="Answer: previous frame"><svg class="icon" aria-hidden="true"><use href="#i-frame-back"/></svg></button
+              ><button id="answerPlay" class="accent" aria-label="Play answer"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button
+              ><button id="answerNextFrame" aria-label="Answer: next frame"><svg class="icon" aria-hidden="true"><use href="#i-frame-next"/></svg></button
+              ><button id="answerNextTenth" aria-label="Answer: forward 0.1 seconds">+0.1 s</button
+              ><button id="answerNextSec" aria-label="Answer: forward one second">+1 s</button>
+            </div>
+            <div class="answer-source" role="radiogroup" aria-label="Answer source">
+              <strong>Answer source</strong>
+              <label class="choice" title="The question clip with 2 s more on each side"><input type="radio" name="answerSource" id="answerSame" value="clip" checked /> Same clip</label>
+              <label class="choice" title="Any part of this video, up to 60 s"><input type="radio" name="answerSource" id="answerOther" value="range" /> Source range</label>
+            </div>
+            <div class="answer-source">
+              <div class="mark"><span>Start</span><button id="answerSetStart" aria-label="Start the answer here" title="The picture shown now becomes the first one"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></button><input id="answerStart" type="number" min="0" step="0.1" aria-label="Answer start in seconds" /></div>
+              <div class="mark"><span>End</span><button id="answerSetEnd" aria-label="End the answer here" title="The picture shown now becomes the last one"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></button><input id="answerEnd" type="number" min="0" step="0.1" aria-label="Answer end in seconds" /></div>
+              <span>Duration <output id="answerLength"></output></span>
+            </div>
+            <p id="answerProblem" class="notice" role="alert" data-error="true" hidden></p>
+          </div>
+        </section>
+        <aside id="drawer" class="card" aria-label="Clips and filters" hidden>
+          <div class="card-head">
+            <button id="drawerClose" aria-label="Hide clips and filters" title="Hide clips and filters"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+            <h2 id="clipCount">Clips (0)</h2>
+            <button id="addClip" class="outline" title="Keeps the marked range as a clip"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add clip</button>
+          </div>
           <div id="segments"></div>
-            <fieldset id="filters">
-              <legend>Filters</legend>
-              <button id="lookToggle" aria-pressed="true">Preview filters: on</button>
-              <p>The switch changes this preview only. Exports and quiz clips always use these filters.</p>
-              <label
-                >Picture<select id="filter">
-                  <option value="night">Night pitch</option>
-                  <option value="gray">Grayscale</option>
-                  <option value="neutral">Neutral uniforms</option>
-                  <option value="none">Crop only</option>
-                </select></label
-              >
+          <div id="filters">
+            <div class="filter-row">
+              <svg class="icon" aria-hidden="true"><use href="#i-filters"/></svg><strong>Filters</strong>
+              <button id="lookToggle" class="switch" aria-pressed="true" aria-label="Preview filters" title="Switches the filters off in this preview only"><span>On</span><span>Off</span></button>
+              <label>Active: <select id="filter">
+                <option value="night">Night pitch</option>
+                <option value="gray">Grayscale</option>
+                <option value="neutral">Neutral uniforms</option>
+                <option value="none">Crop only</option>
+              </select></label>
+            </div>
+            <p id="lookNote" hidden>Off in this preview only. Exports and quiz clips still use the filter.</p>
+            <details>
+              <summary>Captions and crop</summary>
               <label class="check"
                 ><input id="hideCaptions" type="checkbox" checked /> Hide
                 burned-in captions</label
               >
               <div id="edges" aria-label="Crop edges in percent"></div>
-            </fieldset>
+            </details>
+          </div>
         </aside>
       </div>
-      </div>
-      <section class="timeline" aria-label="Editing timeline">
+      <section id="quizPanel" aria-label="Quiz questions" hidden>
+        <div id="quizBody">
+          <p>Loading the quiz tools…</p>
+        </div>
+      </section>
+      <section class="timeline cut-only" aria-label="Editing timeline">
         <div class="timeline-head">
-          <h2>Timeline</h2>
-          <output id="position">0.000 s</output>
+          <svg class="icon" aria-hidden="true"><use href="#i-film"/></svg><h2>Timeline</h2>
+          <output id="position">0.0 s</output>
           <p id="timelineStatus" class="notice" role="status" hidden></p>
           <div class="buttons">
             <button id="undo">Undo</button
-            ><button id="centerFine" title="Center the fine scrubber around this frame">Center scrub</button
-            ><button id="zoom">Zoom to clip</button
-            ><button id="lookQuick" aria-pressed="true">Preview filters: on</button
-            ><button id="episodesToggle" class="cut-only" aria-controls="drawer" aria-expanded="false">
+            ><button id="zoomOut" class="bare" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-zoom-out"/></svg></button
+            ><input id="zoomRange" type="range" min="0" max="100" value="0" step="1" aria-label="Timeline zoom" /><button id="zoomIn" class="bare" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-zoom-in"/></svg></button
+            ><button id="zoom" class="outline" aria-pressed="false">Fit clip</button
+            ><button id="episodesToggle" aria-controls="drawer" aria-expanded="false">
               Clips &amp; filters (0)
             </button>
           </div>
         </div>
-        <div class="timeline-body">
+        <div id="timelineHome"><div class="timeline-body">
           <div id="ruler"></div>
           <div id="lane" tabindex="0" aria-label="Timeline playhead">
             <div id="strip"></div>
             <div id="track"></div>
             <div id="playhead"></div>
           </div>
-        </div>
+        </div></div>
         <div class="transport">
-          <div class="buttons">
+          <div class="buttons steps">
             <button id="backSec" title="Back one second">−1 s</button
             ><button id="backTenth">−0.1 s</button
-            ><button
-              id="backFrame"
-              title="Previous frame"
-              aria-label="Previous frame"
-            >
-              ◀│
-            </button>
-            <button id="play" title="Play or pause">Play</button
-            ><button id="nextFrame" title="Next frame" aria-label="Next frame">
-              │▶</button
+            ><span class="captioned"><button id="backFrame" title="Previous frame" aria-label="Previous frame"><svg class="icon" aria-hidden="true"><use href="#i-frame-back"/></svg></button><small>Frame −1 (,)</small></span
+            ><button id="play" class="accent" aria-label="Play" title="Play or pause"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button
+            ><span class="captioned"><button id="nextFrame" title="Next frame" aria-label="Next frame"><svg class="icon" aria-hidden="true"><use href="#i-frame-next"/></svg></button><small>Frame +1 (.)</small></span
             ><button id="nextTenth">+0.1 s</button
             ><button id="nextSec" title="Forward one second">+1 s</button>
           </div>
-          <label class="fine"
-            >Fine ±1 s<input
-              id="fineScrub"
-              type="range"
-              min="0"
-              max="0"
-              value="0"
-              step="1" /></label
-          >
-          <div class="marks cut-only">
-            <button id="markStart">Mark start</button
+          <div class="marks">
+            <div class="mark"><span>Mark start</span><button id="markStart" aria-label="Mark start here"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></button
             ><input
               id="start"
               aria-label="Start in seconds"
@@ -255,8 +312,8 @@
               min="0"
               step="any"
               value="0"
-            />
-            <button id="markEnd">Mark end</button
+            /></div>
+            <div class="mark"><span>Mark end</span><button id="markEnd" aria-label="Mark end here"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></button
             ><input
               id="end"
               aria-label="End in seconds"
@@ -264,16 +321,25 @@
               min="0"
               step="any"
               value="0"
-            />
+            /></div>
             <output id="markLength" for="start end">–</output>
           </div>
-          <div class="buttons cut-only">
-            <button id="add" class="accent">Keep as clip</button
-            ><button id="cut" title="Cut the marked range out of the kept clips">Remove range</button>
-            <details class="more">
-              <summary>More</summary>
+          <div class="buttons keep">
+            <button id="add" class="accent"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Keep as clip</button
+            ><button id="cut" title="Cut the marked range out of the kept clips"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Remove range</button>
+            <details class="menu up">
+              <summary aria-label="More timeline tools" title="More timeline tools"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></summary>
               <div>
-                <button id="whole">Keep entire source</button
+                <label class="fine"
+                  >Fine ±1 s<input
+                    id="fineScrub"
+                    type="range"
+                    min="0"
+                    max="0"
+                    value="0"
+                    step="1" /></label
+                ><button id="centerFine" title="Center the fine scrubber around this frame">Center scrub</button
+                ><button id="whole">Keep entire source</button
                 ><button id="replace">Keep only range</button>
               </div>
             </details>
@@ -282,9 +348,9 @@
       </section>
       </div>
     </main>
-    <script src="editor.js?v=0.20.0"></script>
-    <script src="timeline.js?v=0.20.0"></script>
-    <script src="answer.js?v=0.20.0"></script>
+    <script src="editor.js?v=0.21.0"></script>
+    <script src="timeline.js?v=0.21.0"></script>
+    <script src="answer.js?v=0.21.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -294,8 +360,8 @@
           else player.pause();
         }
       };
-      player.onplay = () => (playButton.textContent = "Pause");
-      player.onpause = () => (playButton.textContent = "Play");
+      player.onplay = () => setPlaying(playButton, true);
+      player.onpause = () => setPlaying(playButton, false);
       setBusy(false);
       // A small bridge for the quiz panel module, which cannot see this script's variables.
       window.clipStudio = {
@@ -323,6 +389,6 @@
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.20.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.21.0"></script>
   </body>
 </html>

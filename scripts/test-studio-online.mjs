@@ -93,10 +93,18 @@ try {
   }
   await page.getByRole('button', {name: 'Build questions from facts'}).click();
   await page.locator('[data-q="0"][data-wrong="2"]:not([value=""])').waitFor();
+  await page.locator('#qNext').click();
   await page.locator('[data-q="1"][data-wrong="2"]:not([value=""])').waitFor();
   await page.locator('#qProblems:empty').waitFor({state: 'attached'});
   // No Gemini key in the dev Worker: the helper says how to set it up.
+  await page.locator('[data-section="ai"] > summary').click();
   await page.locator('.quiz-ai').filter({hasText: 'GEMINI_API_KEY'}).waitFor();
+
+  // The answer video is another part of the source, rendered in this browser like the clip.
+  await page.locator('#answerOther').check();
+  await page.locator('#answerStart').fill('0');
+  await page.locator('#answerEnd').fill('0.8');
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:00.80 (0.80 s)'}).waitFor();
 
   // Save: renders three clips in this browser, uploads them, records the episode in the draft.
   await page.locator('#qSave').click();
@@ -105,12 +113,19 @@ try {
   const draft = (await fetchJson(`/quiz/studio/packs/${packId}`)).body;
   assert.deepEqual(Object.keys(draft.pack.episodes[0].media).sort(), ['glimpse', 'original', 'redacted']);
   assert.equal(draft.studio.episodes['online-goal'].sourceTitle, 'Online Fixture');
+  assert.deepEqual(draft.studio.episodes['online-goal'].answer, {start: 0, end: 0.8});
+  const answerSeconds = await page.evaluate(src => new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    v.onloadedmetadata = () => resolve(v.duration); v.onerror = () => reject(Error('the answer video does not play')); v.src = src;
+  }), await page.locator('#qMessage a').filter({hasText: 'Answer video'}).getAttribute('href'));
+  assert.ok(Math.abs(answerSeconds - 0.8) < 0.05, `the answer video is ${answerSeconds} s long`);
   // Saving again uploads nothing new: the clips are already stored under their hash.
   await page.locator('#qSave').click();
   await page.locator('#qMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
   assert.equal(uploads.length, 3, 'nothing uploaded twice');
 
   // Publish, then the pack is public.
+  await page.locator('[data-section="publish"] > summary').click();
   await page.locator('#qPublish').click();
   await page.locator('#qMessage').filter({hasText: 'Published 1 clips (1 new or changed)'}).waitFor();
   const listed = (await (await page.request.get('/quiz/packs.json')).json()).packs;
@@ -207,6 +222,7 @@ try {
 
   // Sign out: the panel asks to sign in again.
   await page.locator('#tabQuiz').click();
+  await page.getByLabel('Account').click();
   await page.getByRole('button', {name: 'Sign out'}).click();
   await page.getByLabel('Studio token').waitFor();
   assert.equal((await fetchJson('/quiz/studio/catalog')).status, 401);

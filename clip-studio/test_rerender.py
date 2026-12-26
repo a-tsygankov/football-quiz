@@ -10,7 +10,7 @@ PACK = {'id': 'top-5', 'title': 'Top 5', 'episodes': [
 STUDIO = {'episodes': {
     'nr-5': {'sourceTitle': 'Top 5 Football Goals!', 'start': 2.5, 'end': 9.0, 'originalPadding': 2,
              'crop': [0, 0, 0, 0], 'filter': 'night', 'hideCaptions': True, 'resolution': 'original', 'masks': [{'x': 1}]},
-    'nr-4': {'sourceTitle': 'Top 5 Football Goals!', 'start': 9.5, 'end': 29.0, 'originalPadding': 1,
+    'nr-4': {'sourceTitle': 'Top 5 Football Goals!', 'start': 9.5, 'end': 29.0, 'originalPadding': 1, 'answer': {'start': 40, 'end': 48},
              'crop': [5, 0, 5, 0], 'filter': 'night', 'hideCaptions': True, 'resolution': 480, 'masks': []}}}
 
 
@@ -33,6 +33,8 @@ class RerenderTest(unittest.TestCase):
         self.assertEqual(first['render'], {'id': 'src', 'start': 2.5, 'end': 9.0, 'crop': [0, 0, 0, 0], 'filter': 'night',
                                            'hideCaptions': True, 'resolution': 'original'})
         self.assertEqual((first['masks'], first['originalPadding']), ([{'x': 1}], 2))
+        self.assertNotIn('answer', first)
+        self.assertEqual(sent[1][1]['answer'], {'start': 40, 'end': 48})
         self.assertEqual(sent[1][1]['render']['resolution'], 480)
         json.dumps(sent)  # plain JSON
 

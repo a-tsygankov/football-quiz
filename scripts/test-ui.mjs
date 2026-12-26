@@ -17,7 +17,7 @@ try {
       contentHeight: document.documentElement.scrollHeight
     }));
     assert.ok(size.contentWidth <= size.width && size.contentHeight <= size.height, JSON.stringify(size));
-    for (const id of ['video', 'track', 'add', 'episodesToggle']) {
+    for (const id of ['video', 'track', 'add', await byId('drawer').isVisible() ? 'drawerClose' : 'episodesToggle']) {
       const box = await byId(id).boundingBox();
       assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 &&
         box.y + box.height <= size.height + 1, id + ' outside ' + size.width + 'x' + size.height);
@@ -73,32 +73,39 @@ try {
   await byId('undo').click();
   const rows = page.locator('#segments .episode-select');
   assert.equal(await rows.count(), 1);
-  const toggle = byId('episodesToggle');
-  if (await byId('drawer').isVisible()) await toggle.click();
+  const toggle = byId('episodesToggle'), close = byId('drawerClose');
+  if (await byId('drawer').isVisible()) await close.click();
   await toggle.focus();
   await page.keyboard.press('Enter');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.equal(await byId('drawer').isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'drawerClose', 'focus follows the button');
+  assert.equal(await byId('clipCount').textContent(), 'Clips (1)');
   await rows.first().click();
   assert.equal(await rows.first().getAttribute('aria-pressed'), 'true');
   assert.equal(Number(await byId('start').inputValue()), 1);
-  await toggle.click();
+  // The row's menu deletes a clip, and Undo brings it back.
+  await page.getByLabel('More for Clip 01').click();
+  await page.getByRole('button', {name: 'Delete Clip 01'}).click();
+  assert.equal(await rows.count(), 0);
+  await byId('undo').click();
+  assert.equal(await rows.count(), 1);
+  await byId('lookToggle').click();
+  assert.equal(await byId('lookToggle').getAttribute('aria-pressed'), 'false');
+  await byId('lookNote').filter({hasText: 'Exports and quiz clips still use the filter'}).waitFor();
+  assert.equal(await byId('filter').inputValue(), 'night', 'the switch is preview only');
+  await byId('lookToggle').click();
+  await close.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(await byId('drawer').isVisible(), false);
   await checkViewport();
-
-  // The filter switch is preview only and leaves the chosen filter alone.
-  await byId('lookQuick').click();
-  assert.equal(await byId('lookToggle').textContent(), 'Preview filters: off');
-  assert.equal(await byId('filter').inputValue(), 'night');
-  await byId('lookQuick').click();
 
   // Hiding the tabs gives the whole row to the picture, and is remembered.
   const pictureHeight = async () => (await byId('video').boundingBox()).height;
   const tabRow = (await byId('tabs').boundingBox()).height, before = await pictureHeight();
   await page.getByRole('button', {name: 'Hide workflow tabs'}).click();
   assert.ok(Math.abs(await pictureHeight() - before - tabRow) < 1);
-  assert.equal(await byId('stageName').textContent(), 'Cut clips');
+  assert.equal(await byId('stageName').textContent(), 'Timeline Studio');
   await page.getByRole('button', {name: 'Show workflow tabs'}).click();
 
   // Arrow keys walk through the four stages; the marks and clips stay as they were.

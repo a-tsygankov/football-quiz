@@ -269,6 +269,11 @@ async function saveEpisode(env: Env, d: Record<string, any>, url: URL) { // esli
   if (!(start >= 0 && start < end)) throw new HttpError(400, 'Invalid episode range');
   const pad = num(d.originalPadding ?? 2, 'padding');
   if (!(pad >= 0 && pad <= 10)) throw new HttpError(400, 'Invalid padding');
+  let answer: { start: number; end: number } | undefined;
+  if (d.answer != null) {
+    answer = { start: num(d.answer.start, 'answer range'), end: num(d.answer.end, 'answer range') };
+    if (!(answer.start >= 0 && answer.start < answer.end && answer.end - answer.start <= 60.001)) throw new HttpError(400, 'Invalid answer range');
+  }
   const clips = (d.clips ?? {}) as Record<string, unknown>;
   const placeholder = `clips/${'0'.repeat(64)}.mp4`;
   const media: Episode['media'] = {
@@ -291,7 +296,7 @@ async function saveEpisode(env: Env, d: Record<string, any>, url: URL) { // esli
   await ensureDraft(env, packId, title, meta.description ? String(meta.description).slice(0, 300) : undefined);
   const masks = Array.isArray(d.masks) ? d.masks.slice(0, 200) : [];
   const studio = {
-    sourceTitle: String(d.sourceTitle ?? '').slice(0, 200), start, end, originalPadding: pad,
+    sourceTitle: String(d.sourceTitle ?? '').slice(0, 200), start, end, originalPadding: pad, ...(answer ? { answer } : {}),
     crop: r.crop, filter: r.filter, hideCaptions: r.hideCaptions, resolution: r.resolution, masks, savedAt: now(),
   };
   const at = now();

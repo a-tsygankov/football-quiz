@@ -67,8 +67,6 @@ export class FilterPreview {
   sync() {
     const on = this.active;
     this.canvas.hidden = !on || !this.drawn;
-    // The canvas would cover the native controls; the editor has its own play and scrub controls.
-    this.video.controls = !on;
     if (on) { this.layout(); this.watch(); }
   }
 

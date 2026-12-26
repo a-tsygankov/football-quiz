@@ -288,9 +288,9 @@ function videoBlock(ep, which) {
     const src = which === 'original' ? round.outcome.original : ep.media.redacted;
     const poster = ep.media.poster ? ` poster="${esc(ep.media.poster)}"` : '';
     return `<figure class="clip">
-      <video id="clip" src="${esc(src)}"${poster} controls loop muted playsinline preload="auto" ${which === 'original' ? 'autoplay' : ''} aria-label="${which === 'original' ? 'Original clip' : 'Redacted clip'}"></video>
+      <video id="clip" src="${esc(src)}"${poster} controls loop muted playsinline preload="auto" ${which === 'original' ? 'autoplay' : ''} aria-label="${which === 'original' ? 'Answer video' : 'Redacted clip'}"></video>
       <figcaption class="row">
-        <span id="clipLabel">${which === 'original' ? 'Original footage' : 'Redacted clip'}</span>
+        <span id="clipLabel">${which === 'original' ? 'Answer video' : 'Redacted clip'}</span>
         <span class="speed" role="group" aria-label="Playback speed">
           <button type="button" class="chip" data-speed="0.25">¼×</button>
           <button type="button" class="chip" data-speed="0.5">½×</button>

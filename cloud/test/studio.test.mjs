@@ -218,7 +218,7 @@ test('episodes are saved into an online draft, then published and played', async
   assert.match((await bad.json()).error, /not valid yet/);
   assert.equal((await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('first-goal'), render, clips: {redacted: clips.redacted, original: `clips/${'1'.repeat(64)}.mp4`}})).status, 400);
   const masks = [{x: 1, y: 80, w: 30, h: 10, start: 1, end: 4, questionId: 'scorer'}];
-  const saved = await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('first-goal'), render, clips, masks, sourceTitle: 'Best Goals'});
+  const saved = await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('first-goal'), render, clips, masks, sourceTitle: 'Best Goals', answer: {start: 40, end: 52.5}});
   const sd = await saved.json();
   assert.equal(saved.status, 200, JSON.stringify(sd));
   assert.equal(sd.episodes, 1);
@@ -231,6 +231,9 @@ test('episodes are saved into an online draft, then published and played', async
   assert.deepEqual(draft.pack.episodes.map(e => e.id), ['first-goal', 'second-goal']);
   assert.deepEqual(draft.studio.episodes['first-goal'].masks, masks);
   assert.equal(draft.studio.episodes['first-goal'].sourceTitle, 'Best Goals');
+  assert.deepEqual(draft.studio.episodes['first-goal'].answer, {start: 40, end: 52.5});
+  assert.equal('answer' in draft.studio.episodes['second-goal'], false);
+  assert.equal((await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('first-goal'), render, clips, answer: {start: 9, end: 9}})).status, 400);
   // Not public until published.
   assert.ok(!(await (await call('/quiz/packs.json')).json()).packs.some(p => p.id === 'online-pack'));
 
