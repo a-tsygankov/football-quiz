@@ -142,7 +142,7 @@ if (-not $Gemini -and (Test-Path $AiFile)) {
   if ($line) { $Gemini = ($line -replace '^GEMINI_API_KEY=', '').Trim().Trim('"', "'") }
 }
 if ($Gemini) {
-  if ($Gemini -notmatch '^[A-Za-z0-9_-]+$') { Fail 'GEMINI_API_KEY has unexpected characters.' }
+  if ($Gemini -notmatch '^[A-Za-z0-9._-]+$') { Fail 'GEMINI_API_KEY has unexpected characters.' }
   $r = Invoke-Cf PUT "/accounts/$Account/workers/scripts/$Worker/secrets" @{ name = 'GEMINI_API_KEY'; text = $Gemini; type = 'secret_text' }
   if ($r.Status -lt 200 -or $r.Status -ge 300) { Fail "Cloudflare refused the Worker secret GEMINI_API_KEY (HTTP $($r.Status))." }
   Write-Host "  GEMINI_API_KEY is set: the online studio's AI helper is on."
