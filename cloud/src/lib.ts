@@ -3,7 +3,7 @@
 import type { Episode } from '../../quiz-arena/src/pack.js';
 
 /** The quiz's database schema: the number of the newest file in migrations/. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const MEDIA_TTL = 6 * 60 * 60; // seconds a signed clip URL stays valid
 

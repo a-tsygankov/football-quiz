@@ -74,7 +74,7 @@ test('the editor version and its quiet progress route', async () => {
   assert.deepEqual(await (await call('/studio/editor-version.json')).json(), {ui: editor});
   assert.equal((await call('/studio/progress/abc')).status, 404);
   assert.equal((await call('/studio', {redirect: 'manual'})).headers.get('location'), `${ORIGIN}/studio/`);
-  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 5, applied: 5});
+  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 6, applied: 6});
 });
 
 test('sign-in exchanges the token for a session cookie; changes need this site as Origin', async () => {
@@ -228,6 +228,71 @@ test('a pack published from the local studio opens online and keeps its episodes
   assert.equal(r.status, 200, await r.text());
   const pd = await (await send('/quiz/studio/packs/local-pack/publish', {})).json();
   assert.deepEqual(pd.episodes.map(e => [e.id, e.changed]), [...pack.episodes.map(e => [e.id, false]), ['added-online', true]]);
+});
+
+test('a YouTube link sent from the phone is downloaded by the computer and opened by the phone', async () => {
+  const pc = (path, init = {}) => call(path, {...init, headers: {authorization: `Bearer ${TOKEN}`, ...(init.headers ?? {})}});
+  const post = (path, body = {}) => pc(path, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const read = async r => ({status: r.status, body: await r.json()});
+  // Only one video's YouTube link, with permission, from a signed-in studio.
+  for (const url of ['https://example.com/watch?v=Fk1YTBFFftM', 'http://youtu.be/Fk1YTBFFftM', 'https://www.youtube.com/playlist?list=PL1', 'https://youtu.be.evil.test/Fk1YTBFFftM', 'https://a@youtu.be/Fk1YTBFFftM', 'nonsense', null])
+    assert.equal((await send('/quiz/studio/imports', {url, authorized: true})).status, 400, String(url));
+  assert.equal((await send('/quiz/studio/imports', {url: 'https://youtu.be/Fk1YTBFFftM'})).status, 400);
+  assert.equal((await call('/quiz/studio/imports', {method: 'POST', headers: {origin: ORIGIN}, body: '{}'})).status, 401);
+  assert.equal((await call('/api/studio/imports/claim', {method: 'POST'})).status, 401);
+
+  const sent = await read(await send('/quiz/studio/imports', {url: 'https://youtu.be/Fk1YTBFFftM?si=share', authorized: true}));
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.deepEqual([sent.body.url, sent.body.status, sent.body.computerOnline], ['https://www.youtube.com/watch?v=Fk1YTBFFftM', 'queued', false]);
+  const id = sent.body.id;
+  for (const url of ['https://m.youtube.com/watch?v=Fk1YTBFFftM&t=3', 'https://youtube.com/shorts/Fk1YTBFFftM?feature=share', 'https://www.youtube.com/live/Fk1YTBFFftM'])
+    assert.equal((await read(await send('/quiz/studio/imports', {url, authorized: true}))).body.id, id, 'the same video is one import');
+  assert.equal((await studio(`/quiz/studio/imports/${id}/video`)).status, 404);
+
+  assert.deepEqual((await read(await post('/api/studio/imports/claim'))).body.import, {id, url: 'https://www.youtube.com/watch?v=Fk1YTBFFftM'});
+  assert.equal((await read(await post('/api/studio/imports/claim'))).body.import, null, 'handed out once');
+  assert.equal((await post(`/api/studio/imports/${id}`, {phase: 'Downloading YouTube video', percent: 40})).status, 200);
+  const working = (await read(await studio(`/quiz/studio/imports/${id}`))).body;
+  assert.deepEqual([working.status, working.phase, working.percent, working.computerOnline], ['working', 'Downloading YouTube video', 40, true]);
+
+  const video = Buffer.from('a downloaded video');
+  const put = target => pc(`/api/studio/imports/${target}/video?title=${encodeURIComponent('Top 5 – Tore')}`, {method: 'PUT', headers: {'content-length': String(video.length)}, body: video});
+  assert.equal((await put(id)).status, 200);
+  const ready = (await read(await studio(`/quiz/studio/imports/${id}`))).body;
+  assert.deepEqual([ready.status, ready.title, ready.size], ['ready', 'Top 5 – Tore', video.length]);
+  const opened = await studio(`/quiz/studio/imports/${id}/video`);
+  assert.equal(opened.headers.get('content-length'), String(video.length));
+  assert.deepEqual(Buffer.from(await opened.arrayBuffer()), video);
+  assert.equal((await call(`/quiz/studio/imports/${id}/video`)).status, 401, 'not public');
+  assert.equal((await put(id)).status, 409, 'a finished import is not replaced');
+
+  // Cancelling deletes the video and stops the computer.
+  assert.equal((await studio(`/quiz/studio/imports/${id}`, {method: 'DELETE'})).status, 200);
+  const bucket = await mf.getR2Bucket('CLIPS');
+  assert.equal(await bucket.head(`sources/${id}.mp4`), null);
+  assert.equal((await studio(`/quiz/studio/imports/${id}`)).status, 404);
+  assert.equal((await post(`/api/studio/imports/${id}`, {phase: 'x'})).status, 404);
+
+  // A failed download says why, and the same link can be tried again.
+  const again = async () => (await read(await send('/quiz/studio/imports', {url: 'https://youtu.be/Fk1YTBFFftM', authorized: true}))).body.id;
+  const second = await again();
+  await post('/api/studio/imports/claim');
+  await post(`/api/studio/imports/${second}`, {error: 'Video exceeds five minutes'});
+  const failed = (await read(await studio(`/quiz/studio/imports/${second}`))).body;
+  assert.deepEqual([failed.status, failed.error], ['failed', 'Video exceeds five minutes']);
+  const third = await again();
+  assert.notEqual(third, second);
+
+  // A computer that went away: the link is handed out again. A day later everything is gone.
+  const db = await mf.getD1Database('DB');
+  await post('/api/studio/imports/claim');
+  await db.prepare('UPDATE quiz_studio_imports SET updated_at = ? WHERE id = ?').bind(new Date(Date.now() - 11 * 60000).toISOString(), third).run();
+  assert.equal((await read(await post('/api/studio/imports/claim'))).body.import.id, third);
+  assert.equal((await put(third)).status, 200);
+  await db.prepare('UPDATE quiz_studio_imports SET updated_at = ?').bind(new Date(Date.now() - 25 * 3600000).toISOString()).run();
+  await send('/quiz/studio/imports', {url: 'https://youtu.be/AAAAAAAAAAA', authorized: true});
+  assert.equal((await studio(`/quiz/studio/imports/${third}`)).status, 404);
+  assert.equal(await bucket.head(`sources/${third}.mp4`), null);
 });
 
 test('signing out ends the session', async () => {

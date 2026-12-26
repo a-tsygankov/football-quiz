@@ -45,7 +45,7 @@ before(async () => {
     serviceBindings: {ASSETS: () => new Response('static asset', {headers: {'content-type': 'text/plain'}})},
   });
   const db = await mf.getD1Database('DB');
-  for (const file of ['0001_init.sql', '0002_rooms.sql', '0003_reports.sql', '0004_reviews.sql', '0005_studio.sql']) {
+  for (const file of ['0001_init.sql', '0002_rooms.sql', '0003_reports.sql', '0004_reviews.sql', '0005_studio.sql', '0006_studio_imports.sql']) {
     const sql = readFileSync(new URL(`migrations/${file}`, root), 'utf8').replace(/--.*$/gm, '');
     for (const stmt of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
   }
@@ -57,7 +57,7 @@ test('version manifest, health and static assets', async () => {
   const ui = JSON.parse(readFileSync(new URL('../../quiz-arena/package.json', import.meta.url), 'utf8')).version;
   assert.equal(v.ui, ui);
   assert.match(v.api, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 5, applied: 5});
+  assert.deepEqual((await (await call('/api/health')).json()).schema, {expected: 6, applied: 6});
   assert.equal((await call('/quiz/version.json')).headers.get('cache-control'), 'no-store');
   assert.equal((await call('/', {redirect: 'manual'})).headers.get('location'), 'https://quiz.test/quiz/');
   assert.equal(await (await call('/quiz/app/main.js')).text(), 'static asset');

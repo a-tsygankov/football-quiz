@@ -1,9 +1,10 @@
 // The online Clip Studio at /studio/ on the quiz Worker: sign in, open a local video (it stays in
 // the browser), write an episode's questions, save it into an online draft (clips rendered here
 // and uploaded under their hash) and publish it so it plays from /quiz/.
-// Needs the Worker running (cd cloud && npm run dev) with STUDIO_TOKEN from cloud/.dev.vars.
+// Then the same on a phone-size screen with a YouTube link, this script standing in for the computer
+// that downloads it. Needs the Worker running (cd cloud && npm run dev) with STUDIO_TOKEN from cloud/.dev.vars.
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {chromium, devices} from 'playwright';
 
 const baseURL = process.env.CLOUD_BASE_URL || 'http://127.0.0.1:8787';
 const token = process.env.CLOUD_STUDIO_TOKEN || 'dev-token';
@@ -23,8 +24,7 @@ try {
   page.on('request', r => { if (r.method() === 'PUT') uploads.push(new URL(r.url()).pathname); });
 
   await page.goto('/studio/');
-  await page.locator('#engineStatus').filter({hasText: 'Online: open an MP4 or MOV file'}).waitFor();
-  assert.equal(await page.locator('#url').isVisible(), false, 'no YouTube import online');
+  await page.locator('#engineStatus').filter({hasText: 'Online: paste a YouTube link'}).waitFor();
   assert.equal(await page.locator('#editorVersion').textContent(), (await (await page.request.get('/studio/editor-version.json')).json()).ui);
 
   // Sign in from the quiz panel; a wrong token is explained.
@@ -38,9 +38,9 @@ try {
   const cookies = await page.context().cookies();
   assert.ok(cookies.some(c => c.name === '__Host-quiz_studio' && c.httpOnly && c.sameSite === 'Strict'), 'an HttpOnly session cookie');
 
-  // A local MP4 made in the page: 320x240, 25 fps, 3 seconds, its grass shade new on every run
+  // A local MP4 made in the page; its bytes come back for the YouTube link test below: 320x240, 25 fps, 3 seconds, its grass shade new on every run
   // (clips are stored under their hash, so the same video would already be in the bucket).
-  await page.evaluate(async shade => {
+  const fixture = Buffer.from(await page.evaluate(async shade => {
     const {muxMp4} = await import('./browser/mux.js');
     const width = 320, height = 240, fps = 25, canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
     const samples = [];
@@ -61,11 +61,15 @@ try {
       encoder.encode(frame, {keyFrame: n % 25 === 0}); frame.close();
     }
     await encoder.flush();
+    const file = new File([muxMp4({width, height, fps, avcC, samples})], 'Online Fixture.mp4', {type: 'video/mp4'});
     const input = document.getElementById('file'), transfer = new DataTransfer();
-    transfer.items.add(new File([muxMp4({width, height, fps, avcC, samples})], 'Online Fixture.mp4', {type: 'video/mp4'}));
+    transfer.items.add(file);
     input.files = transfer.files;
     input.dispatchEvent(new Event('change'));
-  }, 60 + Math.floor(Math.random() * 150));
+    let binary = '';
+    for (const b of new Uint8Array(await file.arrayBuffer())) binary += String.fromCharCode(b);
+    return btoa(binary);
+  }, 60 + Math.floor(Math.random() * 150)), 'base64');
   await page.locator('#sourceTitle').filter({hasText: 'Online Fixture'}).waitFor();
   await page.waitForFunction(() => document.querySelector('#video').readyState >= 2 && !document.querySelector('#add').disabled);
   await page.locator('#start').fill('0.4');
@@ -107,6 +111,52 @@ try {
   await page.locator('#qMessage').filter({hasText: 'Published 1 episodes (1 new or changed)'}).waitFor();
   const listed = (await (await page.request.get('/quiz/packs.json')).json()).packs;
   assert.ok(listed.some(p => p.id === packId && p.episodes === 1 && p.questions === 3), JSON.stringify(listed));
+
+  // On a phone: a YouTube link, downloaded by the author's computer.
+  const computer = async (path, init = {}) => {
+    const r = await fetch(`${baseURL}/api/studio/imports${path}`, {method: 'POST', ...init, headers: {authorization: `Bearer ${token}`, ...init.headers}});
+    assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`);
+    return r.json();
+  };
+  const videoId = `T${suffix}`.padEnd(11, '_').slice(0, 11), link = `https://youtu.be/${videoId}?si=share`;
+  const phoneContext = await browser.newContext({...devices['iPhone 15'], baseURL, reducedMotion: 'reduce'});
+  const phone = await phoneContext.newPage();
+  phone.setDefaultTimeout(60000);
+  phone.on('pageerror', e => errors.push(e.message));
+  await phone.goto('/studio/');
+  await phone.locator('#engineStatus').filter({hasText: 'Online: paste a YouTube link'}).waitFor();
+  await phone.locator('#url').fill(link);
+  await phone.locator('#authorized').check();
+  await phone.locator('#load').click();
+  // Not signed in yet: the page says so and leads to the sign-in field.
+  await phone.locator('#importStatus').filter({hasText: 'Sign in under Quiz questions'}).waitFor();
+  await phone.getByLabel('Studio token').fill(token);
+  await phone.getByRole('button', {name: 'Sign in'}).click();
+  await phone.locator('#qPack').waitFor();
+  await phone.locator('#load').click();
+  await phone.locator('#linkStatus').filter({hasText: /Waiting for your computer|Your computer is not connected/}).waitFor();
+  const task = (await computer('/claim')).import;
+  assert.equal(task.url, `https://www.youtube.com/watch?v=${videoId}`);
+  await computer(`/${task.id}`, {headers: {'content-type': 'application/json'}, body: JSON.stringify({phase: 'Downloading YouTube video', percent: 40})});
+  await phone.locator('#linkStatus').filter({hasText: 'Downloading YouTube video · on your computer'}).waitFor();
+  if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-link.png`});
+  // The phone may close the page meanwhile; it finds the link again and opens the video by itself.
+  await phone.reload();
+  await phone.locator('#linkStatus').filter({hasText: 'on your computer'}).waitFor();
+  await computer(`/${task.id}/video?title=Phone%20Goals`, {method: 'PUT', body: fixture});
+  await phone.locator('#sourceTitle').filter({hasText: 'Phone Goals'}).waitFor();
+  await phone.waitForFunction(() => document.querySelector('#video').readyState >= 2 && !document.querySelector('#add').disabled);
+  assert.equal(await phone.locator('#linkPanel').isVisible(), false);
+  if (process.env.SHOTS) await phone.screenshot({path: `${process.env.SHOTS}/phone-open.png`});
+  // The same link again does not replace the open video without asking.
+  await phone.locator('#importPanel summary').click();
+  await phone.locator('#url').fill(link);
+  await phone.locator('#authorized').check();
+  await phone.locator('#load').click();
+  await phone.locator('#linkOpen').waitFor();
+  await phone.locator('#linkCancel').click();
+  assert.equal(await phone.locator('#linkPanel').isVisible(), false);
+  await phoneContext.close();
 
   // Sign out: the panel asks to sign in again.
   await page.getByRole('button', {name: 'Sign out'}).click();

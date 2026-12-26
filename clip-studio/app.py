@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.18.0'
-EDITOR_VERSION = '0.13.0'
+SERVICE_VERSION = '0.19.0'
+EDITOR_VERSION = '0.14.0'
 QUIZ_VERSION = '0.15.0'
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
@@ -59,17 +59,27 @@ def run(args):
     except subprocess.TimeoutExpired as e:
         raise ValueError('Video processing exceeded the five-minute subprocess limit. Try a shorter clip.') from e
 
-def download_video(url,dest,job,raw=False):
+def check_youtube_url(url):
+    u=urlparse(url)
+    if u.scheme!='https' or u.hostname not in ('youtube.com','www.youtube.com','m.youtube.com','youtu.be') or u.username or u.password:
+        raise ValueError('Use a valid HTTPS YouTube URL')
+
+# One H.264 MP4 stream (every phone decodes it), the best that still fits the upload to the cloud.
+PHONE_FORMAT='bv*[ext=mp4][vcodec^=avc1][filesize<90M]/bv*[ext=mp4][vcodec^=avc1][filesize_approx<90M]/b[ext=mp4][vcodec^=avc1]'
+
+def download_video(url,dest,job,raw=False,phone=None):
+    """phone is a progress callback for a link sent from the online studio; it also limits the file size."""
     from yt_dlp import YoutubeDL
+    notify=phone or functools.partial(report,job)
     def hook(d):
         if d['status']=='downloading':
             total=d.get('total_bytes') or d.get('total_bytes_estimate')
             percent=round(100*d.get('downloaded_bytes',0)/total,1) if total else None
-            report(job,'Downloading YouTube video',percent)
-        elif d['status']=='finished': report(job,'Preparing downloaded video')
-    options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':200*1024*1024,
+            notify('Downloading YouTube video',percent)
+        elif d['status']=='finished': notify('Preparing downloaded video')
+    options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':(90 if phone else 200)*1024*1024,
         # Without FFmpeg the browser decodes the file itself, so prefer one H.264 MP4 stream.
-        'format':'bv*[ext=mp4][vcodec^=avc1]/b[ext=mp4][vcodec^=avc1]/bv*[ext=mp4]/b[ext=mp4]' if raw else 'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
+        'format':PHONE_FORMAT if phone else 'bv*[ext=mp4][vcodec^=avc1]/b[ext=mp4][vcodec^=avc1]/bv*[ext=mp4]/b[ext=mp4]' if raw else 'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
     try:
         with YoutubeDL(options) as ydl: info=ydl.extract_info(url,download=True)
         if not dest.is_file(): raise ValueError('Video unavailable, exceeds limits, or could not be downloaded.')
@@ -267,9 +277,7 @@ def ingest():
             finally: tmp.unlink(missing_ok=True)
         else:
             data=request.get_json()
-            u=urlparse(data['url'])
-            if u.scheme!='https' or u.hostname not in ('youtube.com','www.youtube.com','m.youtube.com','youtu.be') or u.username or u.password:
-                raise ValueError('Use a valid HTTPS YouTube URL')
+            check_youtube_url(data['url'])
             if data.get('authorized') is not True: raise ValueError('Confirm permission to download and edit')
             # No playlists, cookies or arbitrary downloader arguments.
             report(job,'Checking and downloading YouTube video')
@@ -795,4 +803,15 @@ def studio_stats(pack_id):
     except cloud_publish.NotConfigured as e: return jsonify(error=str(e),configured=False),503
     except cloud_publish.Failed as e: return jsonify(error=str(e)),502
 
-if __name__=='__main__': app.run(host='127.0.0.1',port=8765,debug=False)
+# ---------- YouTube links sent from the online studio ----------
+
+import links
+
+def download_link(url,dest,progress):
+    """The link comes from the cloud, so it is checked again here before yt-dlp sees it."""
+    check_youtube_url(url)
+    return download_video(url,dest,None,raw=True,phone=progress)
+
+if __name__=='__main__':
+    links.start(download_link,root,local_packs_dir())
+    app.run(host='127.0.0.1',port=8765,debug=False)
