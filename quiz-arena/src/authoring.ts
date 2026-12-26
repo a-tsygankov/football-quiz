@@ -184,17 +184,65 @@ export interface QuestionDraft {
   wrong: OptionDraft[];
 }
 
+export type Confidence = 'low' | 'medium' | 'high';
+/** Why the AI helper filled in a fact; gone once the designer edits it, and never saved in the pack. */
+export interface AiNote { confidence: Confidence; evidence: string }
+export interface AiFact extends AiNote { kind: FactKind; value: string }
+
 export interface EpisodeDraft {
   id: string;
   eventType: EventType;
   intro: string;
   reveal: string;
-  facts: { kind: FactKind; value: string; source: string; verified: boolean }[];
+  facts: { kind: FactKind; value: string; source: string; verified: boolean; ai?: AiNote }[];
   questions: QuestionDraft[];
 }
 
 export function emptyDraft(eventType: EventType = 'goal', id = ''): EpisodeDraft {
   return { id, eventType, intro: '', reveal: '', facts: factKindsFor(eventType).slice(0, TEMPLATES[eventType].length).map(kind => ({ kind, value: '', source: '', verified: false })), questions: [] };
+}
+
+/** Nobody, designer or AI, has filled in a fact or written a question yet. */
+export const isUntouched = (draft: EpisodeDraft) => !draft.questions.length && !draft.facts.some(f => f.value.trim() || f.source.trim());
+
+const TWO_TEAMS = /\S\s+(?:v|vs\.?|–|-)\s+\S/i;
+const SURENESS: Confidence[] = ['low', 'medium', 'high'];
+
+/** The AI's facts in the form's terms: a home and an away team also make the "A v B" fact. */
+function formFacts(facts: AiFact[]): AiFact[] {
+  const usable = facts.filter(f => f.value.trim() && (f.kind !== 'year' || /^\d{4}$/.test(f.value.trim())) && (f.kind !== 'teams' || TWO_TEAMS.test(f.value)));
+  const home = usable.find(f => f.kind === 'home-team'), away = usable.find(f => f.kind === 'away-team');
+  if (!home || !away || usable.some(f => f.kind === 'teams')) return usable;
+  const confidence = SURENESS[Math.min(SURENESS.indexOf(home.confidence), SURENESS.indexOf(away.confidence))] ?? 'low';
+  return [...usable, { kind: 'teams', value: `${home.value.trim()} v ${away.value.trim()}`, confidence, evidence: [home.evidence, away.evidence].filter(Boolean).join(' ') }];
+}
+
+/**
+ * Puts the AI's facts into the form, always unverified. Only empty facts are filled, and ones the
+ * AI filled before that nobody edited or verified. With `fresh` (nothing was written when the AI
+ * was asked) it also adds facts the form does not show yet, and follows the AI's event type unless
+ * the designer chose one. `only` limits it to these facts.
+ */
+export function applyAiFacts(draft: EpisodeDraft, ai: { eventType?: EventType; facts: AiFact[] }, { fresh = false, eventChosen = true, only }: { fresh?: boolean; eventChosen?: boolean; only?: FactKind[] } = {}): EpisodeDraft {
+  const eventType = fresh && !eventChosen && ai.eventType ? ai.eventType : draft.eventType;
+  let rows = draft.facts;
+  if (eventType !== draft.eventType) {
+    const empty = emptyDraft(eventType).facts;
+    rows = [...empty.map(f => rows.find(r => r.kind === f.kind) ?? f), ...rows.filter(r => (r.value.trim() || r.source.trim()) && !empty.some(f => f.kind === r.kind))];
+  }
+  const facts = rows.map(f => ({ ...f }));
+  for (const f of formFacts(ai.facts)) {
+    if (only && !only.includes(f.kind)) continue;
+    let row = facts.find(r => r.kind === f.kind);
+    if (!row) {
+      if (!fresh || !factKindsFor(eventType).includes(f.kind)) continue;
+      row = { kind: f.kind, value: '', source: '', verified: false };
+      facts.push(row);
+    }
+    if (row.value.trim() && (!row.ai || row.verified)) continue;
+    Object.assign(row, { value: f.value.trim(), verified: false, ai: { confidence: f.confidence, evidence: f.evidence } });
+  }
+  return { ...draft, eventType, facts };
 }
 
 const factValue = (draft: EpisodeDraft, kind: FactKind) => draft.facts.find(f => f.kind === kind)?.value.trim() ?? '';

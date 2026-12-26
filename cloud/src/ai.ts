@@ -9,6 +9,7 @@ export const DEFAULT_MODEL = 'gemini-3.8-flash';
 const GEMINI_URL = (model: string) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 const NO_KEY = 'The online AI helper is not set up: add the GEMINI_API_KEY secret to the Worker (scripts/set-cloud-secrets).';
 const FACT_KINDS: string[] = SPEC.factKinds;
+const EVENT_TYPES: string[] = SPEC.eventTypes;
 const MAX_OPTIONS = 5;
 
 /** A failure the designer can act on: 503 means a retry will not help, 502 that it may. */
@@ -42,7 +43,7 @@ interface Pool { open: boolean; candidates: Candidate[] }
 interface Fact { kind: string; value: unknown }
 interface QuestionIn { kind: string; prompt?: string; options?: unknown[] }
 export interface SuggestRequest {
-  sourceTitle?: string; eventType?: string; intro?: string; start?: number; end?: number;
+  sourceTitle?: string; eventType?: string; eventChosen?: boolean; intro?: string; start?: number; end?: number;
   facts?: Fact[]; questions?: QuestionIn[]; pools?: Record<string, unknown>; frames?: { t: number; data: string }[];
 }
 export interface OptionsRequest extends SuggestRequest { kind?: string; pool?: unknown; keep?: unknown[]; count?: number }
@@ -76,7 +77,7 @@ function contextLines(d: SuggestRequest) {
     return `- ${q.kind}: ${str(q.prompt)}${options.length ? ` Options now: ${options.join(' | ')}` : ''}`;
   });
   return {
-    head: [`Source video title: ${str(d.sourceTitle) || '(none)'}`, `Event type: ${str(d.eventType) || 'goal'}`],
+    head: [`Source video title: ${str(d.sourceTitle) || '(none)'}`, `Event type: ${str(d.eventType) || 'goal'}${d.eventChosen === false ? ' (the form\'s default, not chosen by the designer)' : ''}`],
     rest: [
       ...(str(d.intro) ? [`Intro players see: ${str(d.intro)}`] : []),
       'Facts the designer entered (correct answers):', ...(known.length ? known : ['- none']),
@@ -176,7 +177,8 @@ export function sanitizeSuggest(raw: Record<string, unknown>, d: SuggestRequest)
   const asked = new Set((d.questions ?? []).map(q => q.kind));
   const prompts = (Array.isArray(raw.prompts) ? raw.prompts as Record<string, unknown>[] : [])
     .filter(p => asked.has(String(p?.kind)) && str(p.prompt)).map(p => ({ kind: p.kind, prompt: str(p.prompt).slice(0, 80) }));
-  return { facts, intro: str(raw.intro).slice(0, 160), reveal: str(raw.reveal).slice(0, 300), prompts, picks, notes: str(raw.notes).slice(0, 400) };
+  const event = EVENT_TYPES.includes(String(raw.eventType)) ? { eventType: String(raw.eventType) } : {};
+  return { ...event, facts, intro: str(raw.intro).slice(0, 160), reveal: str(raw.reveal).slice(0, 300), prompts, picks, notes: str(raw.notes).slice(0, 400) };
 }
 
 export function sanitizeOptions(raw: Record<string, unknown>, d: OptionsRequest) {

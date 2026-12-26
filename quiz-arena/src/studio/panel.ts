@@ -4,7 +4,7 @@
 
 import {
   FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
-  addQuestion, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
+  addQuestion, applyAiFacts, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
 } from '../authoring.js';
 import {
   Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities,
@@ -37,7 +37,13 @@ interface Range { id?: string; start: number; end: number }
 /** A rectangle in percent of the source frame, shown between two source times. */
 export interface Mask { x: number; y: number; w: number; h: number; start: number; end: number; questionId?: string }
 /** answer: the part of the source or of another file to show at the reveal; missing means the clip with its padding. */
-interface Entry { draft: EpisodeDraft; masks: Mask[]; answer?: AnswerPart | null }
+interface Entry {
+  draft: EpisodeDraft; masks: Mask[]; answer?: AnswerPart | null;
+  /** The AI helper has had its turn at this clip's facts, so it does not start by itself again. */
+  aiAsked?: boolean;
+  /** The designer chose the event type, so the AI does not change it. */
+  eventChosen?: boolean;
+}
 /** A stored draft: under its clip's id, with the video and range it was last seen at. */
 interface Stored extends Entry { touched: number; title?: string; start?: number; end?: number }
 interface PackInfo { id: string; title: string; episodes: number }
@@ -81,10 +87,10 @@ let rules: RuleSet | null = null;
 const notes = new Map<string, { problem?: string; hint?: { difficulty: Difficulty; reasons: string[] } }>();
 const busyKinds = new Set<string>();
 
-interface AiFact { kind: FactKind; value: string; confidence: 'low' | 'medium' | 'high'; evidence: string }
 /** A wrong option the AI suggested, with why players would believe it. inPool is false for its own ideas. */
 interface AiOption { label: string; why: string; inPool: boolean }
 interface AiResult {
+  eventType?: EventType;
   facts: AiFact[]; intro: string; reveal: string; prompts: { kind: FactKind; prompt: string }[];
   picks: { kind: FactKind; options: AiOption[] }[]; notes: string; model: string;
 }
@@ -96,6 +102,11 @@ const aiOptions = new Map<FactKind, AiOptionsState>();
 type AiState = { state: 'idle' } | { state: 'running'; controller: AbortController } | { state: 'done'; result: AiResult; at: Date }
   | { state: 'cancelled' } | { state: 'failed'; error: string; retry: boolean };
 let ai: AiState = { state: 'idle' };
+/** Clips whose automatic request failed on this page; they wait for the designer to ask. */
+const autoFailed = new Set<string>();
+/** The key or the model is refused: asking for every clip would fail the same way. */
+let autoOff = false;
+let autoTimer: { key: string; id: number } | null = null;
 let aiAvailable: { available: boolean; reason?: string; model?: string; label?: string } = { available: false };
 let cloud: { configured: boolean; url?: string; error?: string } = { configured: false };
 
@@ -346,6 +357,7 @@ async function loadPack() {
     } catch { /* service stopped; the form still works */ }
   }
   render();
+  autoFill();
 }
 function packMeta() {
   if (packId === NEW) return { id: slug(newTitle), title: newTitle.trim() };
@@ -423,10 +435,11 @@ function render() {
         <label>Reveal line<textarea id="qReveal" rows="2" maxlength="300" placeholder="Scorer, minute, match and competition.">${esc(draft.reveal)}</textarea></label>
       </fieldset>
       <fieldset class="quiz-facts"><legend>Facts</legend>
+        ${factsStatus(draft)}
         <table><thead><tr><th>Fact</th><th>Value</th><th>Source link</th><th>Verified</th></tr></thead><tbody>
         ${draft.facts.map((f, i) => `<tr>
           <th scope="row">${esc(FACT_LABELS[f.kind])}</th>
-          <td><input data-fact="${i}" data-key="value" value="${esc(f.value)}" aria-label="${esc(FACT_LABELS[f.kind])}"></td>
+          <td><input data-fact="${i}" data-key="value" value="${esc(f.value)}" aria-label="${esc(FACT_LABELS[f.kind])}">${f.ai ? `<small class="fact-ai" data-fact-ai="${i}" data-confidence="${f.ai.confidence}">AI, ${f.ai.confidence} confidence${f.ai.evidence ? `: ${esc(f.ai.evidence)}` : ''}</small>` : ''}</td>
           <td><input data-fact="${i}" data-key="source" value="${esc(f.source)}" type="url" placeholder="https://…" aria-label="Source for ${esc(FACT_LABELS[f.kind])}"></td>
           <td><input data-fact="${i}" data-key="verified" type="checkbox" ${f.verified ? 'checked' : ''} aria-label="${esc(FACT_LABELS[f.kind])} verified"></td>
         </tr>`).join('')}
@@ -435,7 +448,7 @@ function render() {
         <div class="buttons"><button id="qBuild" class="outline">Build questions from facts</button><small>Each filled fact with a template becomes a question. Your edits are kept.</small></div>
       </fieldset>
     </div>`)}
-    ${section('ai', 'AI helper', ai.state !== 'idle', aiSection())}
+    ${section('ai', 'AI helper', false, aiSection())}
     ${section('masks', `Masks (${masks.length})`, masks.length > 0, `<div class="quiz-masks">
       <p><small>Hide only what gives an answer away, such as a name caption. Draw on the picture while the clip shows it.</small></p>
       ${masks.map((m, i) => `<div class="quiz-mask">
@@ -614,6 +627,8 @@ function renderProblems() {
     show(body.querySelector(`[data-fact="${i}"][data-key="value"]`), f.value);
     const box = body.querySelector<HTMLInputElement>(`[data-fact="${i}"][data-key="verified"]`);
     if (box) box.checked = f.verified;
+    const note = body.querySelector<HTMLElement>(`[data-fact-ai="${i}"]`);
+    if (note) note.hidden = !f.ai;
   });
   const q = e.draft.questions[current];
   if (q) {
@@ -672,13 +687,14 @@ function loadSaved(id: string, text: string) {
   if (!ep || !e) return;
   const studio = loaded?.studio.episodes[ep.id];
   const s = bridge.state();
-  const before = structuredClone({ draft: e.draft, masks: e.masks, answer: e.answer ?? null });
+  const before = structuredClone({ draft: e.draft, masks: e.masks, answer: e.answer ?? null, aiAsked: e.aiAsked, eventChosen: e.eventChosen });
   const key = keyOf(s);
   const sameVideo = studio?.sourceTitle === s.sourceTitle;
   // A part of the source only means something in that source; another file has its own times.
   const keepAnswer = sameVideo || !!studio?.answer?.file;
   current = 0;
-  update(x => { x.draft = fromEpisode(ep); x.masks = studio?.masks ?? []; x.answer = keepAnswer ? studio?.answer : null; }, true);
+  dropAi();
+  update(x => { x.draft = fromEpisode(ep); x.aiAsked = true; x.eventChosen = true; x.masks = studio?.masks ?? []; x.answer = keepAnswer ? studio?.answer : null; }, true);
   const moved = studio && (!sameVideo || Math.abs((studio.start ?? 0) - s.active!.start) > 0.05);
   message = {
     text: moved
@@ -698,13 +714,19 @@ function wireEpisode() {
   field('qId', (d, v) => { d.id = v.trim(); });
   field('qIntro', (d, v) => { d.intro = v; });
   field('qReveal', (d, v) => { d.reveal = v; });
-  $<HTMLSelectElement>('qEvent').onchange = ev => update(e => {
-    const type = (ev.target as HTMLSelectElement).value as EventType;
-    e.draft.eventType = type;
-    for (const t of TEMPLATES[type]) {
-      if (!t.optional && !e.draft.facts.some(f => f.kind === t.kind)) e.draft.facts.push({ kind: t.kind, value: '', source: '', verified: false });
-    }
-  }, true);
+  $<HTMLSelectElement>('qEvent').onchange = ev => {
+    const running = ai.state === 'running';
+    update(e => {
+      const type = (ev.target as HTMLSelectElement).value as EventType;
+      e.draft.eventType = type;
+      e.eventChosen = true;
+      const added = TEMPLATES[type].filter(t => !t.optional && !e.draft.facts.some(f => f.kind === t.kind)).map(t => t.kind);
+      for (const kind of added) e.draft.facts.push({ kind, value: '', source: '', verified: false });
+      if (ai.state === 'done') e.draft = applyAiFacts(e.draft, ai.result, { only: added });
+    }, true);
+    // The AI was looking for another event's facts.
+    if (running) { dropAi(); void askAi(); }
+  };
   const loadSelect = document.getElementById('qLoad') as HTMLSelectElement | null;
   if (loadSelect) loadSelect.onchange = () => loadSaved(loadSelect.value, `Loaded ${loadSelect.value}.`);
   $('qDiscard').onclick = () => { const id = entry()?.draft.id; if (id) loadSaved(id, `Went back to the saved version of ${id}.`); };
@@ -719,7 +741,7 @@ function wireEpisode() {
       const f = e.draft.facts[Number(el.dataset.fact)]!;
       if (el.dataset.key === 'verified') f.verified = el.checked;
       else if (el.dataset.key === 'source') f.source = el.value;
-      else f.value = el.value;
+      else { f.value = el.value; delete f.ai; }
     });
     el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', handler);
   });
@@ -748,7 +770,7 @@ function wireEpisode() {
     change(fact);
   });
   const correct = body.querySelector<HTMLInputElement>('[data-correct]');
-  if (correct) correct.oninput = () => answerFact(f => { f.value = correct.value; });
+  if (correct) correct.oninput = () => answerFact(f => { f.value = correct.value; delete f.ai; });
   const verified = body.querySelector<HTMLInputElement>('[data-correct-verified]');
   if (verified) verified.onchange = () => answerFact(f => { f.verified = verified.checked; });
   body.querySelectorAll<HTMLInputElement>('[data-make-correct]').forEach(el => {
@@ -1019,25 +1041,25 @@ function aiSection() {
   const body = (() => {
     if (!aiAvailable.available) return `<p><small>${esc(aiAvailable.reason ?? 'The AI helper is not available.')}</small></p>`;
     switch (ai.state) {
-      case 'running': return `<p class="quiz-ai-status" role="status"><span class="spinner" aria-hidden="true"></span>Looking at four frames and the title… This usually takes under a minute.</p><div class="buttons"><button id="qAiCancel">Cancel</button></div>`;
-      case 'failed': return `<p class="quiz-ai-status" role="alert" data-error="true">${esc(ai.error)}</p>${ai.retry ? '<div class="buttons"><button id="qAi">Try again</button></div>' : ''}`;
-      case 'cancelled': return `<p class="quiz-ai-status" role="status">Cancelled. Nothing was changed.</p><div class="buttons"><button id="qAi">Suggest facts and wording</button></div>`;
+      case 'running': return `<p class="quiz-ai-status" role="status"><span class="spinner" aria-hidden="true"></span>Looking at four frames and the title… This usually takes under a minute.</p><div class="buttons"><button data-ai-cancel>Cancel</button></div>`;
+      case 'failed': return `<p class="quiz-ai-status" role="alert" data-error="true">${esc(ai.error)}</p>${ai.retry ? '<div class="buttons"><button data-ai-ask>Try again</button></div>' : ''}`;
+      case 'cancelled': return `<p class="quiz-ai-status" role="status">Cancelled. Nothing was changed.</p><div class="buttons"><button data-ai-ask>Suggest facts and wording</button></div>`;
       case 'done': return aiReview(ai.result, ai.at);
-      default: return `<div class="buttons"><button id="qAi">Suggest facts and wording</button></div>`;
+      default: return `<div class="buttons"><button data-ai-ask>Suggest facts and wording</button></div>`;
     }
   })();
   return `<div class="quiz-ai">
-    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this clip and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Nothing changes until you choose "Use", and suggested facts stay unverified.</small></p>
+    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this clip and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Empty facts are filled in by themselves, unverified, and never replace what you typed. Everything else changes only when you choose "Use".</small></p>
     ${body}
   </div>`;
 }
 
 function aiReview(r: AiResult, at: Date) {
   const e = entry()!;
-  const row = (label: string, value: string, detail: string, attr: string) =>
-    `<li><span><strong>${esc(label)}</strong> ${esc(value)}${detail ? ` <small>${esc(detail)}</small>` : ''}</span><button ${attr}>Use</button></li>`;
+  const row = (label: string, value: string, detail: string, attr: string, used = false) =>
+    `<li><span><strong>${esc(label)}</strong> ${esc(value)}${detail ? ` <small>${esc(detail)}</small>` : ''}</span>${used ? '<small>Filled in</small>' : `<button ${attr}>Use</button>`}</li>`;
   const items = [
-    ...r.facts.map((f, j) => row(FACT_LABELS[f.kind], f.value, `${f.confidence} confidence · ${f.evidence}${factOf(e.draft, f.kind) && factOf(e.draft, f.kind) !== f.value ? ` · you have ${factOf(e.draft, f.kind)}` : ''}`, `data-ai-fact="${j}"`)),
+    ...r.facts.map((f, j) => row(FACT_LABELS[f.kind], f.value, `${f.confidence} confidence · ${f.evidence}${factOf(e.draft, f.kind) && factOf(e.draft, f.kind) !== f.value ? ` · you have ${factOf(e.draft, f.kind)}` : ''}`, `data-ai-fact="${j}"`, factOf(e.draft, f.kind) === f.value.trim())),
     ...(r.intro ? [row('Intro', r.intro, '', 'data-ai-text="intro"')] : []),
     ...(r.reveal ? [row('Reveal', r.reveal, '', 'data-ai-text="reveal"')] : []),
     ...r.prompts.map((p, j) => row(`Question (${FACT_LABELS[p.kind]})`, p.prompt, '', `data-ai-prompt="${j}"`)),
@@ -1047,7 +1069,23 @@ function aiReview(r: AiResult, at: Date) {
   return `<p class="quiz-ai-status" role="status">Suggestions from ${esc(r.model)} at ${at.toLocaleTimeString()}. Check each one before you use it.</p>
     ${items.length ? `<ul class="quiz-ai-list">${items.join('')}</ul>` : '<p>No suggestions for this clip.</p>'}
     ${r.notes ? `<p><small>${esc(r.notes)}</small></p>` : ''}
-    <div class="buttons"><button id="qAi">Ask again</button></div>`;
+    <div class="buttons"><button data-ai-ask>Ask again</button></div>`;
+}
+
+/** Above the facts: what the AI helper is doing with them, and the way to stop or repeat it. */
+function factsStatus(d: EpisodeDraft) {
+  const again = '<button data-ai-ask>Ask AI again</button>';
+  switch (ai.state) {
+    case 'running': return `<p class="quiz-ai-status" id="qFactsStatus" role="status"><span class="spinner" aria-hidden="true"></span>${esc(aiAvailable.label ?? 'The AI')} is looking at the clip to fill in the empty facts… <button data-ai-cancel>Stop</button></p>`;
+    case 'failed': return `<p class="quiz-ai-status" id="qFactsStatus" role="alert" data-error="true">The facts were not filled in. ${esc(ai.error)} ${ai.retry ? again : ''}</p>`;
+    case 'cancelled': return `<p class="quiz-ai-status" id="qFactsStatus" role="status">Stopped. ${again}</p>`;
+    case 'done': {
+      const n = d.facts.filter(f => f.ai).length;
+      const more = [ai.result.intro && 'an intro', ai.result.reveal && 'a reveal line'].filter(Boolean).join(' and ');
+      return `<p class="quiz-ai-status" id="qFactsStatus" role="status">${n ? `AI filled in ${n} fact${n === 1 ? '' : 's'}. Check each one, then tick Verified.` : 'The AI found nothing to fill in.'}${more ? ` It also suggests ${more} under AI helper.` : ''} ${again}</p>`;
+    }
+    default: return '';
+  }
 }
 
 /** What the catalog knows about a candidate, so the AI can judge how believable it is. */
@@ -1198,13 +1236,56 @@ function wireAiOptions() {
   });
 }
 
-async function askAi() {
+/** Forgets the current request and its answer; a late reply is ignored. */
+function dropAi() {
+  const old = ai;
+  ai = { state: 'idle' };
+  if (old.state === 'running') old.controller.abort();
+}
+
+/** Whether the AI should fill in this clip's facts without being asked: once per clip, on an empty form. */
+function autoWanted(): string | null {
+  const s = bridge.state();
+  if (panel.hidden || s.busy || !s.source || !s.active || !session.signedIn || !aiAvailable.available || autoOff || ai.state !== 'idle' || autoFailed.has(s.active.id)) return null;
+  const e = entry();
+  return e && !e.aiAsked && isUntouched(e.draft) ? s.active.id : null;
+}
+
+/** Asks shortly after a clip opens, so stepping through clips does not send a request for each. */
+function autoFill() {
+  const key = autoWanted();
+  if (autoTimer && autoTimer.key === key) return;
+  if (autoTimer) clearTimeout(autoTimer.id);
+  autoTimer = key ? { key, id: window.setTimeout(() => { autoTimer = null; if (autoWanted() === key) void askAi(true); }, 800) } : null;
+}
+
+/** Draws the form again under someone who may be typing: the field, its text cursor and the scroll stay. */
+function renderInPlace() {
+  const el = document.activeElement as HTMLInputElement | null;
+  const mine = el && panel.contains(el) ? el : null;
+  const label = mine?.getAttribute('aria-label');
+  const find = mine ? (mine.id ? `#${CSS.escape(mine.id)}` : label ? `${mine.tagName}[aria-label="${CSS.escape(label)}"]` : '') : '';
+  let caret: [number | null, number | null] = [null, null];
+  try { caret = [mine!.selectionStart, mine!.selectionEnd]; } catch { /* not a text field */ }
+  render();
+  const next = find ? panel.querySelector<HTMLInputElement>(find) : null;
+  if (!next) return;
+  next.focus({ preventScroll: true });
+  try { if (caret[0] !== null) next.setSelectionRange(caret[0], caret[1]); } catch { /* not a text field */ }
+}
+
+async function askAi(auto = false) {
   const s = bridge.state();
   const e = entry();
   if (!e || !s.source || !s.active || ai.state === 'running') return;
   const controller = new AbortController();
+  const key = s.active.id;
+  // Its own unchecked facts are not evidence for the next answer.
+  const known = e.draft.facts.filter(f => f.value.trim() && (!f.ai || f.verified));
+  const fresh = isUntouched({ ...e.draft, facts: known });
+  const eventChosen = !!e.eventChosen || !fresh;
   ai = { state: 'running', controller };
-  render();
+  renderInPlace();
   try {
     const frames = bridge.frames ? await bridge.frames(s.active.start, s.active.end) : null;
     if (ai.state !== 'running' || ai.controller !== controller) return;
@@ -1212,8 +1293,8 @@ async function askAi() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({
         id: s.source, start: s.active.start, end: s.active.end, sourceTitle: s.sourceTitle, eventType: e.draft.eventType,
-        intro: e.draft.intro,
-        facts: e.draft.facts.filter(f => f.value.trim()).map(f => ({ kind: f.kind, value: f.value })),
+        eventChosen, intro: e.draft.intro,
+        facts: known.map(f => ({ kind: f.kind, value: f.value })),
         questions: questionsFor(e.draft),
         pools: pools(e.draft),
         ...(frames ? { frames } : {}),
@@ -1221,19 +1302,26 @@ async function askAi() {
     });
     const d = await r.json();
     if (ai.state !== 'running' || ai.controller !== controller) return;
-    ai = r.ok ? { state: 'done', result: d as AiResult, at: new Date() } : { state: 'failed', error: d.error || 'The AI helper failed.', retry: d.retry !== false };
+    if (r.ok) {
+      const result = d as AiResult;
+      ai = { state: 'done', result, at: new Date() };
+      update(x => { x.aiAsked = true; x.draft = applyAiFacts(x.draft, result, { fresh, eventChosen: eventChosen || !!x.eventChosen }); });
+    } else {
+      ai = { state: 'failed', error: d.error || 'The AI helper failed.', retry: d.retry !== false };
+      if (r.status === 503) autoOff = true;
+    }
   } catch (err) {
     if (ai.state !== 'running' || ai.controller !== controller) return;
     ai = (err as Error).name === 'AbortError' ? { state: 'cancelled' } : { state: 'failed', error: `${SERVER} could not be reached.`, retry: true };
+    if (ai.state === 'cancelled') update(x => { x.aiAsked = true; });
   }
-  render();
+  if (auto && ai.state === 'failed') autoFailed.add(key);
+  renderInPlace();
 }
 
 function wireAi() {
-  const ask = document.getElementById('qAi');
-  if (ask) ask.onclick = () => void askAi();
-  const cancel = document.getElementById('qAiCancel');
-  if (cancel && ai.state === 'running') { const c = ai.controller; cancel.onclick = () => c.abort(); }
+  body.querySelectorAll<HTMLButtonElement>('[data-ai-ask]').forEach(b => { b.onclick = () => void askAi(); });
+  body.querySelectorAll<HTMLButtonElement>('[data-ai-cancel]').forEach(b => { b.onclick = () => { if (ai.state === 'running') ai.controller.abort(); }; });
   if (ai.state !== 'done') return;
   const r = ai.result;
   body.querySelectorAll<HTMLButtonElement>('[data-ai-fact]').forEach(b => {
@@ -1241,8 +1329,9 @@ function wireAi() {
       const f = r.facts[Number(b.dataset.aiFact)]!;
       const fact = e.draft.facts.find(x => x.kind === f.kind);
       // Suggested facts are never verified: the designer checks a source first.
-      if (fact) Object.assign(fact, { value: f.value, verified: false });
-      else e.draft.facts.push({ kind: f.kind, value: f.value, source: '', verified: false });
+      const suggested = { value: f.value, verified: false, ai: { confidence: f.confidence, evidence: f.evidence } };
+      if (fact) Object.assign(fact, suggested);
+      else e.draft.facts.push({ kind: f.kind, source: '', ...suggested });
     }, true);
   });
   body.querySelectorAll<HTMLButtonElement>('[data-ai-text]').forEach(b => {
@@ -1282,8 +1371,10 @@ document.addEventListener('clipstudio:change', () => {
   }
   else if (trimmed) render(); // same clip, new times in the heading
   else { renderProblems(); summary(); }
+  autoFill();
 });
 document.addEventListener('clipstudio:stage', () => {
   if (panel.hidden && drawing) { drawing = false; origin = null; render(); } else drawMasks();
+  autoFill();
 });
 void loadSession().then(() => { if (session.signedIn) setCodeLogin(null); else void checkCode(); }).then(loadCatalog).then(loadPacks);
