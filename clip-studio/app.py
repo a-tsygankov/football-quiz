@@ -7,8 +7,8 @@ import numpy as np
 import night
 
 SERVICE_VERSION = '0.26.0'
-EDITOR_VERSION = '0.26.0'
-QUIZ_VERSION = '0.25.0'
+EDITOR_VERSION = '0.26.1'
+QUIZ_VERSION = '0.25.1'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)

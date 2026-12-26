@@ -34,6 +34,8 @@ let loaded = null;
 let drawing = false;
 /** Saving or uploading a clip, for the status beside the button. */
 let working = '';
+/** Why the last save or upload failed. It stays beside the button, which is always in view, until the next edit or try. */
+let failed = '';
 let message = null;
 let lastKey = '';
 let lastRange = '';
@@ -151,6 +153,7 @@ function update(change, rerender = false) {
     if (!e)
         return;
     change(e);
+    failed = '';
     e.touched = Date.now();
     save(store);
     document.dispatchEvent(new CustomEvent('clipstudio:masks'));
@@ -403,6 +406,8 @@ function clipState(e) {
 function stateText(e) {
     if (working)
         return working;
+    if (failed)
+        return failed;
     const state = clipState(e), n = clipProblems(e).length;
     if (state === 'missing')
         return `Not ready to upload: ${n} thing${n === 1 ? '' : 's'} missing`;
@@ -411,7 +416,7 @@ function stateText(e) {
     if (!cloud.configured)
         return 'Ready, but uploading is not set up';
     const others = waitingClips(loaded?.studio, e.draft.id);
-    return (loaded?.studio.published?.episodes?.[e.draft.id] !== undefined ? 'Ready to upload: replaces the version online' : 'Ready to upload')
+    return (loaded?.pack.episodes.some(x => x.id === e.draft.id) ? `Ready to upload: replaces ${e.draft.id} in this pack` : 'Ready to upload')
         + (others.length ? `. Also uploads ${others.length === 1 ? `the saved clip ${others[0]}` : `${others.length} other saved clips`}` : '');
 }
 function render() {
@@ -700,7 +705,7 @@ function renderProblems() {
     const state = clipState(e), status = $('qState');
     saveButton.disabled = s.busy || problems.length > 0;
     $('qUpload').disabled = s.busy || state !== 'ready';
-    status.dataset.state = working ? 'working' : state === 'ready' && !cloud.configured ? 'blocked' : state;
+    status.dataset.state = working ? 'working' : failed ? 'failed' : state === 'ready' && !cloud.configured ? 'blocked' : state;
     const text = stateText(e);
     if (status.textContent !== text)
         status.textContent = text;
@@ -718,6 +723,7 @@ function wirePack() {
     if (select)
         select.onchange = () => {
             packId = select.value;
+            failed = '';
             renaming = false;
             localStorage.setItem('clip-studio-quiz-pack', packId);
             message = null;
@@ -1058,7 +1064,8 @@ async function work(job) {
         await job();
     }
     catch (err) {
-        message = { text: err.message, error: true };
+        failed = err.message;
+        message = { text: failed, error: true };
     }
     working = '';
     bridge.setBusy(false);
@@ -1066,6 +1073,7 @@ async function work(job) {
 }
 function step(status, text) {
     working = status;
+    failed = '';
     message = { text, error: false };
     renderProblems();
 }
@@ -1142,6 +1150,7 @@ async function publishPack() {
         return;
     if (!cloud.configured) {
         message = { text: cloud.error ?? 'Uploading is not set up.', error: true };
+        failed = message.text;
         renderProblems();
         return;
     }
@@ -1603,6 +1612,7 @@ document.addEventListener('clipstudio:change', () => {
         lastKey = key;
         current = 0;
         message = null;
+        failed = '';
         drawing = false;
         notes.clear();
         for (const st of aiOptions.values())

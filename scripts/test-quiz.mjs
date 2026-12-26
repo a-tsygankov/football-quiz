@@ -114,7 +114,7 @@ try {
   await page.reload();
   await page.locator('button[data-pack="sample-classics"]').waitFor();
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.25.0']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()), ['quiz-arena-0.25.1']);
   await page.locator('#updateNotice').waitFor({state: 'hidden'});
 
   // Offline launch shows the cached shell and explains that packs need the service.
@@ -144,18 +144,18 @@ try {
   // this assumes the service serves this checkout, as in CI and local-test.
   const workerFile = new URL('../quiz-arena/quiz-worker.js', import.meta.url);
   const released = readFileSync(workerFile, 'utf8');
-  writeFileSync(workerFile, released.replace("const VERSION = '0.25.0'", "const VERSION = '0.25.1-test'"));
+  writeFileSync(workerFile, released.replace("const VERSION = '0.25.1'", "const VERSION = '0.25.2-test'"));
   try {
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/quiz/')).update());
   await banner.waitFor();
   assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/quiz/')).waiting), true);
-  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.25.0', 'quiz-arena-0.25.1-test']);
+  assert.deepEqual(await page.evaluate(() => caches.keys()).then(k => k.sort()), ['quiz-arena-0.25.1', 'quiz-arena-0.25.2-test']);
   await banner.getByRole('button', {name: 'Reload'}).click();
   const navigation = page.waitForEvent('framenavigated');
   await banner.getByRole('button', {name: 'Reload anyway'}).click();
   await navigation;
   await page.locator('button[data-pack="sample-classics"]').waitFor();
-  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.25.1-test');
+  await page.waitForFunction(async () => (await caches.keys()).join() === 'quiz-arena-0.25.2-test');
   } finally {
     writeFileSync(workerFile, released);
   }

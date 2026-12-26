@@ -1,4 +1,4 @@
-# Clip Studio 0.26.0
+# Clip Studio 0.26.1
 
 Run the loopback-only service with Python 3.10+. FFmpeg is optional: Chrome, Edge and Safari import, filter and encode MP4 and MOV files in the browser (see [Rendering in the browser](#rendering-in-the-browser)). From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
