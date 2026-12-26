@@ -143,6 +143,31 @@ class StudioSaveTest(unittest.TestCase):
                 self.assertNotIn('answer',studio())
                 self.assertEqual(frames('original')[0],125)
 
+    def test_answer_video_from_another_file_is_shown_whole(self):
+        client=app.test_client()
+        with tempfile.TemporaryDirectory() as tmp:
+            def load(name,color,size):
+                video=Path(tmp)/name
+                subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i',f'color=c={color}:size={size}:rate=25','-t','4','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
+                return client.post('/import',data={'file':(io.BytesIO(video.read_bytes()),name)}).get_json()['id']
+            match,replay=load('Match.mp4','white','640x480'),load('Replay.mp4','black','320x180')
+            packs=Path(tmp)/'packs'
+            body={'pack':{'id':'my-pack','title':'My pack'},'episode':sample_episode(),'sourceTitle':'Match','answer':{'start':0,'end':3.6,'file':'Replay','source':replay},
+                  'render':{'id':match,'start':1,'end':3,'crop':[10,0,10,0],'filter':'none','resolution':240}}
+            with unittest.mock.patch.dict(os.environ,{'QUIZ_PACKS_DIR':str(packs)}):
+                self.assertEqual(client.post('/quiz/studio/episodes',json={**body,'answer':{**body['answer'],'source':None}}).status_code,400)
+                r=client.post('/quiz/studio/episodes',json=body)
+                self.assertEqual(r.status_code,200,r.get_json())
+                def look(which):
+                    cap=cv2.VideoCapture(str(packs/'my-pack'/'media'/f'goal-one-{which}.mp4')); n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); ok,frame=cap.read(); cap.release()
+                    return n,frame.shape[:2],frame.mean()>128
+                # The crop and a larger resolution belong to the question clip; the hint still shows the clip.
+                self.assertEqual(look('original'),(90,(180,320),False))
+                self.assertEqual(look('redacted')[::2],(50,True))
+                self.assertEqual(look('glimpse')[::2],(25,True))
+                saved=client.get('/quiz/studio/packs/my-pack').get_json()['studio']['episodes']['goal-one']
+                self.assertEqual(saved['answer'],{'start':0,'end':3.6,'file':'Replay'})
+
     def test_invalid_episode_is_rejected_before_rendering(self):
         client=app.test_client()
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ,{'QUIZ_PACKS_DIR':tmp}):

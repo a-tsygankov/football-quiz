@@ -93,7 +93,7 @@ export function answerProblem({ start, end }, duration) {
     if (!Number.isFinite(start) || !Number.isFinite(end))
         return 'Set the start and end of the answer video.';
     if (start < 0 || end > duration + 0.001)
-        return 'The answer video runs outside the source video.';
+        return 'The answer video runs outside the video it is cut from.';
     if (end <= start)
         return 'The answer video ends before it starts.';
     if (end - start > MAX_ANSWER_SECONDS + 0.001)

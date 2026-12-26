@@ -96,6 +96,9 @@ export const ANSWER_PADDING = 2;
 /** The longest clip Clip Studio renders. */
 export const MAX_ANSWER_SECONDS = 60;
 
+/** A chosen answer video: a part of the source, or of the video file named here. */
+export interface AnswerPart extends SourceRange { file?: string }
+
 /** The padding this clip gets: less than usual when the answer would pass the longest render. */
 export function answerPadding(clip: SourceRange): number {
   const room = Math.floor((MAX_ANSWER_SECONDS - 0.1 - (clip.end - clip.start)) * 50) / 100;
@@ -103,7 +106,7 @@ export function answerPadding(clip: SourceRange): number {
 }
 
 /** The part of the source shown at the reveal: the chosen range, else the clip with its padding. */
-export function answerRange(clip: SourceRange, chosen: SourceRange | null | undefined, duration: number): SourceRange {
+export function answerRange(clip: SourceRange, chosen: AnswerPart | null | undefined, duration: number): AnswerPart {
   const pad = answerPadding(clip);
   return chosen ?? { start: Math.max(0, clip.start - pad), end: Math.min(duration, clip.end + pad) };
 }
@@ -111,7 +114,7 @@ export function answerRange(clip: SourceRange, chosen: SourceRange | null | unde
 /** Why this range cannot be the answer video, or null. An emptied field is not a number. */
 export function answerProblem({ start, end }: SourceRange, duration: number): string | null {
   if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Set the start and end of the answer video.';
-  if (start < 0 || end > duration + 0.001) return 'The answer video runs outside the source video.';
+  if (start < 0 || end > duration + 0.001) return 'The answer video runs outside the video it is cut from.';
   if (end <= start) return 'The answer video ends before it starts.';
   if (end - start > MAX_ANSWER_SECONDS + 0.001) return `The answer video is longer than ${MAX_ANSWER_SECONDS} seconds. Choose a shorter part.`;
   return null;

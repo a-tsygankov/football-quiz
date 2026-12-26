@@ -992,6 +992,12 @@ main.drawing #answerPane {
 .answer-source .mark button {
   margin-right: -8px;
 }
+.answer-source[hidden] {
+  display: none;
+}
+#answerFileName {
+  overflow-wrap: anywhere;
+}
 .answer-source output {
   font-weight: 650;
 }

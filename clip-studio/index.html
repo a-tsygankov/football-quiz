@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111921" />
     <link rel="manifest" href="editor.webmanifest" />
     <link rel="icon" href="editor-192.png" />
-    <link rel="stylesheet" href="editor.css?v=0.21.0" />
+    <link rel="stylesheet" href="editor.css?v=0.22.0" />
     <title>Clip Studio</title>
   </head>
   <body>
@@ -48,7 +48,7 @@
         <div class="header-actions">
           <button id="install" hidden>Install app</button
           ><a href="/quiz/">Quiz Arena</a
-          ><small>v<span id="editorVersion">0.21.0</span></small
+          ><small>v<span id="editorVersion">0.22.0</span></small
           ><details id="account" class="menu" hidden>
             <summary aria-label="Account" title="Account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
             <div><small id="accountText"></small><button id="qSignOut" type="button">Sign out</button></div>
@@ -203,7 +203,7 @@
           </div>
           <div id="answerPicture" class="picture">
             <video id="answerVideo" playsinline muted preload="auto"></video>
-            <p id="answerError" class="notice" role="alert" data-error="true" hidden>The answer video could not play. Import the video again.</p>
+            <p id="answerError" class="notice" role="alert" data-error="true" hidden>The answer video could not play. Choose or import the video again.</p>
           <div class="player-bar" id="answerBar">
             <button id="answerToggle" aria-label="Answer video: play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button
             ><output id="answerTime">0:00.0 / 0:00.0</output
@@ -226,7 +226,12 @@
               <strong>Answer source</strong>
               <label class="choice" title="The question clip with 2 s more on each side"><input type="radio" name="answerSource" id="answerSame" value="clip" checked /> Same clip</label>
               <label class="choice" title="Any part of this video, up to 60 s"><input type="radio" name="answerSource" id="answerOther" value="range" /> Source range</label>
+              <label class="choice" title="Another video file, for example a replay"><input type="radio" name="answerSource" id="answerUpload" value="upload" /> Upload</label>
             </div>
+            <div id="answerFileRow" class="answer-source" hidden>
+              <span id="answerFileName"></span><button id="answerPick">Choose file</button>
+            </div>
+            <input id="answerFile" type="file" accept="video/*" aria-label="Answer video file" hidden />
             <div class="answer-source">
               <div class="mark"><span>Start</span><button id="answerSetStart" aria-label="Start the answer here" title="The picture shown now becomes the first one"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></button><input id="answerStart" type="number" min="0" step="0.1" aria-label="Answer start in seconds" /></div>
               <div class="mark"><span>End</span><button id="answerSetEnd" aria-label="End the answer here" title="The picture shown now becomes the last one"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></button><input id="answerEnd" type="number" min="0" step="0.1" aria-label="Answer end in seconds" /></div>
@@ -348,9 +353,9 @@
       </section>
       </div>
     </main>
-    <script src="editor.js?v=0.21.0"></script>
-    <script src="timeline.js?v=0.21.0"></script>
-    <script src="answer.js?v=0.21.0"></script>
+    <script src="editor.js?v=0.22.0"></script>
+    <script src="timeline.js?v=0.22.0"></script>
+    <script src="answer.js?v=0.22.0"></script>
     <script>
       const player = document.getElementById("video"),
         playButton = document.getElementById("play");
@@ -385,10 +390,11 @@
             ? engine.episodeFrames(source, start, end)
             : Promise.resolve(null),
         setBusy,
+        answerFile: (name) => answer.files.get(name) ?? null,
         seek: (seconds) => seekTo(Math.round(seconds * fps)),
       };
       document.dispatchEvent(new CustomEvent("clipstudio:change"));
     </script>
-    <script type="module" src="/quiz/app/studio/panel.js?v=0.21.0"></script>
+    <script type="module" src="/quiz/app/studio/panel.js?v=0.22.0"></script>
   </body>
 </html>

@@ -19,7 +19,7 @@ import { studioRoute } from './studio.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.13.0';
+const API_VERSION = '0.14.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {

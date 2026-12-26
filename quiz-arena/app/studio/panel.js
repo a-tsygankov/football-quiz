@@ -107,14 +107,22 @@ bridge.masksFor = ranges => {
 bridge.answer = {
     chosen: () => entry()?.answer ?? null,
     range: () => answerOf(entry()),
-    problem: () => answerProblem(answerOf(entry()), bridge.state().duration),
-    choose: range => update(e => { e.answer = range; }),
+    problem: () => answerIssue(entry()),
+    choose: part => update(e => { e.answer = part; }),
 };
 document.dispatchEvent(new CustomEvent('clipstudio:masks'));
 /** The active clip's answer video. */
 function answerOf(e) {
     const s = bridge.state();
     return answerRange(s.active, e.answer, s.duration);
+}
+/** Why the answer video cannot be made yet, or null. */
+function answerIssue(e) {
+    const name = e.answer?.file;
+    if (!name)
+        return answerProblem(answerOf(e), bridge.state().duration);
+    const file = bridge.answerFile(name);
+    return file ? answerProblem(answerOf(e), file.duration) : `Choose the answer video "${name}" again: this page cannot reopen a file by itself.`;
 }
 function update(change, rerender = false) {
     const s = bridge.state();
@@ -352,7 +360,7 @@ function summary() {
     const e = s.active ? entry() : null;
     $('quizSummary').textContent = !s.source ? 'Import footage, or publish a saved pack'
         : !s.active ? 'Select a clip'
-            : `${s.active.name} · ${e.draft.questions.length} question${e.draft.questions.length === 1 ? '' : 's'} · ${draftProblems(e.draft).length || answerProblem(answerOf(e), s.duration) ? 'draft' : 'ready to save'}`;
+            : `${s.active.name} · ${e.draft.questions.length} question${e.draft.questions.length === 1 ? '' : 's'} · ${draftProblems(e.draft).length || answerIssue(e) ? 'draft' : 'ready to save'}`;
 }
 function render() {
     summary();
@@ -592,7 +600,7 @@ function renderProblems() {
         return;
     }
     const problems = [...draftProblems(e.draft)];
-    const wrongAnswer = answerProblem(answerOf(e), bridge.state().duration);
+    const wrongAnswer = answerIssue(e);
     if (wrongAnswer)
         problems.push(wrongAnswer);
     const meta = packMeta();
@@ -676,14 +684,15 @@ function loadSaved(id, text) {
     const s = bridge.state();
     const before = structuredClone({ draft: e.draft, masks: e.masks, answer: e.answer ?? null });
     const key = keyOf(s);
-    // A chosen answer range only means something in the video it was chosen from.
     const sameVideo = studio?.sourceTitle === s.sourceTitle;
+    // A part of the source only means something in that source; another file has its own times.
+    const keepAnswer = sameVideo || !!studio?.answer?.file;
     current = 0;
-    update(x => { x.draft = fromEpisode(ep); x.masks = studio?.masks ?? []; x.answer = sameVideo ? studio?.answer : null; }, true);
+    update(x => { x.draft = fromEpisode(ep); x.masks = studio?.masks ?? []; x.answer = keepAnswer ? studio?.answer : null; }, true);
     const moved = studio && (!sameVideo || Math.abs((studio.start ?? 0) - s.active.start) > 0.05);
     message = {
         text: moved
-            ? `${text} It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.${studio.answer && !sameVideo ? ' Its answer video was a part of that video, so choose one again.' : ''}`
+            ? `${text} It was cut from "${studio.sourceTitle}" at ${clock(studio.start ?? 0)}–${clock(studio.end ?? 0)}; saving re-renders it from this clip.${studio.answer && !keepAnswer ? ' Its answer video was a part of that video, so choose one again.' : ''}`
             : text,
         error: !!moved,
         undo: () => { if (keyOf(bridge.state()) !== key)
@@ -926,7 +935,7 @@ async function saveEpisode() {
     const e = entry();
     if (!e || !s.source || !s.active || s.busy)
         return;
-    const problems = [...draftProblems(e.draft), answerProblem(answerOf(e), s.duration)].filter(Boolean);
+    const problems = [...draftProblems(e.draft), answerIssue(e)].filter(Boolean);
     const meta = packMeta();
     if (problems.length || !meta.title || !meta.id) {
         renderProblems();
@@ -943,7 +952,7 @@ async function saveEpisode() {
             render: { id: s.source, start: s.active.start, end: s.active.end, crop: s.crop, filter: s.filter, hideCaptions: s.hideCaptions, resolution: s.resolution },
             masks: e.masks,
             originalPadding: answerPadding(s.active),
-            ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end } } : {}),
+            ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end, ...(e.answer.file ? { file: e.answer.file, source: bridge.answerFile(e.answer.file)?.id } : {}) } } : {}),
         });
         message = {
             text: `Saved ${e.draft.id} to ${meta.title} (${String(d.episodes)} clips).`, error: false,

@@ -50,5 +50,17 @@ class RerenderTest(unittest.TestCase):
         self.assertEqual([e['id'] for e, _, _ in rr.plan(PACK, STUDIO, sources[:1], only=['nr-4'])], ['nr-4'])
 
 
+    def test_an_answer_from_another_file_needs_that_file(self):
+        saved = {**STUDIO['episodes']['nr-4'], 'answer': {'start': 0, 'end': 5, 'file': 'Replay'}}
+        studio = {'episodes': {**STUDIO['episodes'], 'nr-4': saved}}
+        match, replay = {'id': 'a', 'title': 'Top 5 Football Goals!'}, {'id': 'b', 'title': 'Replay'}
+        with self.assertRaisesRegex(rr.ServiceError, 'answer video is the file "Replay"'):
+            rr.plan(PACK, studio, [match])
+        episode, _, source = rr.plan(PACK, studio, [match, replay], only=['nr-4'])[0]
+        sent = rr.body(PACK, episode, saved, source, [match, replay])
+        self.assertEqual((sent['render']['id'], sent['answer']), ('a', {'start': 0, 'end': 5, 'file': 'Replay', 'source': 'b'}))
+        self.assertNotIn('source', saved['answer'])
+
+
 if __name__ == '__main__':
     unittest.main()

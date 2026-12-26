@@ -35,6 +35,7 @@ test('the answer video is the chosen range, else the clip with 2 s around it', (
   assert.deepEqual(answerRange({start: 5, end: 12}, null, 30), {start: 3, end: 14});
   assert.deepEqual(answerRange({start: 1, end: 29}, undefined, 30), {start: 0, end: 30});
   assert.deepEqual(answerRange({start: 5, end: 12}, {start: 20, end: 24}, 30), {start: 20, end: 24});
+  assert.deepEqual(answerRange({start: 5, end: 12}, {file: 'Replay', start: 0, end: 4}, 30), {file: 'Replay', start: 0, end: 4});
   // Clips near the 60 s limit get less, so that they can still be saved.
   for (const length of [56, 58.04, 59.96, 60]) assert.equal(answerProblem(answerRange({start: 10, end: 10 + length}, null, 90), 90), null, `${length} s`);
   assert.equal(answerRange({start: 10, end: 70}, null, 90).start, 10);

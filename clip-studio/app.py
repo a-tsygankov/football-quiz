@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.22.0'
-EDITOR_VERSION = '0.21.0'
-QUIZ_VERSION = '0.20.0'
+SERVICE_VERSION = '0.23.0'
+EDITOR_VERSION = '0.22.0'
+QUIZ_VERSION = '0.21.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -643,6 +643,13 @@ def cut_glimpse(original,event_end,out):
         out.unlink(missing_ok=True)
         return False
 
+def answer_file_settings(key,resolution):
+    """Render settings of an answer video that is another file: shown whole, and in its own size
+    when the chosen resolution is larger."""
+    cap=cv2.VideoCapture(str(source(str(key)))); short=min(cap.get(cv2.CAP_PROP_FRAME_WIDTH),cap.get(cv2.CAP_PROP_FRAME_HEIGHT)); cap.release()
+    fits=isinstance(resolution,int) and resolution<=short
+    return {'id':str(key),'crop':[0,0,0,0],'resolution':resolution if fits else 'original'}
+
 @app.post('/quiz/studio/episodes')
 def studio_save():
     """Renders the redacted and original clips of one episode and saves it into a local pack."""
@@ -676,13 +683,17 @@ def studio_save():
     if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
     pad=float(d.get('originalPadding',2))
     if not math.isfinite(pad) or not 0<=pad<=10: raise ValueError('Invalid padding')
-    # The answer video: a chosen range of the source, else the clip with the padding around it.
+    # The answer video: a chosen range of the source or of another imported video, else the clip
+    # with the padding around it.
     answer=d.get('answer')
     if answer is not None:
-        try: answer={'start':float(answer['start']),'end':float(answer['end'])}
-        except (KeyError,TypeError,ValueError): raise ValueError('Invalid answer range') from None
+        try:
+            answer_file,answer_source=str(answer.get('file') or '')[:200],answer.get('source')
+            answer={'start':float(answer['start']),'end':float(answer['end'])}
+        except (AttributeError,KeyError,TypeError,ValueError): raise ValueError('Invalid answer range') from None
         if not all(math.isfinite(v) for v in answer.values()) or not 0<=answer['start']<answer['end']: raise ValueError('Invalid answer range')
         if answer['end']-answer['start']>60.001: raise ValueError('The answer video can be up to 60 seconds long')
+    else: answer_file=''
     first,last=(answer['start'],answer['end']) if answer else (max(0.0,start-pad),end+pad)
     if d.get('check') is True and uploads is None: return jsonify(ok=True)
     settings={k:r[k] for k in ('id','crop','filter','hideCaptions','resolution') if k in r}
@@ -691,7 +702,8 @@ def studio_save():
         redacted,_,_,_=render({**settings,'start':start,'end':end},job,d.get('masks') or [])
         cap=cv2.VideoCapture(str(source(r['id']))); total=cap.get(cv2.CAP_PROP_FRAME_COUNT)/cap.get(cv2.CAP_PROP_FPS); cap.release()
         report(job,'Rendering answer video')
-        original,_,_,_=render({**settings,'filter':'none','start':first,'end':last if answer else min(total,last)},job)
+        look={**settings,**answer_file_settings(answer_source,settings.get('resolution'))} if answer_file else settings
+        original,_,_,_=render({**look,'filter':'none','start':first,'end':last if answer else min(total,last)},job)
         clips=((root/(redacted+'.mp4'),episode['media']['redacted']),(root/(original+'.mp4'),episode['media']['original']))
     else:
         clips=[]
@@ -711,7 +723,7 @@ def studio_save():
     report(job,'Cutting the extra second')
     glimpse=root/(str(uuid.uuid4())+'.mp4')
     if 'glimpse' in episode['media']: made=False
-    elif first<=max(start,end-GLIMPSE_SECONDS) and last>=end: made=cut_glimpse(clips[1][0],end-first,glimpse)
+    elif not answer_file and first<=max(start,end-GLIMPSE_SECONDS) and last>=end: made=cut_glimpse(clips[1][0],end-first,glimpse)
     elif uploads is None:
         name,_,_,_=render({**settings,'filter':'none','start':max(start,end-GLIMPSE_SECONDS),'end':end},job)
         shutil.copyfile(root/(name+'.mp4'),glimpse); made=True
@@ -731,7 +743,7 @@ def studio_save():
         saved={**candidate,'episodes':rest[:at]+[episode]+rest[at:]}
         write_json(folder/'pack.json',saved)
         studio=read_json(folder/'studio.json',{'episodes':{}})
-        studio.setdefault('episodes',{})[ep_id]={'sourceTitle':str(d.get('sourceTitle') or ''),'start':start,'end':end,'originalPadding':pad,**({'answer':answer} if answer else {}),
+        studio.setdefault('episodes',{})[ep_id]={'sourceTitle':str(d.get('sourceTitle') or ''),'start':start,'end':end,'originalPadding':pad,**({'answer':{**answer,**({'file':answer_file} if answer_file else {})}} if answer else {}),
             'crop':settings.get('crop'),'filter':settings.get('filter'),'hideCaptions':settings.get('hideCaptions'),'resolution':settings.get('resolution'),
             'masks':d.get('masks') or [],'savedAt':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}
         write_json(folder/'studio.json',studio)
