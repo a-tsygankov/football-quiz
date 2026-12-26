@@ -335,7 +335,8 @@ fieldset p,
   align-items: center;
   gap: 4px;
 }
-.export-answer:not([hidden]) {
+.export-answer:not([hidden]),
+.export-cloud:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -343,6 +344,31 @@ fieldset p,
 }
 .export-answer[data-error="false"] {
   color: var(--muted);
+}
+.export-cloud[data-state="missing"] {
+  color: var(--warn);
+}
+.export-cloud:is([data-state="ready"], [data-state="online"]) {
+  color: var(--mint);
+}
+.export-cloud button {
+  flex: none;
+}
+#cloudUpload {
+  margin-bottom: 12px;
+}
+.cloud-pack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+#uState {
+  display: block;
+  margin-top: 8px;
+}
+#uMessage:empty {
+  display: none;
 }
 .join {
   display: flex;
@@ -1168,31 +1194,34 @@ main.drawing #answerPane {
 .quiz-save > :empty {
   display: none;
 }
-#qUpload kbd {
+#uUpload kbd {
   font: inherit;
   font-size: 11px;
   opacity: 0.75;
 }
 @media (pointer: coarse) {
-  #qUpload kbd {
+  #uUpload kbd {
     display: none;
   }
 }
-/* Whether the clip can go online, on its own line beside the button's end. */
+/* Whether the clip can go online, on its own line in the footer. */
 #qState {
   flex-basis: 100%;
   text-align: right;
+}
+#qState,
+#uState {
   color: var(--warn);
 }
-#qState[data-state="ready"],
-#qState[data-state="online"] {
+:is(#qState, #uState)[data-state="ready"],
+:is(#qState, #uState)[data-state="online"] {
   color: var(--mint);
 }
-#qState[data-state="failed"] {
+:is(#qState, #uState)[data-state="failed"] {
   color: #ffb9ad;
   font-weight: 650;
 }
-#qState[data-state="working"] {
+:is(#qState, #uState)[data-state="working"] {
   color: var(--muted);
 }
 #qProblemsHead {

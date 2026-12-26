@@ -211,12 +211,12 @@ test('a clip is online when its last save is the one that was uploaded', () => {
   // The computer's clock may run ahead of the server's, so the saves are compared, not the times.
   const published = {at: '2026-12-26T09:00:00Z', episodes: {a: 1, b: 2, c: 1}, saved: {a: '2026-12-26T10:00:00Z', b: '2026-12-26T11:00:00Z'}};
   assert.deepEqual(['a', 'b', 'c'].map(id => isOnline({episodes, published}, id)), [true, false, false]);
-  assert.deepEqual(waitingClips({episodes, published}, 'a'), ['b']);
-  assert.deepEqual(waitingClips({episodes, published}, 'b'), []);
+  assert.deepEqual(waitingClips({episodes, published}, ['a']), ['b']);
+  assert.deepEqual(waitingClips({episodes, published}, ['b']), []);
   // Uploads recorded before 0.25 only have their time.
   const older = {at: '2026-12-26T11:00:00Z', episodes: {a: 1, b: 1}};
   assert.deepEqual(['a', 'b'].map(id => isOnline({episodes, published: older}, id)), [true, false]);
-  assert.deepEqual(waitingClips({episodes}, 'a'), ['b']);
+  assert.deepEqual(waitingClips({episodes}, ['a']), ['b']);
 });
 
 test('the reveal line follows the facts until the designer writes one', () => {

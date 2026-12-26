@@ -265,6 +265,12 @@ const timeline = (() => {
       reveal.append(document.createElement('span'),
         button('', 'Change', 'Change the answer video of ' + name, () => { setActive(seg); showStage('quiz'); }));
       part.append(reveal);
+      // Quiz questions fills this in: whether the clip can go to the quiz app, and what it still needs.
+      const cloud = document.createElement('p');
+      cloud.className = 'export-cloud';
+      cloud.append(document.createElement('span'),
+        button('', 'Open questions', 'Open the questions of ' + name, () => { setActive(seg); showStage('quiz'); }));
+      part.append(cloud);
       $('exportParts').append(part);
     });
     if (!segments.length) {

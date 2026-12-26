@@ -959,6 +959,7 @@ function updateSelection() {
     $(id).disabled = busy || !source || !n;
   $("selectAll").disabled = busy || !source || !segments.length;
   $("selectNone").disabled = busy || !n;
+  document.dispatchEvent(new CustomEvent("clipstudio:selection"));
 }
 $("selectAll").onclick = () => {
   selected = new Set(segments);
