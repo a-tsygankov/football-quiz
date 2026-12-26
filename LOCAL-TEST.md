@@ -1,6 +1,6 @@
 # Local setup and acceptance tests
 
-Clip Studio editor 0.16.0, service 0.19.0 and Quiz Arena 0.16.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
+Clip Studio editor 0.17.0, service 0.20.0 and Quiz Arena 0.16.0 run on `127.0.0.1:8765`. Check the [health endpoint](http://127.0.0.1:8765/health) before starting another service. The installed Windows app connects to this same address. A normal service shutdown ends the temporary media session, so download wanted MP4s and ZIPs first.
 
 ## Start or test
 
@@ -49,7 +49,7 @@ On Windows there is no official installer, so the script downloads the latest re
 
 ## Manual acceptance
 
-1. **Import and cut.** Import an authorized local clip or a permitted YouTube video under five minutes. Mark two non-overlapping ranges. Check frame stepping and fine scrubbing against the picture, play one episode through its end, then trim a boundary and undo it.
+1. **Import and cut.** Import an authorized local clip or a permitted YouTube video under 15 minutes. Mark two non-overlapping ranges. Check frame stepping and fine scrubbing against the picture, play one episode through its end, then trim a boundary and undo it.
 2. **Check the workspace.** At the actual display scale, open the Episodes drawer. Check that the full picture, timeline and primary cutting controls fit without page scrolling.
 3. **Export and inspect.** Expand Finish & export. Check original and lower dimensions after crop, including a portrait source. Export selected episodes individually and together. Check the MP4 dimensions and absence of audio with ffprobe. Open the ZIP and compare names and contents with the individual downloads. Changing the source or prefix starts a new numbering batch.
 4. **Check reuse and appearance.** Repeat an identical export and check reuse. Render a second night-pitch range with captions enabled and verify the source scan is reused. Inspect grass, player outlines and caption masking on real footage. Moving faces and shirt numbers can remain visible.

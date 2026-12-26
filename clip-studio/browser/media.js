@@ -11,7 +11,7 @@ import { muxMp4 } from './mux.js';
 import { zipStored } from './zip.js';
 
 export const RESOLUTIONS = [2160, 1440, 1080, 720, 480, 360, 240, 144];
-const MAX_SECONDS = 300;
+const MAX_SECONDS = 900; // like MAX_SOURCE_SECONDS in app.py
 const sources = new Map();
 const renders = new Map();
 
@@ -39,7 +39,8 @@ export async function openSource(blob, title = 'clip') {
   const config = { codec: track.codec, codedWidth: track.width, codedHeight: track.height, ...(track.description ? { description: track.description } : {}) };
   if (!(await decoderSupported(config))) throw Error(`This browser cannot decode ${track.codec} video.`);
   const fps = track.fps;
-  const lastPts = Math.max(...track.samples.map((s) => s.cts)) - track.start;
+  // Not Math.max(...): a long video has more samples than a call can take arguments.
+  const lastPts = track.samples.reduce((last, s) => Math.max(last, s.cts), 0) - track.start;
   const natural = Math.max(1, Math.round(((lastPts / track.timescale) * fps) + 1));
   const frames = Math.min(natural, Math.floor(MAX_SECONDS * fps));
   const reader = new FrameReader(blob, track, frames);

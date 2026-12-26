@@ -6,9 +6,11 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.19.0'
-EDITOR_VERSION = '0.16.0'
+SERVICE_VERSION = '0.20.0'
+EDITOR_VERSION = '0.17.0'
 QUIZ_VERSION = '0.16.0'
+# Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
+MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 app=Flask(__name__, static_folder=None)
@@ -50,22 +52,29 @@ NO_FFMPEG='FFmpeg is not installed. Open MP4 or MOV files in Chrome, Edge or Saf
 
 def has_ffmpeg(): return _shutil.which('ffmpeg') is not None
 
-def run(args):
+def run(args,timeout=300):
     if args and args[0]=='ffmpeg' and not has_ffmpeg(): raise ValueError(NO_FFMPEG)
     try:
-        return subprocess.run(args,check=True,capture_output=True,text=True,errors='replace',timeout=300)
+        return subprocess.run(args,check=True,capture_output=True,text=True,errors='replace',timeout=timeout)
     except subprocess.CalledProcessError as e:
         raise ValueError((e.stderr or e.stdout or 'Video processing failed').strip()[-450:]) from e
     except subprocess.TimeoutExpired as e:
-        raise ValueError('Video processing exceeded the five-minute subprocess limit. Try a shorter clip.') from e
+        raise ValueError(f'Video processing took longer than {timeout//60} minutes. Try a shorter clip.') from e
 
 def check_youtube_url(url):
     u=urlparse(url)
     if u.scheme!='https' or u.hostname not in ('youtube.com','www.youtube.com','m.youtube.com','youtu.be') or u.username or u.password:
         raise ValueError('Use a valid HTTPS YouTube URL')
 
-# One H.264 MP4 stream (every phone decodes it), the best that still fits the upload to the cloud.
-PHONE_FORMAT='bv*[ext=mp4][vcodec^=avc1][filesize<90M]/bv*[ext=mp4][vcodec^=avc1][filesize_approx<90M]/b[ext=mp4][vcodec^=avc1]'
+def mp4_format(megabytes,h264_only):
+    """The best MP4 that fits the size limit, H.264 first: every browser and phone decodes it."""
+    sizes=(f'[filesize<{megabytes}M]',f'[filesize_approx<{megabytes}M]')
+    h264='[ext=mp4][vcodec^=avc1]'
+    choices=['bv*'+h264+size for size in sizes]+['b'+h264]
+    if not h264_only: choices+=['bv*[ext=mp4]'+size for size in sizes]+['b[ext=mp4]']
+    return '/'.join(choices)
+
+def clock(seconds): return f'{int(seconds)//60}:{int(seconds)%60:02d}'
 
 def download_video(url,dest,job,raw=False,phone=None):
     """phone is a progress callback for a link sent from the online studio; it also limits the file size."""
@@ -77,12 +86,22 @@ def download_video(url,dest,job,raw=False,phone=None):
             percent=round(100*d.get('downloaded_bytes',0)/total,1) if total else None
             notify('Downloading YouTube video',percent)
         elif d['status']=='finished': notify('Preparing downloaded video')
-    options={'noplaylist':True,'match_filter':lambda info, *, incomplete=False: 'Video exceeds five minutes' if (info.get('duration') or 0)>300 else None,'max_filesize':(90 if phone else 200)*1024*1024,
+    # The phone's copy goes through the cloud, which takes uploads up to 95 MB.
+    megabytes=90 if phone else 200
+    refused=[]
+    def check(info,*,incomplete=False):
+        duration=info.get('duration') or 0
+        if info.get('is_live') or info.get('live_status') in ('is_live','is_upcoming'): reason='Live streams cannot be imported. Try again when the recording is up.'
+        elif duration>MAX_SOURCE_SECONDS: reason=f'This video is {clock(duration)} long. Clip Studio imports videos up to {clock(MAX_SOURCE_SECONDS)}.'
+        else: return None
+        refused.append(reason)
+        return reason
+    options={'noplaylist':True,'match_filter':check,'max_filesize':megabytes*1024*1024,
         # Without FFmpeg the browser decodes the file itself, so prefer one H.264 MP4 stream.
-        'format':PHONE_FORMAT if phone else 'bv*[ext=mp4][vcodec^=avc1]/b[ext=mp4][vcodec^=avc1]/bv*[ext=mp4]/b[ext=mp4]' if raw else 'bv*[ext=mp4]/b[ext=mp4]','outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
+        'format':mp4_format(megabytes,h264_only=bool(phone)),'outtmpl':str(dest),'progress_hooks':[hook],'socket_timeout':30,'retries':2,'fragment_retries':2,'quiet':True,'no_warnings':True}
     try:
         with YoutubeDL(options) as ydl: info=ydl.extract_info(url,download=True)
-        if not dest.is_file(): raise ValueError('Video unavailable, exceeds limits, or could not be downloaded.')
+        if not dest.is_file(): raise ValueError(refused[-1] if refused else f'No version of this video fits the {megabytes} MB limit.')
         return info.get('title') or 'clip'
     except Exception as e:
         dest.unlink(missing_ok=True)
@@ -273,7 +292,7 @@ def ingest():
             tmp=root/(key+'.upload')
             request.files['file'].save(tmp)
             report(job,'Preparing local video')
-            try: run(['ffmpeg','-y','-i',str(tmp),'-t','300','-map','0:v:0','-an','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(dest)])
+            try: run(['ffmpeg','-y','-i',str(tmp),'-t',str(MAX_SOURCE_SECONDS),'-map','0:v:0','-an','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(dest)],timeout=900)
             finally: tmp.unlink(missing_ok=True)
         else:
             data=request.get_json()
@@ -290,7 +309,7 @@ def ingest():
             # Normalize the editable timeline to constant frame rate.
             tmp=root/(key+'.cfr.mp4')
             try:
-                run(['ffmpeg','-y','-i',str(dest),'-t','300','-map','0:v:0','-an','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(tmp)])
+                run(['ffmpeg','-y','-i',str(dest),'-t',str(MAX_SOURCE_SECONDS),'-map','0:v:0','-an','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-threads',str(THREADS),'-pix_fmt','yuv420p','-movflags','+faststart',str(tmp)],timeout=900)
                 tmp.replace(dest)
             finally: tmp.unlink(missing_ok=True)
         report(job,'Checking video preview')
