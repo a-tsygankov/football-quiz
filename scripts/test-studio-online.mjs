@@ -124,6 +124,37 @@ try {
   await page.locator('#qMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
   assert.equal(uploads.length, 3, 'nothing uploaded twice');
 
+  // Another file as the answer: a WebM is refused with a reason and the answer stays what it was.
+  await page.locator('#answerFile').setInputFiles({name: 'Replay.webm', mimeType: 'video/webm', buffer: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])});
+  await page.locator('#answerProblem').filter({hasText: 'Choose an MP4 or MOV file for the answer.'}).waitFor();
+  assert.ok(await page.locator('#answerOther').isChecked());
+  await page.locator('#answerFile').setInputFiles({name: 'Replay.mp4', mimeType: 'video/mp4', buffer: fixture});
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:03.00 (3.00 s)'}).waitFor();
+  await page.locator('#answerStart').fill('1');
+  await page.waitForFunction(() => document.querySelector('#answerVideo').readyState >= 2);
+  // The same file again takes the place of the first and keeps the part.
+  const firstUrl = await page.locator('#answerVideo').evaluate(v => v.src);
+  await page.locator('#answerFile').setInputFiles({name: 'Replay.mp4', mimeType: 'video/mp4', buffer: fixture});
+  await page.waitForFunction(url => { const v = document.querySelector('#answerVideo'); return v.src !== url && v.readyState >= 2; }, firstUrl);
+  await page.locator('#answerRange').filter({hasText: '0:01.00–0:03.00 (2.00 s)'}).waitFor();
+  assert.equal(await page.evaluate(url => fetch(url).then(() => 'open', () => 'closed'), firstUrl), 'closed', 'the replaced file is let go');
+  await page.locator('#qSave').click();
+  await page.locator('#qMessage').filter({hasText: 'Saved online-goal'}).waitFor({timeout: 120000});
+  assert.equal(uploads.length, 4, 'only the new answer was uploaded');
+  assert.deepEqual((await fetchJson(`/quiz/studio/packs/${packId}`)).body.studio.episodes['online-goal'].answer, {start: 1, end: 3, file: 'Replay'});
+  // After a reload the page asks for both files again and keeps the part.
+  await page.reload();
+  await page.locator('#file').setInputFiles({name: 'Online Fixture.mp4', mimeType: 'video/mp4', buffer: fixture});
+  await page.locator('#sourceTitle').filter({hasText: 'Online Fixture'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('#video').readyState >= 2 && !document.querySelector('#add').disabled);
+  await page.locator('#tabQuiz').click();
+  await page.locator('#answerProblem').filter({hasText: 'Choose the answer video "Replay" again'}).waitFor();
+  assert.ok(await page.locator('#qSave').isDisabled());
+  await page.locator('#answerFile').setInputFiles({name: 'Replay.mp4', mimeType: 'video/mp4', buffer: fixture});
+  await page.locator('#answerRange').filter({hasText: '0:01.00–0:03.00 (2.00 s)'}).waitFor();
+  await page.locator('#answerProblem').waitFor({state: 'hidden'});
+  await page.locator('#qPack').selectOption(packId);
+
   // Publish, then the pack is public.
   await page.locator('[data-section="publish"] > summary').click();
   await page.locator('#qPublish').click();

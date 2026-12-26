@@ -223,6 +223,10 @@ test('episodes are saved into an online draft, then published and played', async
   assert.equal(saved.status, 200, JSON.stringify(sd));
   assert.equal(sd.episodes, 1);
   assert.match(sd.redacted, /^\/media\/clips\/[a-f0-9]{64}\.mp4\?exp=\d+&sig=/);
+  // An answer from another file is stored with the file's name; the browser's id for it means nothing later.
+  await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('second-goal'), render, clips, answer: {start: 0, end: 5, file: 'Replay', source: 'local-1'}});
+  const replay = (await (await studio('/quiz/studio/packs/online-pack')).json()).studio.episodes['second-goal'];
+  assert.deepEqual(replay.answer, {start: 0, end: 5, file: 'Replay'});
   await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('second-goal'), render, clips});
 
   const packs = (await (await studio('/quiz/studio/packs')).json()).packs;

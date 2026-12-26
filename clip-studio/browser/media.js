@@ -59,6 +59,18 @@ export function source(id) {
   return s;
 }
 
+/**
+ * Forgets an opened video. What was rendered from it stays, because downloads and saves use it,
+ * and a filmstrip still being made finishes from the file it already has.
+ */
+export function closeSource(id) {
+  const s = sources.get(id);
+  if (!s) return;
+  sources.delete(id);
+  URL.revokeObjectURL(s.url);
+  if (s.filmstrip) URL.revokeObjectURL(s.filmstrip);
+}
+
 /** A 16-tile JPEG filmstrip (data URL), like the service's /filmstrip. */
 export async function filmstrip(id) {
   const s = source(id);

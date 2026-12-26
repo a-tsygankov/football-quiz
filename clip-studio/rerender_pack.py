@@ -7,7 +7,8 @@ that studio.json stored when the episode was saved.
 
 The pack does not keep the source video, so give it again: the YouTube URL or
 the video file the episodes were cut from. With several sources, each episode
-uses the source whose title matches the title it was saved with.
+uses the source whose title matches the title it was saved with. An answer video that
+was cut from another file needs that file as a source too.
 
     python clip-studio/rerender_pack.py top-5-football-goals --source https://www.youtube.com/watch?v=Fk1YTBFFftM
     python clip-studio/rerender_pack.py my-pack --source C:/clips/final.mp4 --episodes goal-one goal-two
@@ -84,6 +85,10 @@ def plan(pack, studio, sources, only=None):
         if not saved:
             missing.append(f'{ep_id}: no saved render settings (it was saved before Clip Studio kept them)')
             continue
+        answer_file = (saved.get('answer') or {}).get('file')
+        if answer_file and not any(s['title'] == answer_file for s in sources):
+            missing.append(f'{ep_id}: its answer video is the file "{answer_file}"; give it with another --source')
+            continue
         if len(sources) == 1:
             source = sources[0]
         else:
@@ -100,7 +105,7 @@ def plan(pack, studio, sources, only=None):
     return out
 
 
-def body(pack, episode, saved, source):
+def body(pack, episode, saved, source, sources=()):
     """The /quiz/studio/episodes request that saves `episode` again with its stored settings."""
     meta = {'id': pack['id'], 'title': pack.get('title') or pack['id']}
     if pack.get('description'):
@@ -108,7 +113,9 @@ def body(pack, episode, saved, source):
     render = {'id': source['id'], 'start': saved['start'], 'end': saved['end']}
     render.update({k: saved[k] for k in RENDER_KEYS if saved.get(k) is not None})
     # Without this a chosen answer video would turn back into the clip with its padding.
-    answer = {'answer': saved['answer']} if saved.get('answer') else {}
+    answer = {'answer': dict(saved['answer'])} if saved.get('answer') else {}
+    if answer and answer['answer'].get('file'):
+        answer['answer']['source'] = next(s['id'] for s in sources if s['title'] == answer['answer']['file'])
     return {'pack': meta, 'episode': {k: v for k, v in episode.items() if k != 'media'}, 'render': render,
             'masks': saved.get('masks') or [], 'originalPadding': saved.get('originalPadding', 2), **answer,
             'sourceTitle': saved.get('sourceTitle') or source.get('title') or ''}
@@ -141,7 +148,7 @@ def main(argv=None):
         for n, (episode, saved, source) in enumerate(work, 1):
             started = time.monotonic()
             print(f'[{n}/{len(work)}] {episode["id"]}: {saved["start"]:.2f}-{saved["end"]:.2f} s ...', end=' ', flush=True)
-            call(args.service, '/quiz/studio/episodes', body(pack, episode, saved, source))
+            call(args.service, '/quiz/studio/episodes', body(pack, episode, saved, source, sources))
             print(f'done in {time.monotonic() - started:.0f} s')
         print(f'Re-rendered {len(work)} episode(s). Questions, options and answers are unchanged.')
         return 0

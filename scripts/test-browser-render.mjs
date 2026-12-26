@@ -9,7 +9,8 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 try {
-  const page = await browser.newPage({baseURL, viewport: {width: 1528, height: 828}});
+  // The offline worker can take over the page midway, and requests then miss the stub below.
+  const page = await browser.newPage({baseURL, viewport: {width: 1528, height: 828}, serviceWorkers: 'block'});
   page.setDefaultTimeout(60000);
   const errors = [], serviceMedia = [];
   page.on('pageerror', error => errors.push(error.message));

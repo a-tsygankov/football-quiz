@@ -452,6 +452,28 @@ async function importFile(file) {
     throw Error(reason ? reason + " The local service could not convert it either: " + e.message : e.message);
   }
 }
+/** Opens a file for the answer video, in the engine that holds the editor's video. */
+async function importAnswer(file) {
+  if (!file.size || file.size > 4 * 1024 * 1024 * 1024) throw Error("Choose a nonempty video smaller than 4 GB.");
+  if (sourceEngine === "browser") {
+    progress("Reading the answer video in this browser");
+    try {
+      return await engine.openSource(file, fileTitle(file.name));
+    } catch (e) {
+      throw Error(e.message + " Choose an MP4 or MOV file for the answer.");
+    }
+  }
+  if (file.size > 250 * 1024 * 1024) throw Error("The local service converts files up to 250 MB only.");
+  const form = new FormData();
+  form.append("file", file);
+  return call("import", form, false);
+}
+/** Lets go of a video that is no longer shown. The service cleans up its own when it stops. */
+function closeVideo(id) {
+  if (!id?.startsWith("local-")) return;
+  delete strips[id];
+  engine.closeSource(id);
+}
 async function importUrl(url) {
   await engineReady;
   if (!engine) return call("import", { url, authorized: true }, true);
@@ -640,7 +662,8 @@ async function load(task) {
   notice("importStatus", "Importing video…");
   $("status").textContent = "Importing video…";
   try {
-    const d = await task();
+    const d = await task(),
+      before = source;
     sourceEngine = d.engine === "browser" ? "browser" : "server";
     source = d.id;
     duration = d.duration;
@@ -663,14 +686,17 @@ async function load(task) {
     if (!restoreClips()) renderSegments();
     $("start").max = duration;
     $("video").src = d.url || "media/" + d.id;
+    answer.closeFiles();
+    closeVideo(before);
     // iPhones load no picture until the video plays or seeks, so ask for the first frame.
     $("video").addEventListener("loadedmetadata", () => ($("video").currentTime = 0.001), { once: true });
     if (sourceEngine === "browser")
       engine
         .filmstrip(d.id)
         .then((url) => {
+          if (source !== d.id) return URL.revokeObjectURL(url);
           strips[d.id] = url;
-          if (source === d.id) renderSegments();
+          renderSegments();
         })
         .catch(() => {});
     $("end").max = d.duration;
@@ -718,6 +744,11 @@ async function renderEdit(body, masks) {
   progress("Preparing the renderer");
   return engine.render(body, progress, masks);
 }
+/** An answer file is shown whole; the resolution applies when the file is large enough for it. */
+function answerFileSettings(id, resolution) {
+  const { width, height } = engine.source(id);
+  return { id, crop: [0, 0, 0, 0], resolution: Number(resolution) > Math.min(width, height) ? "original" : resolution };
+}
 /** SHA-256 of a blob in hex: online clips are stored once under their hash. */
 async function sha256Hex(blob) {
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
@@ -743,7 +774,7 @@ async function uploadClip(blob, label) {
 }
 /**
  * The quiz panel's service calls. Saving a browser source renders its clips here first:
- * the redacted clip, the original (the chosen answer range, else the clip with padding), and the extra-second hint (the last
+ * the redacted clip, the original (the chosen part of this video or of an answer file, else the clip with padding), and the extra-second hint (the last
  * second of the event, unredacted). Locally they go to the service in one form; online
  * each clip is uploaded under its hash and the episode is saved with the clip keys.
  */
@@ -770,6 +801,7 @@ async function bridgeCall(path, body) {
   const original = await engine.render(
     {
       ...settings,
+      ...(body.answer?.file ? answerFileSettings(body.answer.source, r.resolution) : {}),
       filter: "none",
       start: body.answer?.start ?? Math.max(0, r.start - pad),
       end: body.answer?.end ?? Math.min(duration, r.end + pad),
@@ -1148,7 +1180,8 @@ function stepFrames(n) {
 $("backFrame").onclick = () => stepFrames(-1);
 $("nextFrame").onclick = () => stepFrames(1);
 /** 0.1 s in whole frames: 3 frames (0.12 s) at 25 fps, 3 (0.1 s) at 30 fps. */
-const tenth = () => Math.max(1, Math.round(fps / 10));
+const tenthOf = (perSecond) => Math.max(1, Math.round(perSecond / 10));
+const tenth = () => tenthOf(fps);
 $("backTenth").onclick = () => stepFrames(-tenth());
 $("nextTenth").onclick = () => stepFrames(tenth());
 $("backSec").onclick = () => stepFrames(-Math.round(fps));

@@ -11,6 +11,8 @@ const packsDir = process.env.QUIZ_PACKS_DIR || new URL('../quiz-packs/', import.
 const tmp = mkdtempSync(join(tmpdir(), 'studio-quiz-'));
 const fixture = join(tmp, 'Studio Fixture.mp4');
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', fixture]);
+const replay = join(tmp, 'Replay.mp4');
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=240x320:rate=50', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', replay]);
 const title = 'Studio test ' + Date.now();
 const packId = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const browser = await chromium.launch({channel: process.env.CLIP_BROWSER_CHANNEL || undefined});
@@ -311,6 +313,27 @@ try {
   await page.locator('#qUndoLoad').click();
   assert.equal(await page.getByLabel('Reveal line').inputValue(), 'Something else.');
   await page.locator('#qDiscard').click();
+
+  // The answer can come from another file with its own frame rate and size.
+  await page.locator('#answerFile').setInputFiles(replay);
+  await page.locator('#answerRange').filter({hasText: '0:00.00–0:02.00 (2.00 s)'}).waitFor();
+  assert.ok(await page.locator('#answerUpload').isChecked());
+  assert.equal(await page.locator('#answerFileName').textContent(), 'Replay');
+  await page.waitForFunction(() => document.querySelector('#answerVideo').videoHeight === 320);
+  await page.locator('#answerSeek').fill('60');
+  await page.locator('#answerSetStart').click();
+  assert.equal(await page.locator('#answerStart').inputValue(), '1.2');
+  // The three kinds each keep their part.
+  await page.locator('#answerOther').click();
+  await page.locator('#answerRange').filter({hasText: '0:04.00–0:05.52 (1.52 s)'}).waitFor();
+  await page.locator('#answerUpload').click();
+  await page.locator('#answerRange').filter({hasText: '0:01.20–0:02.00 (0.80 s)'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('#answerVideo').videoHeight === 320);
+  if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/answer-upload.png`});
+  await page.getByRole('button', {name: 'Render and save clip'}).click();
+  await page.locator('#qMessage').filter({hasText: 'Saved test-goal'}).waitFor({timeout: 120000});
+  assert.deepEqual(['redacted', 'original', 'glimpse'].map(k => pictures(ep.media[k])), [50, 40, 25]);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, 'studio.json'), 'utf8')).episodes['test-goal'].answer, {start: 1.2, end: 2, file: 'Replay'});
 
   // Preview as player opens Quiz Arena straight into the saved episode.
   await page.locator('[data-section="publish"] > summary').click();

@@ -10,7 +10,7 @@ Cut clips is one screen high. The picture carries its own controls (play, time, 
 
 Quiz questions scrolls. The pack, clip and draft state are on top. Then the question clip and the answer video sit side by side; the question card has the filmstrip to choose and trim clips, the answer card has the answer's controls, source, start and end in a mint frame. Below is one question at a time, its wording on the left and its four answers on the right. The bar with the question steps, New question, Discard changes and Save stays at the bottom edge. Clip details and facts, the AI helper, masks, and preview and publish are sections under it that open and close. While a mask is drawn, the question clip gets the whole width. Under 900 px everything is one column. The steps and the clip list's state are remembered per browser.
 
-**Answer video.** It is the clip with 2 s on each side (less when that would pass 60 s) or a chosen part of the same video. Moving the start or end chooses a part by itself. A wrong range is explained in the frame and blocks saving, and the typed value stays.
+**Answer video.** It is the clip with 2 s on each side (less when that would pass 60 s), a chosen part of the same video, or a part of another file (Upload), which is shown without the crop. Until a file opens, the answer stays what it was; after a reload its name stays and the frame asks for it again. Moving the start or end chooses a part by itself. A wrong range is explained in the frame and blocks saving, and the typed value stays.
 
 **Filters.** The On/Off switch in the clip card, and the badge on the question clip, change the preview only and turn amber while off. Exports and quiz clips always use the chosen filter. The Export tab says which one.
 

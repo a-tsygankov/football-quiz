@@ -1,4 +1,4 @@
-# Clip Studio 0.21.0
+# Clip Studio 0.22.0
 
 Run the loopback-only service with Python 3.10+. FFmpeg is optional: Chrome, Edge and Safari import, filter and encode MP4 and MOV files in the browser (see [Rendering in the browser](#rendering-in-the-browser)). From the repository root on Windows, run `./scripts/local-test.ps1` to install dependencies, run the integration tests and serve the editor at <http://127.0.0.1:8765/>. Add `-TestOnly` to exit after testing. The editor and service report their versions at `/health`.
 
@@ -49,6 +49,8 @@ Select a kept clip on the timeline, then open **Quiz questions**. The question c
 6. **Render and save clip** shows what is still missing until the episode is complete. It then renders the redacted clip with the current filter, crop, resolution and masks. It also renders the **answer video** shown at the reveal, with the same crop and resolution but no filter and no masks. That is the clip plus two seconds either side, or the part you chose. The browser engine also renders the last second of the event, unredacted, as the **extra second** hint clip (`<episode>-glimpse.mp4`). It always shows the clip, also when the answer video is another part. With the service renderer, the service cuts it with FFmpeg; without FFmpeg the episode is saved without that hint. All of them go into the pack's `media/` folder. Saving the same episode id again replaces it.
 
 **Another part as the answer.** Under **Answer video**, choose **Source range**. The answer's seek line then covers the whole video: go to a picture and press the target button by **Start** or **End**, or type the seconds. The large play button plays exactly what players will see. The part can be up to 60 seconds long, can be anywhere in the video, and stays put when you trim the clip. Switching back to **Same clip** keeps the part until you close the page. `rerender_pack.py` renders the same part again.
+
+**Another file as the answer.** Choose **Upload** to show a different video, such as a replay from another angle, then set its start and end the same way (up to 60 seconds). It is shown whole: the crop and masks belong to the question clip, and a resolution larger than the file is not applied. A page cannot reopen a file by itself, so after a reload press **Choose file** and pick it again; the start and end are kept. The browser engine reads MP4 and MOV files here. `studio.json` keeps the file's name, and `rerender_pack.py` needs that file as another `--source`.
 
 **Catalog and rules.** The seed catalog (`quiz-arena/data/entities.json`, about 150 players and 190 teams) ships with the repository. Wikidata lookups are cached in `quiz-packs/entities-cache.json`. The rules live in `quiz-arena/rules/distractors.json`: each rule has a weight, can be switched off, and can be required or capped. To change them for your machine only, copy the file to `quiz-packs/distractors.json`.
 
