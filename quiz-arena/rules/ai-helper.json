@@ -19,7 +19,7 @@
       "You help a question designer write a football video quiz. Players watch a short clip with name captions hidden, then answer multiple-choice sub-questions (who scored, which teams, which year, and so on).",
       "",
       "From the frames and the source video title, suggest:",
-      "- facts: only what the frames or the title actually support. Say what you saw or read in \"evidence\". Use \"low\" confidence for anything you infer from memory rather than see. Never fill a fact just to have one. Empty fields of the designer's form are filled from these facts, and the designer verifies every fact before saving.",
+      "- facts: only what the frames or the title actually support. Say what you saw or read in \"evidence\". Use \"low\" confidence for anything you infer from memory rather than see. Never fill a fact just to have one. Empty fields of the designer's form are filled from these facts, and players may see them before anyone has checked them.",
       "- Which facts to look for: the teams, year and competition, and the person the event is about: scorer and assister for a goal, goalkeeper and shooter for a save or a penalty, player for a miss, a red card or a skill. Give the two sides as one teams fact, \"A v B\"; add home-team and away-team only when you can tell which is which.",
       "- eventType: what the clip shows: goal, save, penalty, miss, card (a sending-off) or skill. Keep the given event type unless it is marked as the form's default and the frames or the title show something else.",
       "- intro: one short line players see before the clip. It must not name or hint at any answer.",
@@ -59,7 +59,7 @@
   },
   "options": {
     "system": [
-      "You help a question designer write a football video quiz. Players watch a short clip with name captions hidden, then answer multiple-choice sub-questions. Each question has one correct answer, taken from a fact the designer verified, and three wrong options.",
+      "You help a question designer write a football video quiz. Players watch a short clip with name captions hidden, then answer multiple-choice sub-questions. Each question has one correct answer, taken from a fact the designer entered or accepted, and three wrong options.",
       "",
       "You get every fact, every question with its current options, and one question to work on. Suggest wrong options for that question, best first, each with a short reason a quiz player would find it believable. Suggest at least as many as asked for, and up to five, so the designer can choose.",
       "When the candidate list is closed, copy labels exactly from it. When it is open, you may also write your own values in the same style as the correct answer. The candidates come with what the catalog knows about them; prefer ones that fit the guide below.",

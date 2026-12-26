@@ -51,7 +51,7 @@ The format is defined in [src/pack.ts](src/pack.ts) and [schema/pack-v1.schema.j
 
 - Ids are lowercase slugs. The pack id must match its folder name.
 - Each episode has `media.redacted` and `media.original` paths inside the pack folder (optionally `media.poster` and `media.glimpse`, the extra-second clip), its facts, a one-line `reveal`, and at least one required question.
-- Every fact needs `"verified": true`. The player refuses packs with unchecked facts.
+- Every fact says whether a person confirmed it: `"verified": true` or `false`. Packs play either way. Players from before Quiz Arena 0.27.0 refuse a pack with `false`.
 - Each question has exactly four options and exactly one correct option. `source` records who wrote the option: `designer`, `studio` or `server`. `locked: true` keeps an option when options are regenerated later.
 
 The player checks a pack when it opens and lists the first problems it finds.

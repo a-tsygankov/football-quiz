@@ -89,7 +89,7 @@ try {
   await page.getByLabel('Reveal line').fill('Dennis Bergkamp, 1998.');
   for (const [label, value] of [['Scorer', 'Dennis Bergkamp'], ['Teams (A v B)', 'Netherlands v Argentina'], ['Year', '1998']]) {
     await page.getByLabel(label, {exact: true}).fill(value);
-    await page.getByLabel(`${label} verified`).check();
+    if (label !== 'Year') await page.getByLabel(`${label} verified`).check(); // confirming is optional
   }
   await page.getByRole('button', {name: 'Build questions from facts'}).click();
   await page.locator('[data-q="0"][data-wrong="2"]:not([value=""])').waitFor();
@@ -234,7 +234,10 @@ try {
   await phone.locator('#tabImport').click();
   await phone.locator('#url').fill(`https://youtu.be/${secondId}`);
   await phone.locator('#authorized').check();
+  // The panel opens before the request is stored, so wait for the answer: only then can the computer claim it.
+  const stored = phone.waitForResponse(r => new URL(r.url()).pathname === '/quiz/studio/imports' && r.request().method() === 'POST');
   await phone.locator('#load').click();
+  assert.equal((await stored).status(), 200);
   await phone.locator('#linkStatus').waitFor();
   const second = (await computer('/claim')).import;
   await computer(`/${second.id}/video?title=Second%20Goals`, {method: 'PUT', body: brighter});
