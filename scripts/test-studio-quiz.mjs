@@ -140,7 +140,7 @@ try {
   assert.ok(aiRequest.questions.find(q => q.kind === 'teams').options.length === 4, 'the AI sees the other questions\' options');
   assert.equal(aiRequest.sourceTitle, 'Studio Fixture');
   const aiRow = label => page.locator('.quiz-ai-list li').filter({hasText: label}).getByRole('button', {name: 'Use'});
-  await aiRow('Intro').click();
+  assert.equal(await aiRow('Intro').count(), 0, 'an empty intro is filled in without a click');
   assert.equal(await page.getByLabel('Intro (no spoilers)').inputValue(), 'A long ball, one touch, and a turn.');
   await aiRow('Stage').click();
   assert.equal(await page.getByLabel('Stage', {exact: true}).inputValue(), 'Quarter-final');
@@ -496,7 +496,7 @@ try {
     if (asked.length === 1) await waiting;
     if (asked.length === 3) return route.fulfill({status: 502, contentType: 'application/json', body: JSON.stringify({error: 'Gemini is rate limiting this key.', retry: true})});
     const fact = (kind, value, confidence, evidence) => ({kind, value, confidence, evidence});
-    await route.fulfill({contentType: 'application/json', body: JSON.stringify({...noFacts, eventType: 'save', reveal: 'Benfica at the Parc des Princes.', facts: [
+    await route.fulfill({contentType: 'application/json', body: JSON.stringify({...noFacts, eventType: 'save', intro: asked.length === 1 ? 'The keeper has no time to think.' : 'PSG and Benfica in Paris.', reveal: 'Benfica at the Parc des Princes.', facts: [
       fact('competition', 'UEFA Champions League', 'high', 'Starball at the feet of the ball carrier.'), fact('home-team', 'Paris Saint-Germain', 'high', 'Home kit and stadium branding.'),
       fact('away-team', 'Benfica', 'medium', 'Red kit with the Sagres sponsor.'), fact('goalkeeper', 'Gianluigi Donnarumma', 'low', 'From memory.'), fact('year', '2022', 'low', 'From memory.')]})});
   });
@@ -528,10 +528,26 @@ try {
   assert.equal(await auto.getByLabel('Competition', {exact: true}).inputValue(), 'UEFA Champions League');
   assert.equal(await auto.locator('[data-key="verified"]:checked').count(), 0);
   assert.equal(await auto.locator('.fact-ai').count(), 3);
+  assert.equal(await auto.getByLabel('Intro (no spoilers)').inputValue(), 'The keeper has no time to think.');
+  // The reveal line is there without "Use", follows the facts, and is the designer's once edited.
+  const reveal = auto.getByLabel('Reveal line');
+  assert.equal(await reveal.inputValue(), 'Save by Gianluigi Donnarumma. Paris Saint-Germain v Benfica. UEFA Champions League, 2019.');
+  // Every filled fact is marked until it is confirmed.
+  const needs = () => auto.locator('[data-need="confirm"] th').allTextContents();
+  assert.deepEqual(await needs(), ['Goalkeeper', 'Teams (A v B)', 'Year', 'Competition']);
+  await auto.locator('#qFactsNeed').filter({hasText: 'Before you can upload this clip: confirm 4 facts'}).waitFor();
   if (process.env.SHOTS) { await auto.locator('.quiz-facts').scrollIntoViewIfNeeded(); await auto.screenshot({path: `${process.env.SHOTS}/ai-facts.png`}); }
   // An edited fact is the designer's.
   await auto.getByLabel('Goalkeeper', {exact: true}).fill('Odysseas Vlachodimos');
   assert.equal(await auto.locator('.fact-ai:visible').count(), 2);
+  assert.match(await reveal.inputValue(), /^Save by Odysseas Vlachodimos\./);
+  await auto.getByLabel('Year verified').check();
+  assert.deepEqual(await needs(), ['Goalkeeper', 'Teams (A v B)', 'Competition']);
+  await reveal.fill('What a save.');
+  await year.fill('2021');
+  assert.equal(await reveal.inputValue(), 'What a save.');
+  await auto.getByRole('button', {name: 'Build it from the facts'}).click();
+  assert.match(await reveal.inputValue(), /UEFA Champions League, 2021\.$/);
   // Questions still come from the facts.
   await auto.route('**/quiz/studio/catalog/lookup', route => route.fulfill({status: 502, contentType: 'application/json', body: JSON.stringify({error: 'offline (test)'})}));
   await auto.getByRole('button', {name: 'Build questions from facts'}).click();
@@ -542,6 +558,8 @@ try {
   await auto.locator('#qFactsStatus').filter({hasText: 'AI filled in'}).waitFor();
   assert.deepEqual([asked.length, asked[1].eventType, asked[1].eventChosen], [2, 'penalty', true]);
   assert.equal(await auto.locator('#qEvent').inputValue(), 'penalty');
+  // An intro that names a team stays a suggestion.
+  assert.equal(await auto.getByLabel('Intro (no spoilers)').inputValue(), '');
   // A failure is explained and is not repeated by itself.
   await auto.locator('#clipPick').selectOption({index: 2});
   await auto.locator('#qFactsStatus[data-error="true"]').filter({hasText: 'rate limiting'}).waitFor();

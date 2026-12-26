@@ -4,7 +4,7 @@
 
 import {
   FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
-  addQuestion, applyAiFacts, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, isOnline, waitingClips, type UploadRecord, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
+  addQuestion, applyAiFacts, applyAiIntro, givesAway, factNeed, revealFollows, revealFromFacts, syncReveal, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, isOnline, waitingClips, type UploadRecord, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
 } from '../authoring.js';
 import {
   Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities,
@@ -157,6 +157,7 @@ function entry(): Entry | null {
     Object.assign(e, { title: s.sourceTitle, start, end });
     save(store);
   }
+  if (syncReveal(e.draft)) save(store);
   return e;
 }
 const isBlank = ({ draft: d, masks, answer }: Entry) => !masks.length && !answer && !d.questions.length && !d.intro && !d.reveal && !d.facts.some(f => f.value || f.source);
@@ -208,6 +209,7 @@ function update(change: (e: Entry) => void, rerender = false) {
   const e = store[key];
   if (!e) return;
   change(e);
+  syncReveal(e.draft);
   failed = '';
   e.touched = Date.now();
   save(store);
@@ -487,16 +489,19 @@ function render() {
         <label>Clip id<input id="qId" value="${esc(draft.id)}" maxlength="64" spellcheck="false"></label>
         <label>Event<select id="qEvent">${EVENT_TYPES.map(t => `<option value="${t}" ${t === draft.eventType ? 'selected' : ''}>${t[0]!.toUpperCase() + t.slice(1)}</option>`).join('')}</select></label>
         <label>Intro (no spoilers)<input id="qIntro" value="${esc(draft.intro)}" maxlength="160" placeholder="A late winner from outside the box."></label>
+        <p class="reveal-note"><small id="qIntroNote"></small></p>
         <label>Reveal line<textarea id="qReveal" rows="2" maxlength="300" placeholder="Scorer, minute, match and competition.">${esc(draft.reveal)}</textarea></label>
+        <p class="reveal-note"><small id="qRevealNote"></small> <button id="qRevealBuild" hidden>Build it from the facts</button></p>
       </fieldset>
       <fieldset class="quiz-facts"><legend>Facts</legend>
         ${factsStatus(draft)}
+        <p id="qFactsNeed" role="status"></p>
         <table><thead><tr><th>Fact</th><th>Value</th><th>Source link</th><th>Verified</th></tr></thead><tbody>
-        ${draft.facts.map((f, i) => `<tr>
+        ${draft.facts.map((f, i) => `<tr data-fact-row="${i}">
           <th scope="row">${esc(FACT_LABELS[f.kind])}</th>
           <td><input data-fact="${i}" data-key="value" value="${esc(f.value)}" aria-label="${esc(FACT_LABELS[f.kind])}">${f.ai ? `<small class="fact-ai" data-fact-ai="${i}" data-confidence="${f.ai.confidence}">AI, ${f.ai.confidence} confidence${f.ai.evidence ? `: ${esc(f.ai.evidence)}` : ''}</small>` : ''}</td>
           <td><input data-fact="${i}" data-key="source" value="${esc(f.source)}" type="url" placeholder="https://…" aria-label="Source for ${esc(FACT_LABELS[f.kind])}"></td>
-          <td><input data-fact="${i}" data-key="verified" type="checkbox" ${f.verified ? 'checked' : ''} aria-label="${esc(FACT_LABELS[f.kind])} verified"></td>
+          <td><input data-fact="${i}" data-key="verified" type="checkbox" ${f.verified ? 'checked' : ''} aria-label="${esc(FACT_LABELS[f.kind])} verified" aria-describedby="qNeed${i}"><small class="fact-need" id="qNeed${i}"></small></td>
         </tr>`).join('')}
         </tbody></table>
         <label class="inline">Add a fact<select id="qAddFact"><option value="">Choose…</option>${factKindsFor(draft.eventType).filter(k => !draft.facts.some(f => f.kind === k)).map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
@@ -661,6 +666,18 @@ function renderPublish() {
   }
 }
 
+const ALL_CONFIRMED = 'All filled facts are confirmed.';
+/** Above the facts: how many of them still keep the clip from being uploaded. */
+function needLine(d: EpisodeDraft) {
+  const needs = d.facts.map(f => factNeed(d, f.kind));
+  const confirm = needs.filter(n => n === 'confirm').length, fill = needs.filter(n => n === 'value').length;
+  const facts = (n: number) => `${n} fact${n === 1 ? '' : 's'}`;
+  if (confirm || fill) {
+    return `Before you can upload this clip: ${[confirm && `confirm ${facts(confirm)} (check, then tick Verified)`, fill && `fill in ${facts(fill)} that a question asks for`].filter(Boolean).join(' and ')}.`;
+  }
+  return d.facts.some(f => f.value.trim() && f.verified) ? ALL_CONFIRMED : '';
+}
+
 function renderProblems() {
   const list = document.getElementById('qProblems');
   const saveButton = document.getElementById('qSave') as HTMLButtonElement | null;
@@ -682,7 +699,20 @@ function renderProblems() {
     if (box) box.checked = f.verified;
     const note = body.querySelector<HTMLElement>(`[data-fact-ai="${i}"]`);
     if (note) note.hidden = !f.ai;
+    const need = factNeed(e.draft, f.kind), row = body.querySelector<HTMLElement>(`[data-fact-row="${i}"]`);
+    if (row) {
+      row.dataset.need = need ?? '';
+      row.querySelector('.fact-need')!.textContent = need === 'confirm' ? 'To confirm' : need === 'value' ? 'Fill in' : '';
+    }
   });
+  const needText = needLine(e.draft), needEl = $('qFactsNeed');
+  if (needEl.textContent !== needText) needEl.textContent = needText;
+  needEl.dataset.done = String(needText === ALL_CONFIRMED);
+  const follows = revealFollows(e.draft), built = revealFromFacts(e.draft);
+  show(body.querySelector('#qReveal'), e.draft.reveal);
+  $('qIntroNote').textContent = e.draft.introAi ? 'Written by the AI. Players read it before they answer, so check that it gives nothing away.' : '';
+  $('qRevealNote').textContent = follows ? 'Built from the facts and follows them until you edit it. Players see it after locking their answers.' : 'Your own text: it does not change with the facts.';
+  $('qRevealBuild').hidden = follows || !built || built === e.draft.reveal;
   const q = e.draft.questions[current];
   if (q) {
     const fact = e.draft.facts.find(f => f.kind === q.kind);
@@ -796,8 +826,9 @@ function wireEpisode() {
     if (el) el.oninput = () => update(e => set(e.draft, el.value));
   };
   field('qId', (d, v) => { d.id = v.trim(); });
-  field('qIntro', (d, v) => { d.intro = v; });
-  field('qReveal', (d, v) => { d.reveal = v; });
+  field('qIntro', (d, v) => { d.intro = v; d.introAi = false; });
+  field('qReveal', (d, v) => { d.reveal = v; d.revealAuto = false; });
+  $('qRevealBuild').onclick = () => { update(e => { e.draft.revealAuto = true; }); $('qReveal').focus(); };
   $<HTMLSelectElement>('qEvent').onchange = ev => {
     const running = ai.state === 'running';
     update(e => {
@@ -1176,7 +1207,7 @@ function aiSection() {
     }
   })();
   return `<div class="quiz-ai">
-    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this clip and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Empty facts are filled in by themselves, unverified, and never replace what you typed. Everything else changes only when you choose "Use".</small></p>
+    <p><small>${esc(aiAvailable.label ?? 'The AI')} looks at frames from this clip and the video title, then suggests facts, wording and the strongest wrong options from the catalog candidates. Empty facts are filled in by themselves, unverified, and never replace what you typed. An empty intro is filled in too, unless the AI's names a fact. The reveal line is built from the facts. Everything else changes only when you choose "Use".</small></p>
     ${body}
   </div>`;
 }
@@ -1187,7 +1218,7 @@ function aiReview(r: AiResult, at: Date) {
     `<li><span><strong>${esc(label)}</strong> ${esc(value)}${detail ? ` <small>${esc(detail)}</small>` : ''}</span>${used ? '<small>Filled in</small>' : `<button ${attr}>Use</button>`}</li>`;
   const items = [
     ...r.facts.map((f, j) => row(FACT_LABELS[f.kind], f.value, `${f.confidence} confidence · ${f.evidence}${factOf(e.draft, f.kind) && factOf(e.draft, f.kind) !== f.value ? ` · you have ${factOf(e.draft, f.kind)}` : ''}`, `data-ai-fact="${j}"`, factOf(e.draft, f.kind) === f.value.trim())),
-    ...(r.intro ? [row('Intro', r.intro, '', 'data-ai-text="intro"')] : []),
+    ...(r.intro ? [row('Intro', r.intro, givesAway(r.intro, [...e.draft.facts, ...r.facts]) ? 'names a fact, so it was not filled in' : '', 'data-ai-text="intro"', e.draft.intro === r.intro)] : []),
     ...(r.reveal ? [row('Reveal', r.reveal, '', 'data-ai-text="reveal"')] : []),
     ...r.prompts.map((p, j) => row(`Question (${FACT_LABELS[p.kind]})`, p.prompt, '', `data-ai-prompt="${j}"`)),
     ...r.picks.map((p, j) => row(`Wrong options (${FACT_LABELS[p.kind]})`, p.options.map(o => o.label + (o.inPool ? '' : ' (not in the catalog)')).join(', '),
@@ -1208,8 +1239,8 @@ function factsStatus(d: EpisodeDraft) {
     case 'cancelled': return `<p class="quiz-ai-status" id="qFactsStatus" role="status">Stopped. ${again}</p>`;
     case 'done': {
       const n = d.facts.filter(f => f.ai).length;
-      const more = [ai.result.intro && 'an intro', ai.result.reveal && 'a reveal line'].filter(Boolean).join(' and ');
-      return `<p class="quiz-ai-status" id="qFactsStatus" role="status">${n ? `AI filled in ${n} fact${n === 1 ? '' : 's'}. Check each one, then tick Verified.` : 'The AI found nothing to fill in.'}${more ? ` It also suggests ${more} under AI helper.` : ''} ${again}</p>`;
+      const more = [ai.result.intro && ai.result.intro !== d.intro && 'an intro', ai.result.reveal && 'another reveal line'].filter(Boolean).join(' and ');
+      return `<p class="quiz-ai-status" id="qFactsStatus" role="status">${n ? `AI filled in ${n} fact${n === 1 ? '' : 's'}.` : 'The AI found nothing to fill in.'}${more ? ` It also suggests ${more} under AI helper.` : ''} ${again}</p>`;
     }
     default: return '';
   }
@@ -1420,7 +1451,7 @@ async function askAi(auto = false) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({
         id: s.source, start: s.active.start, end: s.active.end, sourceTitle: s.sourceTitle, eventType: e.draft.eventType,
-        eventChosen, intro: e.draft.intro,
+        eventChosen, intro: e.draft.introAi ? '' : e.draft.intro,
         facts: known.map(f => ({ kind: f.kind, value: f.value })),
         questions: questionsFor(e.draft),
         pools: pools(e.draft),
@@ -1432,7 +1463,7 @@ async function askAi(auto = false) {
     if (r.ok) {
       const result = d as AiResult;
       ai = { state: 'done', result, at: new Date() };
-      update(x => { x.aiAsked = true; x.draft = applyAiFacts(x.draft, result, { fresh, eventChosen: eventChosen || !!x.eventChosen }); });
+      update(x => { x.aiAsked = true; x.draft = applyAiIntro(applyAiFacts(x.draft, result, { fresh, eventChosen: eventChosen || !!x.eventChosen }), result); });
     } else {
       ai = { state: 'failed', error: d.error || 'The AI helper failed.', retry: d.retry !== false };
       if (r.status === 503) autoOff = true;
@@ -1462,7 +1493,7 @@ function wireAi() {
     }, true);
   });
   body.querySelectorAll<HTMLButtonElement>('[data-ai-text]').forEach(b => {
-    b.onclick = () => update(e => { if (b.dataset.aiText === 'intro') e.draft.intro = r.intro; else e.draft.reveal = r.reveal; }, true);
+    b.onclick = () => update(e => { if (b.dataset.aiText === 'intro') { e.draft.intro = r.intro; e.draft.introAi = true; } else { e.draft.reveal = r.reveal; e.draft.revealAuto = false; } }, true);
   });
   body.querySelectorAll<HTMLButtonElement>('[data-ai-prompt]').forEach(b => {
     b.onclick = () => update(e => {
