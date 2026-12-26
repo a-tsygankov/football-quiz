@@ -72,8 +72,23 @@ export function addQuestion(draft, kind) {
     const facts = draft.facts.some(f => f.kind === kind) ? draft.facts : [...draft.facts, { kind, value: '', source: '', verified: false }];
     const next = { ...draft, facts };
     const question = { kind, prompt: t?.prompt ?? `${FACT_LABELS[kind]}?`, difficulty: t?.difficulty ?? 3, optional: true, wrong: [] };
-    return { ...next, questions: [...draft.questions, fillSuggestions(next, question)] };
+    return { ...next, questions: [...draft.questions, fillSuggestions(next, question)], removed: draft.removed?.filter(k => k !== kind) };
 }
+/** Takes one question out. Its fact stays in the form, but no longer has to be checked. */
+export function removeQuestion(draft, kind) {
+    return { ...draft, questions: draft.questions.filter(q => q.kind !== kind), removed: [...new Set([...draft.removed ?? [], kind])] };
+}
+/** Puts a removed question back where it was, unless it was added again meanwhile. */
+export function restoreQuestion(draft, question, at) {
+    if (draft.questions.some(q => q.kind === question.kind))
+        return draft;
+    return { ...draft, questions: [...draft.questions.slice(0, at), question, ...draft.questions.slice(at)], removed: draft.removed?.filter(k => k !== question.kind) };
+}
+/** Removed questions that building from facts would otherwise add. */
+export function skippedKinds(draft) {
+    return TEMPLATES[draft.eventType].map(t => t.kind).filter(k => isRemoved(draft, k) && factValue(draft, k));
+}
+const isRemoved = (draft, kind) => !!draft.removed?.includes(kind) && !draft.questions.some(q => q.kind === kind);
 /** Without a chosen range, the answer video is the clip with this much before and after it. */
 export const ANSWER_PADDING = 2;
 /** The longest clip Clip Studio renders. */
@@ -192,14 +207,15 @@ export function applyAiFacts(draft, ai, { fresh = false, eventChosen = true, onl
 }
 const factValue = (draft, kind) => draft.facts.find(f => f.kind === kind)?.value.trim() ?? '';
 /**
- * Adds a question for every template whose fact is filled in and that has no question yet.
+ * Adds a question for every template whose fact is filled in and that has no question yet,
+ * except the ones the designer removed.
  * Existing questions keep the designer's edits. Missing wrong options are suggested where
  * a rule can do it without an entity database.
  */
 export function generateQuestions(draft) {
     const questions = [...draft.questions];
     for (const t of TEMPLATES[draft.eventType]) {
-        if (!factValue(draft, t.kind) || questions.some(q => q.kind === t.kind))
+        if (!factValue(draft, t.kind) || isRemoved(draft, t.kind) || questions.some(q => q.kind === t.kind))
             continue;
         questions.push({ kind: t.kind, prompt: t.prompt, difficulty: t.difficulty, optional: !!t.optional, wrong: [] });
     }
@@ -261,7 +277,7 @@ export function draftProblems(draft) {
     if (!draft.reveal.trim())
         problems.push('Write the reveal line players see after locking.');
     for (const f of draft.facts) {
-        if (f.value.trim() && !f.verified)
+        if (f.value.trim() && !f.verified && !isRemoved(draft, f.kind))
             problems.push(`Tick "verified" for ${FACT_LABELS[f.kind]} once you have checked it.`);
     }
     if (!draft.questions.length)
@@ -282,10 +298,13 @@ export function draftProblems(draft) {
     }
     return problems;
 }
-/** Builds the pack episode. Media paths follow the names the service writes. */
+/**
+ * Builds the pack episode. Media paths follow the names the service writes. An unchecked fact
+ * can only be left over from a removed question (see draftProblems), and stays out of the pack.
+ */
 export function toEpisode(draft) {
     const facts = draft.facts
-        .filter(f => f.value.trim())
+        .filter(f => f.value.trim() && (f.verified || !isRemoved(draft, f.kind)))
         .map(f => ({
         id: f.kind, kind: f.kind,
         value: f.kind === 'year' && /^\d{4}$/.test(f.value.trim()) ? Number(f.value.trim()) : f.value.trim(),
@@ -320,7 +339,10 @@ export function fromEpisode(ep) {
         if (!facts.some(f => f.kind === kind))
             facts.push({ kind, value: '', source: '', verified: false });
     }
+    // A pack does not say which questions were removed; a template fact without one was left out on purpose.
+    const removed = TEMPLATES[ep.eventType].map(t => t.kind).filter(k => ep.facts.some(f => f.kind === k) && !ep.questions.some(q => q.kind === k));
     return {
+        ...(removed.length ? { removed } : {}),
         id: ep.id, eventType: ep.eventType, intro: ep.intro ?? '', reveal: ep.reveal, facts,
         questions: ep.questions.map(q => ({
             kind: q.kind, prompt: q.prompt, difficulty: q.difficulty, optional: !!q.optional,

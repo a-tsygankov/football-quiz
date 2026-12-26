@@ -207,7 +207,32 @@ try {
   assert.ok(phone.wide <= 390, JSON.stringify(phone));
   assert.deepEqual(phone.order, [...phone.order].sort((a, b) => a - b));
   await page.setViewportSize(desktop);
+  // An unchecked fact blocks saving only while its question is there.
+  await page.getByLabel('Venue verified').uncheck();
+  await page.locator('#qProblems').filter({hasText: 'Tick "verified" for Venue'}).waitFor();
   await page.getByRole('button', {name: 'Remove question 5'}).click();
+  await page.locator('#qProblems:empty').waitFor({state: 'attached'});
+  await page.locator('#qMessage').filter({hasText: 'Removed "Where was it played?". The Venue fact is not checked'}).waitFor();
+  await page.getByLabel('Venue verified').check();
+  // Undo brings a question back in its place, and building from facts leaves a removed one out.
+  await go(1);
+  const kept = await page.locator('[data-q="1"][data-wrong]').evaluateAll(els => els.map(e => e.value));
+  await page.getByRole('button', {name: 'Remove question 2'}).click();
+  assert.equal(await page.locator('#qGo option:checked').textContent(), 'Question 2 of 3 · Year');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'qGo');
+  if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/removed.png`});
+  await page.getByRole('button', {name: 'Undo', exact: true}).last().click();
+  assert.equal(await page.locator('#qGo option:checked').textContent(), 'Question 2 of 4 · Teams (A v B)');
+  assert.deepEqual(await page.locator('[data-q="1"][data-wrong]').evaluateAll(els => els.map(e => e.value)), kept);
+  await go(3);
+  await page.getByRole('button', {name: 'Remove question 4'}).click();
+  await page.getByRole('button', {name: 'Build questions from facts'}).click();
+  await page.locator('#qMessage').filter({hasText: 'Left out, because you removed it: Competition.'}).waitFor();
+  assert.equal(await page.locator('#qGo option').count(), 3);
+  await page.locator('#qNewKind').selectOption('competition');
+  await page.getByRole('button', {name: 'New question', exact: true}).click();
+  assert.equal(await page.locator('#qGo option:checked').textContent(), 'Question 4 of 4 · Competition');
+  for (const [j, label] of ['UEFA European Championship', 'Copa América', 'Olympic football tournament'].entries()) await page.locator(`[data-q="3"][data-wrong="${j}"]`).fill(label);
   await page.locator('#qProblems:empty').waitFor({state: 'attached'});
 
   // Draw a mask on the picture.

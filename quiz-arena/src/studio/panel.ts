@@ -4,7 +4,7 @@
 
 import {
   FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
-  addQuestion, applyAiFacts, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, slug, suggest, toEpisode, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
+  addQuestion, applyAiFacts, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
 } from '../authoring.js';
 import {
   Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities,
@@ -429,6 +429,7 @@ function render() {
       <button id="qPrev" aria-label="Previous question" ${current > 0 ? '' : 'disabled'}>${icon('prev')}</button>
       <select id="qGo" aria-label="Question" ${count ? '' : 'disabled'}>${draft.questions.map((x, i) => `<option value="${i}" ${i === current ? 'selected' : ''}>Question ${i + 1} of ${count} · ${esc(FACT_LABELS[x.kind])}</option>`).join('') || '<option>No questions</option>'}</select>
       <button id="qNext" aria-label="Next question" ${current < count - 1 ? '' : 'disabled'}>${icon('next')}</button>
+      ${q ? `<button id="qRemove" aria-label="Remove question ${current + 1}">${icon('trash')}Remove question</button>` : ''}
       <button id="qNew" class="outline" ${kinds.length ? '' : 'disabled'}>${icon('plus')}New question</button>
       <label>about <select id="qNewKind">${kinds.map(k => `<option value="${k}">${esc(FACT_LABELS[k])}</option>`).join('')}</select></label>
       <span class="gap"></span>
@@ -507,7 +508,6 @@ function questionCard(draft: EpisodeDraft, q: QuestionDraft, i: number) {
       <div class="buttons">
         <label class="inline">Difficulty<select data-q="${i}" data-key="difficulty">${([1, 2, 3, 4, 5] as Difficulty[]).map(d => `<option value="${d}" ${d === q.difficulty ? 'selected' : ''}>${DIFFICULTY_LABELS[d]} · ${BASE_POINTS[d]}</option>`).join('')}</select></label>
         <label class="check"><input type="checkbox" data-q="${i}" data-key="optional" ${q.optional ? 'checked' : ''}> Optional</label>
-        <button data-remove-q="${i}" aria-label="Remove question ${i + 1}">${icon('trash')}Remove</button>
       </div>
       ${hintLine(q, i)}
       ${calibrationLine(draft, q, i)}
@@ -694,6 +694,31 @@ function goToQuestion(i: number, focus = false) {
   if (focus) body.querySelector<HTMLTextAreaElement>('#qPrompt')?.focus();
 }
 
+/** Takes the question on screen out of the list; Undo puts it back with its wording and options. */
+function removeCurrent() {
+  const e = entry(), at = current, q = e?.draft.questions[at];
+  if (!e || !q) return;
+  const key = keyOf(bridge.state()), fact = e.draft.facts.find(f => f.kind === q.kind);
+  const asked = aiOptions.get(q.kind);
+  if (asked?.state === 'running') asked.controller.abort();
+  aiOptions.delete(q.kind);
+  notes.delete(q.kind);
+  message = {
+    text: `Removed "${q.prompt || FACT_LABELS[q.kind]}".${fact?.value.trim() && !fact.verified ? ` The ${FACT_LABELS[q.kind]} fact is not checked, so it will not be saved.` : ''}`,
+    error: false,
+    undo: () => {
+      if (keyOf(bridge.state()) !== key) return;
+      message = null;
+      update(x => { x.draft = restoreQuestion(x.draft, q, at); });
+      goToQuestion(at);
+      document.getElementById('qGo')?.focus();
+    },
+  };
+  update(x => { x.draft = removeQuestion(x.draft, q.kind); }, true);
+  // The button is drawn again, so the keyboard would lose its place.
+  document.getElementById(entry()?.draft.questions.length ? 'qGo' : 'qNew')?.focus();
+}
+
 /** Puts a saved episode into this clip's draft; the draft it replaces comes back with Undo. */
 function loadSaved(id: string, text: string) {
   const ep = loaded?.pack.episodes.find(x => x.id === id);
@@ -762,17 +787,23 @@ function wireEpisode() {
   $('qBuild').onclick = () => {
     update(e => { e.draft = generateQuestions(e.draft); }, true);
     const e = entry();
+    const skipped = e ? skippedKinds(e.draft).map(k => FACT_LABELS[k]) : [];
+    message = skipped.length ? { text: `Left out, because you removed ${skipped.length === 1 ? 'it' : 'them'}: ${skipped.join(', ')}. New question adds ${skipped.length === 1 ? 'it' : 'them'} back.`, error: false } : null;
+    render();
     e?.draft.questions.forEach((q, i) => { if (usesEngine(e.draft, q.kind)) void suggestOptions(i, false); });
   };
 
   $('qNew').onclick = () => {
     const kind = $<HTMLSelectElement>('qNewKind').value as FactKind;
+    message = null;
     update(e => { e.draft = addQuestion(e.draft, kind); }, true);
     const i = entry()?.draft.questions.findIndex(q => q.kind === kind) ?? -1;
     if (i < 0) return;
     goToQuestion(i, true);
     if (usesEngine(entry()!.draft, kind) && factOf(entry()!.draft, kind)) void suggestOptions(i, false);
   };
+  const remove = document.getElementById('qRemove');
+  if (remove) remove.onclick = removeCurrent;
   $('qPrev').onclick = () => goToQuestion(current - 1);
   $('qNext').onclick = () => goToQuestion(current + 1);
   $('qGo').onchange = () => goToQuestion(Number($<HTMLSelectElement>('qGo').value));
@@ -841,9 +872,6 @@ function wireEpisode() {
     }, true);
   });
   wireAi();
-  body.querySelectorAll<HTMLButtonElement>('[data-remove-q]').forEach(b => {
-    b.onclick = () => update(e => { e.draft.questions.splice(Number(b.dataset.removeQ), 1); }, true);
-  });
   body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-mask]').forEach(el => {
     el.onchange = () => update(e => {
       const m = e.masks[Number(el.dataset.mask)]!;
@@ -939,7 +967,8 @@ async function saveEpisode() {
       episode: toEpisode(e.draft),
       sourceTitle: s.sourceTitle,
       render: { id: s.source, start: s.active.start, end: s.active.end, crop: s.crop, filter: s.filter, hideCaptions: s.hideCaptions, resolution: s.resolution },
-      masks: e.masks,
+      // A mask made for a removed question still hides its spot, for any question.
+      masks: e.masks.map(m => (e.draft.questions.some(q => q.kind === m.questionId) ? m : { ...m, questionId: undefined })),
       originalPadding: answerPadding(s.active),
       ...(e.answer ? { answer: { start: e.answer.start, end: e.answer.end, ...(e.answer.file ? { file: e.answer.file, source: bridge.answerFile(e.answer.file)?.id } : {}) } } : {}),
     });

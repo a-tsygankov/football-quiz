@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyAiFacts, isUntouched, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
+import {applyAiFacts, isUntouched, makeCorrect, addQuestion, answerProblem, answerRange, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, emptyDraft, generateQuestions, suggest, draftProblems, toEpisode, fromEpisode, upsertEpisode, emptyPack, factKindsFor, TEMPLATES} from '../app/authoring.js';
 import {validatePack} from '../app/pack.js';
 
 function filled() {
@@ -133,6 +133,38 @@ test('a complete draft becomes a valid pack episode and back', () => {
   const back = fromEpisode(ep);
   assert.deepEqual(back.questions.map(q => q.kind), d.questions.map(q => q.kind));
   assert.deepEqual(toEpisode(back), ep);
+});
+
+test('a removed question stays out when building from facts, until it is added again', () => {
+  const d = generateQuestions(filled()), winner = d.questions[3];
+  const less = removeQuestion(d, 'winner');
+  assert.deepEqual(less.questions.map(q => q.kind), ['scorer', 'teams', 'year', 'competition']);
+  assert.deepEqual(generateQuestions(less).questions.map(q => q.kind), ['scorer', 'teams', 'year', 'competition']);
+  assert.deepEqual(skippedKinds(less), ['winner']);
+  assert.ok(newQuestionKinds(less).includes('winner'));
+  // Undo puts the same question back in its place, but never twice.
+  const undone = restoreQuestion(less, winner, 3);
+  assert.deepEqual(undone.questions, d.questions);
+  assert.equal(restoreQuestion(undone, winner, 0), undone);
+  // Adding it by hand ends the removal.
+  const added = addQuestion(less, 'winner');
+  assert.deepEqual([added.questions.at(-1).kind, added.removed, skippedKinds(added)], ['winner', [], []]);
+  // A saved clip still knows: its template fact has no question.
+  const back = fromEpisode(toEpisode(less));
+  assert.deepEqual(generateQuestions(back).questions.map(q => q.kind), ['scorer', 'teams', 'year', 'competition']);
+});
+
+test('problems of a question go with it, and its unchecked fact is not saved', () => {
+  const d = generateQuestions(filled());
+  d.facts.find(f => f.kind === 'competition').verified = false;
+  const about = x => draftProblems(x).filter(p => /competition/i.test(p));
+  assert.equal(about(d).length, 2);
+  const less = removeQuestion(d, 'competition');
+  assert.deepEqual(about(less), []);
+  assert.equal(toEpisode(less).facts.some(f => f.kind === 'competition'), false);
+  assert.equal(less.facts.find(f => f.kind === 'competition').value, 'FIFA World Cup', 'the form keeps it');
+  less.facts.find(f => f.kind === 'competition').verified = true;
+  assert.equal(toEpisode(less).facts.some(f => f.kind === 'competition'), true);
 });
 
 test('option ids stay unique when labels slug alike', () => {
