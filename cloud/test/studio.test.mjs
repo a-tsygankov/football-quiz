@@ -256,6 +256,24 @@ test('episodes are saved into an online draft, then published and played', async
   assert.equal((await studio('/quiz/studio/packs/online-pack/stats')).status, 200);
 });
 
+test('a clip with unconfirmed facts goes online, and the database says which facts they are', async () => {
+  const media = sample.episodes[0].media, meta = {id: 'unconfirmed-pack', title: 'Unconfirmed pack'};
+  const clips = {redacted: await upload(readFileSync(new URL(media.redacted, sampleDir))), original: await upload(readFileSync(new URL(media.original, sampleDir)))};
+  const episode = onlineEpisode('unsure-goal');
+  episode.facts[0].verified = false;
+  const saved = await send('/quiz/studio/episodes', {pack: meta, episode, render, clips});
+  assert.equal(saved.status, 200, await saved.text());
+  assert.equal((await send('/quiz/studio/packs/unconfirmed-pack/publish', {})).status, 200);
+  const game = await call('/api/games', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({packId: 'unconfirmed-pack'})});
+  assert.equal(game.status, 200, await game.text());
+  // The query in cloud/README.md, for the live version of each clip.
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const sql = readme.match(/```sql\n([\s\S]*?)```/)[1];
+  const db = await mf.getD1Database('DB');
+  const {results} = await db.prepare(sql).all();
+  assert.deepEqual(results, [{pack: 'unconfirmed-pack', clip: 'unsure-goal', fact: episode.facts[0].kind, value: String(episode.facts[0].value)}]);
+});
+
 test('a pack published from the local studio opens online and keeps its episodes when one is added', async () => {
   const pack = structuredClone(sample);
   pack.id = 'local-pack';

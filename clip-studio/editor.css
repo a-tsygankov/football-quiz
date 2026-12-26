@@ -1312,16 +1312,17 @@ main.drawing #answerPane {
 }
 #qFactsNeed,
 .fact-need {
-  color: var(--warn);
-}
-#qFactsNeed[data-done="true"] {
   color: var(--muted);
+}
+#qFactsNeed[data-blocked="true"],
+[data-need="value"] .fact-need {
+  color: var(--warn);
 }
 .fact-need {
   display: block;
   white-space: nowrap;
 }
-.quiz-facts tr:is([data-need="confirm"], [data-need="value"]) th {
+.quiz-facts tr[data-need="value"] th {
   box-shadow: inset 3px 0 var(--warn);
   padding-left: 10px;
 }

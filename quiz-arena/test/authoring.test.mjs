@@ -108,7 +108,10 @@ test('problems name what to fix', () => {
   assert.match(problems, /at least one question/);
   const unverified = filled();
   unverified.facts[0].verified = false;
-  assert.match(draftProblems(unverified).join(' '), /Tick "verified" for Scorer/);
+  // Confirming is optional: the pack says which facts nobody confirmed.
+  assert.deepEqual(draftProblems(unverified), draftProblems(filled()));
+  assert.deepEqual(toEpisode(unverified).facts.filter(f => !f.verified).map(f => f.kind), ['scorer']);
+  assert.equal(fromEpisode(toEpisode(unverified)).facts.find(f => f.kind === 'scorer').verified, false);
   const dup = generateQuestions(filled());
   dup.questions[0].wrong = ['Dennis Bergkamp', 'A', 'B'].map(label => ({label, source: 'designer'}));
   assert.match(draftProblems(dup).join(' '), /same text/);
@@ -154,17 +157,14 @@ test('a removed question stays out when building from facts, until it is added a
   assert.deepEqual(generateQuestions(back).questions.map(q => q.kind), ['scorer', 'teams', 'year', 'competition']);
 });
 
-test('problems of a question go with it, and its unchecked fact is not saved', () => {
+test('problems of a question go with it, and its fact is saved as it is', () => {
   const d = generateQuestions(filled());
   d.facts.find(f => f.kind === 'competition').verified = false;
   const about = x => draftProblems(x).filter(p => /competition/i.test(p));
-  assert.equal(about(d).length, 2);
+  assert.equal(about(d).length, 1);
   const less = removeQuestion(d, 'competition');
   assert.deepEqual(about(less), []);
-  assert.equal(toEpisode(less).facts.some(f => f.kind === 'competition'), false);
-  assert.equal(less.facts.find(f => f.kind === 'competition').value, 'FIFA World Cup', 'the form keeps it');
-  less.facts.find(f => f.kind === 'competition').verified = true;
-  assert.equal(toEpisode(less).facts.some(f => f.kind === 'competition'), true);
+  assert.deepEqual(toEpisode(less).facts.find(f => f.kind === 'competition'), {id: 'competition', kind: 'competition', value: 'FIFA World Cup', source: 'https://example.org', verified: false});
 });
 
 test('option ids stay unique when labels slug alike', () => {
@@ -241,11 +241,11 @@ test('the reveal line follows the facts until the designer writes one', () => {
   assert.ok(!('revealAuto' in toEpisode(d)));
 });
 
-test('the reveal line fits each event and leaves out what the pack leaves out', () => {
-  const line = (type, facts, removed) => revealFromFacts({...emptyDraft(type), removed, facts: Object.entries(facts).map(([kind, value]) => ({kind, value, source: '', verified: false}))});
+test('the reveal line fits each event', () => {
+  const line = (type, facts) => revealFromFacts({...emptyDraft(type), facts: Object.entries(facts).map(([kind, value]) => ({kind, value, source: '', verified: false}))});
   assert.equal(line('save', {goalkeeper: 'Gordon Banks', shooter: 'Pelé', year: '1970', competition: '1970 FIFA World Cup'}), 'Save by Gordon Banks from Pelé. 1970 FIFA World Cup.');
   assert.equal(line('penalty', {shooter: 'Antonín Panenka', goalkeeper: 'Sepp Maier'}), 'Penalty by Antonín Panenka against Sepp Maier.');
-  assert.equal(line('card', {player: 'Zinedine Zidane', year: '2006'}, ['year']), 'Zinedine Zidane sent off.');
+  assert.equal(line('card', {player: 'Zinedine Zidane', year: '2006'}), 'Zinedine Zidane sent off. 2006.');
   assert.equal(line('goal', {}), '');
 });
 
@@ -261,7 +261,7 @@ test('the AI intro fills an empty field, unless it names a fact', () => {
   assert.ok(!('introAi' in toEpisode({...filled(), introAi: true})));
 });
 
-test('facts say what they still need before the clip can be saved', () => {
+test('facts say what they lack', () => {
   let d = filled();
   assert.equal(factNeed(d, 'scorer'), null);
   d.facts.find(f => f.kind === 'scorer').verified = false;
@@ -269,6 +269,4 @@ test('facts say what they still need before the clip can be saved', () => {
   assert.equal(factNeed(d, 'assister'), null, 'an empty fact nobody asks about');
   d = addQuestion(d, 'assister');
   assert.equal(factNeed(d, 'assister'), 'value');
-  d = removeQuestion(generateQuestions(d), 'scorer');
-  assert.equal(factNeed(d, 'scorer'), null);
 });

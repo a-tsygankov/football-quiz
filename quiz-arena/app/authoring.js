@@ -74,7 +74,7 @@ export function addQuestion(draft, kind) {
     const question = { kind, prompt: t?.prompt ?? `${FACT_LABELS[kind]}?`, difficulty: t?.difficulty ?? 3, optional: true, wrong: [] };
     return { ...next, questions: [...draft.questions, fillSuggestions(next, question)], removed: draft.removed?.filter(k => k !== kind) };
 }
-/** Takes one question out. Its fact stays in the form, but no longer has to be checked. */
+/** Takes one question out. Its fact stays in the form. */
 export function removeQuestion(draft, kind) {
     return { ...draft, questions: draft.questions.filter(q => q.kind !== kind), removed: [...new Set([...draft.removed ?? [], kind])] };
 }
@@ -270,21 +270,18 @@ export function suggest(draft, kind) {
     return [];
 }
 /**
- * What a fact still needs before the clip can be saved: a value, because a question asks for it,
- * or the designer's confirmation. A removed question's unchecked fact needs nothing: it stays out of the pack.
+ * What a fact lacks: a value that a question asks for, which blocks saving, or the designer's
+ * confirmation, which does not. The pack records whether each fact was confirmed.
  */
 export function factNeed(draft, kind) {
     const fact = draft.facts.find(f => f.kind === kind);
     if (!fact?.value.trim())
         return draft.questions.some(q => q.kind === kind) ? 'value' : null;
-    return fact.verified || isRemoved(draft, kind) ? null : 'confirm';
+    return fact.verified ? null : 'confirm';
 }
 /** The reveal line the facts make, such as "Dennis Bergkamp, 90'. Netherlands v Argentina, 2-1. FIFA World Cup, 1998." */
 export function revealFromFacts(draft) {
-    const v = (kind) => {
-        const f = draft.facts.find(x => x.kind === kind);
-        return f && (f.verified || !isRemoved(draft, kind)) ? f.value.trim() : '';
-    };
+    const v = (kind) => factValue(draft, kind);
     const list = (...parts) => parts.filter(Boolean).join(', ');
     const keeper = v('goalkeeper'), shooter = v('shooter');
     const who = {
@@ -327,10 +324,6 @@ export function draftProblems(draft) {
         problems.push('Give the clip a short id (lowercase letters, digits and hyphens).');
     if (!draft.reveal.trim())
         problems.push('Write the reveal line players see after locking.');
-    for (const f of draft.facts) {
-        if (factNeed(draft, f.kind) === 'confirm')
-            problems.push(`Tick "verified" for ${FACT_LABELS[f.kind]} once you have checked it.`);
-    }
     if (!draft.questions.length)
         problems.push('Add at least one question.');
     if (draft.questions.length && draft.questions.every(q => q.optional))
@@ -349,13 +342,10 @@ export function draftProblems(draft) {
     }
     return problems;
 }
-/**
- * Builds the pack episode. Media paths follow the names the service writes. An unchecked fact
- * can only be left over from a removed question (see draftProblems), and stays out of the pack.
- */
+/** Builds the pack episode. Media paths follow the names the service writes. Every filled fact goes in, confirmed or not. */
 export function toEpisode(draft) {
     const facts = draft.facts
-        .filter(f => f.value.trim() && (f.verified || !isRemoved(draft, f.kind)))
+        .filter(f => f.value.trim())
         .map(f => ({
         id: f.kind, kind: f.kind,
         value: f.kind === 'year' && /^\d{4}$/.test(f.value.trim()) ? Number(f.value.trim()) : f.value.trim(),

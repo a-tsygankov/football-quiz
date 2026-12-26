@@ -26,7 +26,7 @@ test('every bundled pack passes the schema, the validator, and has its media', (
 const broken = {
   'two correct options': p => { p.episodes[0].questions[0].options[1].correct = true; },
   'three options': p => { p.episodes[0].questions[0].options.pop(); },
-  'unverified fact': p => { p.episodes[0].facts[0].verified = false; },
+  'a fact that does not say whether it was confirmed': p => { delete p.episodes[0].facts[0].verified; },
   'difficulty 6': p => { p.episodes[0].questions[0].difficulty = 6; },
   'media outside the pack': p => { p.episodes[0].media.original = '../secret.mp4'; },
   'unknown event type': p => { p.episodes[0].eventType = 'corner'; },
@@ -41,6 +41,13 @@ for (const [name, change] of Object.entries(broken)) {
     assert.equal(checkSchema(pack), false);
   });
 }
+
+test('a pack with unconfirmed facts is valid', () => {
+  const pack = clone(sample);
+  pack.episodes[0].facts[0].verified = false;
+  assert.deepEqual(validatePack(pack), []);
+  assert.ok(checkSchema(pack), JSON.stringify(checkSchema.errors));
+});
 
 test('the validator catches what the schema cannot', () => {
   const dupLabel = clone(sample);

@@ -54,7 +54,7 @@
         "value": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "number"}]},
         "entityId": {"type": "string"},
         "source": {"type": "string"},
-        "verified": {"const": true}
+        "verified": {"type": "boolean"}
       }
     },
     "question": {

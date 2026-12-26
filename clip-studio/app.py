@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.26.1'
+SERVICE_VERSION = '0.27.0'
 EDITOR_VERSION = '0.29.0'
 QUIZ_VERSION = '0.28.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
