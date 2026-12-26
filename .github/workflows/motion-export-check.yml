@@ -1,0 +1,26 @@
+name: Motion composition encoded-video check
+on:
+  pull_request:
+    paths: ['motion-preview/**', '.github/workflows/motion-export-check.yml']
+jobs:
+  encode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: node --test motion-preview/composition.test.mjs
+      - run: mkdir -p motion-evidence && node motion-preview/export-frames.mjs tactic motion-evidence/tactic.mp4
+      - run: |
+          ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate,nb_read_frames,duration -of json motion-evidence/tactic.mp4 > motion-evidence/probe.json
+          node -e "const s=require('./motion-evidence/probe.json').streams[0]; if(s.codec_name!=='h264'||s.width!==1280||s.height!==720||s.r_frame_rate!=='30/1'||Number(s.nb_read_frames)!==180||Math.abs(Number(s.duration)-6)>.001) throw Error(JSON.stringify(s))"
+          ffmpeg -v error -ss 2 -i motion-evidence/tactic.mp4 -frames:v 1 motion-evidence/frame.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-export-evidence
+          path: motion-evidence/
