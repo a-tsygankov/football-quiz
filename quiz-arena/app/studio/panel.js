@@ -6,6 +6,7 @@ import { Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, su
 import { EVENT_TYPES, OPTIONS_PER_QUESTION } from '../pack.js';
 import { BASE_POINTS, DIFFICULTY_LABELS, calibratedDifficulty } from '../scoring.js';
 import { REPORT_REASONS } from '../protocol.js';
+import { clipOutcome, failRun, finishUpload, keepRun, packClipStatus, parseLog, runOutcome, setClip, startSending, } from './history.js';
 const bridge = window.clipStudio;
 /** The online studio (/studio/ on the quiz Worker): packs are cloud drafts, and the designer signs in. */
 const CLOUD = document.documentElement.dataset.host === 'cloud';
@@ -382,6 +383,7 @@ function packMeta() {
 }
 // ---------- Rendering ----------
 function summary() {
+    renderBadges();
     const s = bridge.state();
     const e = s.active ? entry() : null;
     $('quizSummary').textContent = !s.source ? 'Import footage, or upload a saved pack in Export'
@@ -656,7 +658,8 @@ function renderMessages() {
     const there = document.getElementById('uMessage');
     if (there) {
         there.dataset.error = String(!!message?.job && message.error);
-        const html = message?.job ? text : '';
+        // The line beside the button already says why it failed.
+        const html = message?.job && message.text !== failed ? text : '';
         if (there.innerHTML !== html)
             there.innerHTML = html;
     }
@@ -678,6 +681,7 @@ function renderCloud() {
         card.innerHTML = '<legend>Quiz app</legend><p>Sign in to upload clips to the quiz app.</p><div class="buttons"><button id="uSignIn">Sign in</button></div>';
         $('uSignIn').onclick = () => $('tabQuiz').click();
         renderUpload();
+        renderLog();
         return;
     }
     card.innerHTML = `<legend>Quiz app</legend>
@@ -705,6 +709,7 @@ function renderCloud() {
     $('uPublish').onclick = () => void publishPack();
     renderMessages();
     renderUpload();
+    renderLog();
 }
 /** Each clip's status in the list of clips, and what the button does with the selected ones. */
 function renderUpload() {
@@ -726,9 +731,20 @@ function renderUpload() {
         if (!row)
             return;
         row.hidden = !session.signedIn;
+        const running = live?.clips.find(c => c.clip === clip.id), last = runs[0]?.clips.find(c => c.clip === clip.id);
+        if (running && running.state !== 'left-out') {
+            row.dataset.state = running.state === 'failed' ? 'failed' : 'working';
+            row.firstElementChild.textContent = `Quiz app: ${clipOutcome(live, running, true)}`;
+            return;
+        }
+        if (state === 'ready' && last?.state === 'failed') {
+            row.dataset.state = 'failed';
+            row.firstElementChild.textContent = `Quiz app: the last try failed. ${last.reason ?? ''}`;
+            return;
+        }
         row.dataset.state = state;
         const more = problems.length - 3;
-        row.firstElementChild.textContent = state === 'online' ? 'Quiz app: uploaded, players get this version'
+        row.firstElementChild.textContent = state === 'online' ? `Quiz app: uploaded, players get this version (version ${loaded.studio.published.episodes[e.draft.id]}${loaded.studio.published.at ? `, ${when(loaded.studio.published.at)}` : ''})`
             : state === 'ready' ? `Quiz app: ${isSaved(e, clip) ? 'saved, ready to upload' : `ready to upload${replaces(e)}`}`
                 : `Quiz app: not ready. ${problems.slice(0, 3).join(' ')}${more > 0 ? ` And ${more} more.` : ''}`;
     });
@@ -751,6 +767,182 @@ function renderUpload() {
     $('uSave').disabled = s.busy || !title || ready.every(({ clip, e }) => isSaved(e, clip));
     $('uPublish').disabled = s.busy || packId === NEW || !packs.some(p => p.id === packId && p.episodes > 0);
     $('uPack').disabled = s.busy;
+}
+// ---------- The upload log, and opening earlier clips ----------
+const LOG = 'clip-studio-upload-log';
+let runs = parseLog(readLog());
+/** The run this page is working on now. */
+let live = null;
+function readLog() { try {
+    return localStorage.getItem(LOG);
+}
+catch {
+    return null;
+} }
+function when(at) {
+    const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+    return `${today ? 'today' : d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+/** Changes the live run, stores it and shows it. */
+function track(change) {
+    if (!live)
+        return;
+    change(live);
+    // Another tab may have logged something meanwhile.
+    runs = keepRun(parseLog(readLog()), live);
+    try {
+        localStorage.setItem(LOG, JSON.stringify(runs));
+    }
+    catch { /* storage is full or blocked: the log lasts as long as the page */ }
+    renderLog();
+    renderUpload();
+}
+function newRun(kind, clips) {
+    return { id: crypto.randomUUID(), at: Date.now(), kind, pack: packMeta(), state: 'running', clips };
+}
+/** The selected clips as a run starts: ready ones wait, the others are left out with the reason. */
+function runOf(kind, list) {
+    const { sourceTitle } = bridge.state(), all = slots();
+    return newRun(kind, all.flatMap(({ clip, e }) => {
+        if (!clip.selected)
+            return [];
+        const row = { id: e?.draft.id ?? clip.name, clip: clip.id, name: clip.name, title: sourceTitle, start: clip.start, end: clip.end };
+        if (e && list.some(x => x.clip.id === clip.id))
+            return [{ ...row, state: isSaved(e, clip) ? 'saved' : 'waiting' }];
+        const reasons = e ? contentProblems(e, clip, all) : ['It has no questions yet.'];
+        return reasons.length ? [{ ...row, state: 'left-out', reason: reasons.slice(0, 2).join(' ') }] : []; // already uploaded as it is
+    }));
+}
+/** The saved clips of the selected pack, with where each was cut from. */
+function packClips() {
+    return (loaded?.pack.episodes ?? []).map(({ id }) => {
+        const { sourceTitle: title, start, end } = loaded.studio.episodes[id] ?? {};
+        return { id, ...(title ? { title, start, end } : {}) };
+    });
+}
+const canOpen = (c) => !!c.title && Number.isFinite(c.start) && Number.isFinite(c.end);
+function logRow(c, state, text, open) {
+    const from = canOpen(c) ? `${c.title} · ${clock(c.start)}–${clock(c.end)}` : 'Its video is not recorded';
+    return `<li data-state="${state}"><div><strong>${esc(c.id)}</strong> <span>${esc(text)}</span><small>${esc(from)}</small></div>
+    ${canOpen(c) ? `<button data-open="${open}" aria-label="Open clip ${esc(c.id)}" title="Goes to this clip and its questions" ${bridge.state().busy ? 'disabled' : ''}>Open clip</button>` : ''}</li>`;
+}
+function runBlock(run, latest) {
+    const mine = run === live, { outcome, text } = runOutcome(run, mine);
+    // Only the upload is left to do, so it can be repeated without the video.
+    const retry = latest && !mine && run.kind === 'upload' && run.state !== 'done' && run.clips.length > 0 && !run.clips.some(c => ['waiting', 'rendering', 'failed'].includes(c.state))
+        && cloud.configured && packs.some(p => p.id === run.pack.id);
+    return `<div class="log-run" data-state="${outcome}">
+    <p class="log-head"><strong>${esc(text)}</strong> <time datetime="${new Date(run.at).toISOString()}">${esc(when(run.at))}</time></p>
+    ${run.error && !run.clips.some(c => c.state === 'failed') ? `<p class="log-error">${esc(run.error)}</p>` : ''}
+    <ul>${run.clips.map((c, i) => logRow(c, c.state, clipOutcome(run, c, mine), `run:${esc(run.id)}:${i}`)).join('')}</ul>
+    ${run.state === 'done' && run.online !== undefined ? `<p>${run.online} clip${run.online === 1 ? '' : 's'} of this pack online after the upload. <a href="${esc(run.url)}" target="_blank" rel="noopener">Play online</a></p>` : ''}
+    ${retry ? `<button id="logRetry" ${bridge.state().busy ? 'disabled' : ''}>Upload again</button>` : ''}
+  </div>`;
+}
+const PACK_CLIP_TEXT = { online: 'Uploaded', changed: 'Saved changes not uploaded yet', saved: 'Saved, not uploaded yet', unknown: CLOUD ? 'Uploaded from another studio' : 'Saved in this pack' };
+const openParts = new Set();
+/** Below the upload card: the last save or upload, the clips of the pack, and everything before. */
+function renderLog() {
+    if (exportTab.hidden)
+        return;
+    const box = $('cloudLog'), saved = session.signedIn ? packClips() : [];
+    const rows = saved.map((c, i) => {
+        const { state, version } = packClipStatus(loaded.studio, c.id);
+        return { state, html: logRow(c, state, PACK_CLIP_TEXT[state] + (version === undefined ? '' : state === 'online' ? `, version ${version}` : `, players get version ${version}`), `pack:${i}`) };
+    });
+    const waiting = rows.filter(r => r.state === 'saved' || r.state === 'changed').length;
+    const part = (id, title, content) => `<details data-part="${id}" ${openParts.has(id) ? 'open' : ''}><summary>${icon('next')}${esc(title)}</summary>${content}</details>`;
+    const html = `${runs[0] ? `<h2>Last ${runs[0].kind}</h2>${runBlock(runs[0], true)}` : ''}
+    ${rows.length ? part('pack', `Clips in ${packMeta().title} (${rows.length})${waiting ? ` · ${waiting} not uploaded` : ''}`, `<ul>${rows.map(r => r.html).join('')}</ul>`) : ''}
+    ${runs.length > 1 ? part('log', `Upload log (${runs.length - 1} earlier)`, runs.slice(1).map(r => runBlock(r, false)).join('')) : ''}`;
+    box.hidden = !runs.length && !rows.length;
+    if (box.dataset.shown === html)
+        return;
+    box.dataset.shown = html;
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.open : undefined;
+    box.innerHTML = html;
+    box.querySelectorAll('details').forEach(d => {
+        d.ontoggle = () => { if (d.open)
+            openParts.add(d.dataset.part);
+        else
+            openParts.delete(d.dataset.part); };
+    });
+    box.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => openLogged(b.dataset.open); });
+    if (focused)
+        box.querySelector(`[data-open="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    const retry = document.getElementById('logRetry');
+    if (retry)
+        retry.onclick = () => void retryUpload(runs[0]);
+}
+async function retryUpload(run) {
+    if (bridge.state().busy)
+        return;
+    if (packId !== run.pack.id) {
+        choosePackId(run.pack.id);
+        await loadPack();
+    }
+    await publishPack();
+}
+/** The clip that waits for its video, and the video that was open when it was asked for. */
+let wanted = null;
+function openLogged(ref) {
+    const [kind, id, at] = ref.split(':');
+    const run = kind === 'run' ? runs.find(r => r.id === id) : undefined;
+    const c = run ? run.clips[Number(at)] : packClips()[Number(id)];
+    if (c)
+        void openEarlier({ id: c.id, clip: c.clip, title: c.title, start: c.start, end: c.end, pack: run?.pack.id ?? packId });
+}
+async function openEarlier(clip) {
+    const s = bridge.state();
+    if (s.busy)
+        return;
+    if (s.source && s.sourceTitle === clip.title)
+        return bringBack(clip);
+    wanted = { clip, source: s.source };
+    bridge.askForVideo(clip.title, `to continue with ${clip.id}`);
+}
+/** The video is open: puts the clip on the timeline with its questions, from this browser or else from the pack. */
+async function bringBack(clip) {
+    wanted = null;
+    if (packId !== clip.pack && packs.some(p => p.id === clip.pack)) {
+        choosePackId(clip.pack);
+        await loadPack();
+    }
+    const store = readStore();
+    const key = clip.clip && store[clip.clip] ? clip.clip : Object.keys(store).find(k => store[k].title === clip.title && store[k].draft.id === clip.id);
+    // The draft in this browser may be newer than the log, and so may its range.
+    const draft = key && store[key].title === clip.title && !isBlank(store[key]) ? store[key] : null;
+    const refused = bridge.openClip({ id: draft ? key : clip.clip, start: draft?.start ?? clip.start, end: draft?.end ?? clip.end }, loaded?.studio.episodes[clip.id]);
+    if (refused) {
+        $('tabCut').click();
+        bridge.tell(`${clip.id} was not opened. ${refused}`, true);
+        return;
+    }
+    $('tabQuiz').click();
+    if (!draft) {
+        if (loaded?.pack.episodes.some(e => e.id === clip.id))
+            loadSaved(clip.id, `Opened ${clip.id} as it is saved in the pack.`);
+        else {
+            message = { text: `${clip.id} is back on the timeline, but its questions are neither in this browser nor in the pack.`, error: true };
+            renderProblems();
+        }
+    }
+    else {
+        message = { text: `Opened ${clip.id}.`, error: false };
+        renderProblems();
+    }
+    $('clipPick').focus();
+}
+/** Where each clip stands, in the list beside the picture. */
+function renderBadges() {
+    const all = slots();
+    document.querySelectorAll('#segments .cloud-pill').forEach((pill, i) => {
+        const slot = all[i], e = slot?.e;
+        const state = slot && e && !isBlank(e) ? clipState(e, slot.clip, contentProblems(e, slot.clip, all)) : null;
+        pill.hidden = !state || !session.signedIn;
+        pill.dataset.state = state ?? '';
+        pill.textContent = state === 'online' ? 'Uploaded' : state === 'ready' ? 'Ready to upload' : 'Draft';
+    });
 }
 /** Above the facts: the ones a question still waits for, and how many nobody confirmed, which blocks nothing. */
 function needLine(d) {
@@ -829,12 +1021,15 @@ function renderProblems() {
     renderMessages();
 }
 // ---------- Events ----------
-function choosePack(id) {
+function choosePackId(id) {
     packId = id;
     failed = '';
     renaming = false;
     localStorage.setItem('clip-studio-quiz-pack', packId);
     message = null;
+}
+function choosePack(id) {
+    choosePackId(id);
     void loadPack();
 }
 function wirePack() {
@@ -1178,15 +1373,22 @@ function masksOf(e) {
     return e.masks.map(m => (e.draft.questions.some(q => q.kind === m.questionId) ? m : { ...m, questionId: undefined }));
 }
 /** Marks the panel busy for the whole job, so nothing else starts between its steps. */
-async function work(job) {
+async function work(run, job) {
     bridge.setBusy(true);
+    live = run;
+    track(() => { });
     try {
         await job();
+        track(r => { if (r.state === 'running')
+            r.state = 'done'; });
     }
     catch (err) {
-        failed = err.message;
-        message = { text: failed, error: true, job: true };
+        const { message: text, cause } = err;
+        failed = text;
+        message = { text, error: true, job: true };
+        track(r => failRun(r, cause instanceof Error ? cause.message : text));
     }
+    live = null;
     working = '';
     bridge.setBusy(false);
     renderInPlace();
@@ -1206,12 +1408,14 @@ function readyClips() {
 async function saveClips(list) {
     const s = bridge.state(), changed = list.filter(({ clip, e }) => !isSaved(e, clip)), done = [];
     for (const { clip, e } of changed) {
+        track(r => setClip(r, clip.id, { state: 'rendering' }));
         try {
             await saveEpisode(e, s, clip, changed.length > 1 ? `Saving clip ${done.length + 1} of ${changed.length}…` : undefined);
         }
         catch (err) {
-            throw list.length === 1 ? err : new Error(`${clip.name} could not be saved: ${err.message}${done.length ? ` Saved before it: ${done.join(', ')}.` : ''}`);
+            throw list.length === 1 ? err : new Error(`${clip.name} could not be saved: ${err.message}${done.length ? ` Saved before it: ${done.join(', ')}.` : ''}`, { cause: err });
         }
+        track(r => setClip(r, clip.id, { state: 'saved' }));
         done.push(e.draft.id);
     }
     if (done.length > 1)
@@ -1222,7 +1426,7 @@ async function saveSelected() {
         return;
     const list = readyClips();
     if (list.length)
-        await work(() => saveClips(list));
+        await work(runOf('save', list), () => saveClips(list));
 }
 /** The one command: saves the selected clips that changed, then uploads their pack. */
 async function uploadSelected() {
@@ -1238,18 +1442,18 @@ async function uploadSelected() {
         await publishPack();
         return;
     }
-    await work(async () => {
+    await work(runOf('upload', list), async () => {
         try {
             await saveClips(list);
         }
         catch (err) {
-            throw new Error(`Nothing was uploaded. ${err.message}`);
+            throw new Error(`Nothing was uploaded. ${err.message}`, { cause: err.cause ?? err });
         }
         try {
             await sendPack();
         }
         catch (err) {
-            throw new Error(`Saved ${list.map(x => x.e.draft.id).join(', ')}, but the upload failed: ${err.message} Upload again to retry; nothing is rendered twice.`);
+            throw new Error(`Saved ${list.map(x => x.e.draft.id).join(', ')}, but the upload failed: ${err.message} Upload again to retry; nothing is rendered twice.`, { cause: err });
         }
     });
 }
@@ -1297,11 +1501,13 @@ async function publishPack() {
         renderProblems();
         return;
     }
-    await work(sendPack);
+    await work(newRun('upload', packClips().map(c => ({ ...c, state: 'saved' }))), sendPack);
 }
 async function sendPack() {
     step('Uploading…', `Uploading ${packMeta().title} to ${cloud.url}…`);
+    track(startSending);
     const d = await bridge.call(`/quiz/studio/packs/${encodeURIComponent(packId)}/publish`, {});
+    track(r => finishUpload(r, d, packClips()));
     const changed = d.episodes.filter(e => e.changed).length;
     message = {
         text: `Uploaded ${packMeta().title}: ${d.episodes.length} clip${d.episodes.length === 1 ? '' : 's'} online, ${changed} new or changed. `
@@ -1776,6 +1982,16 @@ document.addEventListener('clipstudio:change', () => {
     else {
         renderProblems();
         summary();
+    }
+    renderLog();
+    // An earlier clip was waiting for its video. The editor finishes opening it first.
+    if (wanted && s.source && !s.busy && s.source !== wanted.source) {
+        const { clip } = wanted;
+        wanted = null;
+        if (s.sourceTitle === clip.title)
+            setTimeout(() => void bringBack(clip));
+        else
+            setTimeout(() => bridge.tell(`This is “${s.sourceTitle}”, not “${clip.title}”, so ${clip.id} was not opened.`, true));
     }
     autoFill();
 });

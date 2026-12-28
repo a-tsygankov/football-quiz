@@ -10,6 +10,7 @@
   --mint: #7df3c1;
   --deep: #17513f;
   --warn: #ffd9a8;
+  --bad: #ffb9ad;
   font:
     14px/1.35 "Segoe UI",
     system-ui,
@@ -348,6 +349,9 @@ fieldset p,
 .export-cloud[data-state="missing"] {
   color: var(--warn);
 }
+.export-cloud[data-state="failed"] {
+  color: var(--bad);
+}
 .export-cloud:is([data-state="ready"], [data-state="online"]) {
   color: var(--mint);
 }
@@ -362,6 +366,96 @@ fieldset p,
   flex-wrap: wrap;
   gap: 8px 16px;
   margin-bottom: 8px;
+}
+#cloudLog {
+  margin-bottom: 12px;
+}
+#cloudLog h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.log-run {
+  border-left: 3px solid var(--line);
+  padding: 2px 0 2px 10px;
+  margin: 6px 0 10px;
+}
+.log-run p {
+  margin: 3px 0;
+}
+.log-run[data-state="done"] {
+  border-color: var(--mint);
+}
+.log-run:is([data-state="partial"], [data-state="unfinished"]) {
+  border-color: var(--warn);
+}
+.log-run[data-state="failed"] {
+  border-color: var(--bad);
+}
+.log-head time {
+  color: var(--muted);
+}
+.log-error {
+  color: var(--bad);
+}
+#cloudLog ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#cloudLog li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+#cloudLog li + li {
+  border-top: 1px solid var(--edge);
+}
+#cloudLog li div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#cloudLog li small {
+  display: block;
+  color: var(--muted);
+}
+#cloudLog li button {
+  flex: none;
+}
+#cloudLog li[data-state="online"] span {
+  color: var(--mint);
+}
+#cloudLog li:is([data-state="left-out"], [data-state="saved"], [data-state="changed"]) span {
+  color: var(--warn);
+}
+#cloudLog li[data-state="failed"] span {
+  color: var(--bad);
+}
+#cloudLog summary {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+#cloudLog details[open] > summary .icon {
+  transform: rotate(90deg);
+}
+.episode-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cloud-pill[data-state="missing"] {
+  background: var(--raised);
+  color: var(--muted);
+}
+.cloud-pill[data-state="ready"] {
+  background: #4a3a22;
+  color: var(--warn);
 }
 #uState {
   display: block;

@@ -474,10 +474,39 @@ function closeVideo(id) {
   delete strips[id];
   engine.closeSource(id);
 }
+// YouTube links by video title, so an earlier clip can ask for its video with the link filled in.
+const URLS_KEY = "clip-studio-urls";
+function readUrls() {
+  try {
+    const list = JSON.parse(localStorage.getItem(URLS_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function rememberUrl(title, url) {
+  if (title && url) preference(URLS_KEY, JSON.stringify([{ title, url }, ...readUrls().filter((e) => e.title !== title)].slice(0, 50)));
+}
+/** A page cannot reopen a video by itself: goes to Import and says which one is needed, and why. */
+function askForVideo(title, why) {
+  const url = readUrls().find((e) => e.title === title)?.url;
+  showStage("import");
+  if (url) {
+    $("url").value = url;
+    validateUrl();
+  }
+  notice("importStatus", "Open “" + title + "” again " + why + "." + (url ? " Its YouTube link is filled in." : ""));
+  $(url ? "authorized" : "file").focus();
+}
 async function importUrl(url) {
   await engineReady;
-  if (!engine) return call("import", { url, authorized: true }, true);
+  if (!engine) {
+    const d = await call("import", { url, authorized: true }, true);
+    rememberUrl(d.title, url);
+    return d;
+  }
   const d = await call("import?raw=1", { url, authorized: true }, true);
+  rememberUrl(d.title, url);
   progress("Opening the download in this browser");
   const response = await fetch("media/" + d.id);
   if (!response.ok) throw Error("The downloaded video could not be read.");
@@ -570,6 +599,7 @@ function followLink(d) {
   }
   if (d.status === "ready") {
     link.title = d.title;
+    rememberUrl(d.title, d.url);
     // Open it at once, unless that would drop episodes kept from the current video.
     if (!segments.length && !busy) return openLink();
     showLink(
@@ -897,6 +927,12 @@ function restoreClips() {
       clips.push(Object.assign(item(start, end, c.transition, c.id), { kept: c.selected }));
   }
   if (!clips.length) return 0;
+  useLook(kept);
+  timeline.bringBack(clips, kept.active);
+  return clips.length;
+}
+/** Puts back the picture settings a clip was cut or saved with. */
+function useLook(kept) {
   if ([...$("filter").options].some((o) => o.value === kept.filter)) $("filter").value = kept.filter;
   $("hideCaptions").checked = kept.hideCaptions !== false;
   edgeNames.forEach((_, i) => {
@@ -905,9 +941,7 @@ function restoreClips() {
     slider.previousElementSibling.value = slider.value + "%";
   });
   refreshSizes();
-  if ([...$("resolution").options].some((o) => o.value === kept.resolution)) $("resolution").value = kept.resolution;
-  timeline.bringBack(clips, kept.active);
-  return clips.length;
+  if ([...$("resolution").options].some((o) => o.value === String(kept.resolution))) $("resolution").value = kept.resolution;
 }
 document.addEventListener("change", (e) => {
   if (source && !busy && e.target.closest("#filter, #hideCaptions, #edges, #resolution")) saveClips();
