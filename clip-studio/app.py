@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.27.0'
-EDITOR_VERSION = '0.30.0'
-QUIZ_VERSION = '0.29.0'
+SERVICE_VERSION = '0.27.1'
+EDITOR_VERSION = '0.31.0'
+QUIZ_VERSION = '0.30.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -159,7 +159,7 @@ def browser_module(name):
     return send_from_directory(Path(__file__).parent/'browser', name, mimetype='text/javascript')
 
 QUIZ_DIR=Path(__file__).resolve().parent.parent/'quiz-arena'
-QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/protocol.js','app/room.js','app/shell.js','app/party.js','app/authoring.js','app/distractors.js','app/studio/panel.js'}
+QUIZ_ASSETS={'quiz.css','quiz.webmanifest','quiz-worker.js','quiz-192.png','quiz-512.png','app/main.js','app/pack.js','app/scoring.js','app/version.js','app/protocol.js','app/room.js','app/shell.js','app/party.js','app/authoring.js','app/distractors.js','app/studio/panel.js','app/studio/history.js'}
 PACK_ID=re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 
 def pack_dirs():
@@ -653,6 +653,12 @@ def answer_file_settings(key,resolution):
     fits=isinstance(resolution,int) and resolution<=short
     return {'id':str(key),'crop':[0,0,0,0],'resolution':resolution if fits else 'original'}
 
+def saved_at():
+    """With milliseconds, as online: a cached render saves twice within one second, and the editor
+    tells a new save from the uploaded one by this time."""
+    now=time.time()
+    return time.strftime('%Y-%m-%dT%H:%M:%S',time.gmtime(now))+f'.{int(now*1000)%1000:03d}Z'
+
 @app.post('/quiz/studio/episodes')
 def studio_save():
     """Renders the redacted and original clips of one episode and saves it into a local pack."""
@@ -748,7 +754,7 @@ def studio_save():
         studio=read_json(folder/'studio.json',{'episodes':{}})
         studio.setdefault('episodes',{})[ep_id]={'sourceTitle':str(d.get('sourceTitle') or ''),'start':start,'end':end,'originalPadding':pad,**({'answer':{**answer,**({'file':answer_file} if answer_file else {})}} if answer else {}),
             'crop':settings.get('crop'),'filter':settings.get('filter'),'hideCaptions':settings.get('hideCaptions'),'resolution':settings.get('resolution'),
-            'masks':d.get('masks') or [],'savedAt':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}
+            'masks':d.get('masks') or [],'savedAt':saved_at()}
         write_json(folder/'studio.json',studio)
     report(job,'Episode saved',100)
     return jsonify(pack=pack_id,episode=ep_id,episodes=len(saved['episodes']),redacted=f'/quiz/packs/{pack_id}/{episode["media"]["redacted"]}',original=f'/quiz/packs/{pack_id}/{episode["media"]["original"]}')

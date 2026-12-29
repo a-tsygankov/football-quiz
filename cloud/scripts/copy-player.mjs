@@ -10,7 +10,7 @@ const FILES = ['index.html', 'party.html', 'quiz.css', 'quiz.webmanifest', 'quiz
   'app/main.js', 'app/pack.js', 'app/scoring.js', 'app/version.js', 'app/protocol.js',
   'app/room.js', 'app/shell.js', 'app/party.js',
   // The online studio's quiz panel and what it imports.
-  'app/studio/panel.js', 'app/authoring.js', 'app/distractors.js'];
+  'app/studio/panel.js', 'app/studio/history.js', 'app/authoring.js', 'app/distractors.js'];
 const studio = new URL('../../clip-studio/', import.meta.url);
 const studioOut = new URL('../public/studio/', import.meta.url);
 const STUDIO_FILES = ['editor.css', 'editor.js', 'timeline.js', 'answer.js', 'editor-worker.js', 'editor-192.png', 'editor-512.png',

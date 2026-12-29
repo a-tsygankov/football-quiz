@@ -230,7 +230,14 @@ const timeline = (() => {
       thumb.className = 'episode-thumb';
       thumb.setAttribute('aria-hidden', 'true');
       paintThumbnail(thumb, within(Math.floor((seg.start + seg.end) / (2 * duration) * 16), 0, 15));
-      choice.append(thumb, title, timing, badge);
+      // Quiz questions fills this in: whether the clip is a draft, ready or uploaded.
+      const upload = document.createElement('span');
+      upload.className = 'pill cloud-pill';
+      upload.hidden = true;
+      const badges = document.createElement('span');
+      badges.className = 'episode-badges';
+      badges.append(badge, upload);
+      choice.append(thumb, title, timing, badges);
       const player = button('episode-play', '', 'Play ' + name, () => play(seg));
       player.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
       const menu = document.createElement('details');
@@ -512,6 +519,27 @@ const timeline = (() => {
     feedback('Brought back ' + clips.length + (clips.length === 1 ? ' clip' : ' clips') + ' from last time.');
   }
 
+  /** Selects an earlier clip, adding it when it is no longer on the timeline. Returns why it cannot, or null. */
+  function open({id, start, end}) {
+    const same = segments.find(s => s.id === id) || segments.find(s => frame(s.start) === frame(start) && frame(s.end) === frame(end));
+    if (same) {
+      setActive(same);
+      return null;
+    }
+    if (start < 0 || frame(end) > frameCount || frame(end) <= frame(start)) return 'Its times are outside this video.';
+    const other = segments.findIndex(s => frame(start) < frame(s.end) && frame(end) > frame(s.start));
+    if (other >= 0) return 'It overlaps ' + episodeName(other) + '. Trim or delete that clip first.';
+    if (segments.length >= 20) return 'You can keep up to 20 clips.';
+    remember();
+    const seg = item(start, end, undefined, id);
+    segments.push(seg);
+    segments.sort((a, b) => a.start - b.start);
+    selected.add(seg);
+    finishEdit(seg, 'Added ' + episodeName(segments.indexOf(seg)) + '.');
+    seekTo(frame(seg.start));
+    return null;
+  }
+
   function reset() {
     history = [];
     active = null;
@@ -628,7 +656,7 @@ const timeline = (() => {
   $('episodesToggle').setAttribute('aria-controls', 'drawer');
   // The sidebar starts open where there is room beside the picture, or as it was left.
   setDrawer(preference('clip-studio-sidebar') ? preference('clip-studio-sidebar') === 'open' && innerWidth > 650 : innerWidth >= 1100);
-  return {render, reset, bringBack, playActive: here => active && play(active, here), syncPosition, syncBusy, activeEpisode};
+  return {render, reset, bringBack, open, playActive: here => active && play(active, here), syncPosition, syncBusy, activeEpisode};
 })();
 
 function renderSegments() { timeline.render(); }

@@ -443,14 +443,20 @@ try {
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-ready.png`});
   // One key opens Export, saves and uploads. When only the upload fails, trying again does not render again.
   await uploading.getByLabel('Reveal line').press('Control+Enter');
-  await uploading.locator('#uMessage[data-error="true"]').filter({hasText: 'Saved test-goal, but the upload failed: Could not reach the cloud.'}).waitFor({timeout: 120000});
+  await uploading.locator('#uState[data-state="failed"]').filter({hasText: 'Saved test-goal, but the upload failed: Could not reach the cloud.'}).waitFor({timeout: 120000});
   assert.deepEqual([saves, uploads], [1, 0]);
-  // The failure also stands beside the button, and in Quiz questions, where the line stays in view wherever the page is scrolled.
-  await uploading.locator('#uState[data-state="failed"]').filter({hasText: 'the upload failed: Could not reach the cloud.'}).waitFor();
+  // The failure also stands in Quiz questions, where the line stays in view wherever the page is scrolled.
   await uploading.locator('#tabQuiz').click();
   await uploading.locator('#qState[data-state="failed"]').filter({hasText: 'the upload failed: Could not reach the cloud.'}).waitFor();
   await uploading.evaluate(() => window.scrollTo(0, 0));
   assert.ok(await state.evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+  // The log keeps the failure with its reason, apart from the save that worked, also after a reload of the list.
+  await uploading.locator('#tabExport').click();
+  const log = uploading.locator('#cloudLog'), last = log.locator('.log-run').first();
+  await last.filter({hasText: `Upload to ${title} failed. 1 clip saved, not uploaded`}).waitFor();
+  await last.locator('.log-error').filter({hasText: 'Could not reach the cloud.'}).waitFor();
+  assert.ok(await log.getByRole('button', {name: 'Upload again'}).isVisible());
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/log-failed.png`});
   fail = false;
   // Export shows each clip's status and uploads the selected ones that are ready.
   await uploading.locator('#tabExport').click();
@@ -464,6 +470,8 @@ try {
   await cloud.filter({hasText: 'Uploaded: players get this version'}).waitFor();
   await uploading.locator('#uMessage').filter({hasText: '1 clip online'}).waitFor();
   assert.deepEqual([saves, uploads], [1, 1]);
+  await last.filter({hasText: `Uploaded 1 clip to ${title}`}).locator('li').filter({hasText: 'test-goal Online, version 1'}).waitFor();
+  await clip.first().filter({hasText: 'players get this version (version 1'}).waitFor();
   assert.ok(await upload.isDisabled());
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-done.png`});
   assert.equal(JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8')).episodes[0].reveal, 'Uploaded in one step.');
@@ -491,6 +499,7 @@ try {
   await uploading.keyboard.press('Control+Enter');
   await uploading.locator('#uMessage').filter({hasText: '1 clip online'}).waitFor({timeout: 120000});
   assert.deepEqual([saves, uploads], [2, 2]);
+  await last.filter({hasText: `Uploaded 1 clip to ${title}. 1 left out`}).locator('li').filter({hasText: 'second-goal Left out:'}).waitFor();
   // Both ready: one press saves and uploads the two of them.
   await clip.nth(1).getByRole('button').click();
   for (const [label, value] of [['Scorer', 'Someone'], ['Year', '1998']]) {
@@ -518,7 +527,51 @@ try {
   assert.deepEqual([saves, uploads], [4, 3]);
   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8')).episodes.map(e => e.id), ['test-goal', 'second-goal']);
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/export-uploaded.png`});
+  assert.deepEqual(await last.locator('li strong').allTextContents(), ['test-goal', 'second-goal']);
+  await log.locator('summary').filter({hasText: `Clips in ${title} (2)`}).click();
+  await log.locator('summary').filter({hasText: 'Upload log (6 earlier)'}).click();
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/log-open.png`, fullPage: true});
+  await uploading.locator('#tabCut').click();
+  assert.deepEqual(await uploading.locator('#segments .cloud-pill').allTextContents(), ['Uploaded', 'Uploaded']);
+  if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/cut-badges.png`});
+  // A clip taken off the timeline comes back from the log with its questions.
+  await uploading.locator('#segments summary').nth(1).click();
+  await uploading.locator('#segments .episode-delete').nth(1).click();
+  assert.equal(await uploading.locator('#clipPick option').count(), 1);
+  await uploading.locator('#tabExport').click();
+  await last.getByRole('button', {name: 'Open clip second-goal'}).click();
+  await uploading.locator('#quizSummary').filter({hasText: 'Clip 02 · 1 question · uploaded'}).waitFor();
+  assert.equal(await uploading.getByLabel('Clip id').inputValue(), 'second-goal');
+  // After a reload the log is still there; opening a clip asks for its video first and then goes to it.
+  await uploading.reload();
+  await uploading.locator('#tabExport').click();
+  await last.getByRole('button', {name: 'Open clip second-goal'}).click();
+  await uploading.locator('#importStatus').filter({hasText: 'Open “Studio Fixture” again to continue with second-goal.'}).waitFor();
+  await uploading.locator('#file').setInputFiles(fixture);
+  await uploading.locator('#quizSummary').filter({hasText: 'Clip 02 · 1 question · uploaded'}).waitFor();
+  assert.equal(await uploading.getByLabel('Clip id').inputValue(), 'second-goal');
   await uploading.close();
+
+  // Another browser has no log, but the pack's own clips can be opened, with their questions from the pack.
+  const other = await browser.newPage({baseURL, viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
+  other.on('pageerror', error => errors.push(error.message));
+  await other.route('**/quiz/studio/ai', route => route.fulfill({json: {available: false}}));
+  await other.goto('/?engine=service');
+  await other.locator('#tabExport').click();
+  await other.locator('#uPack').selectOption(packId);
+  await other.locator('#cloudLog summary').filter({hasText: `Clips in ${title} (2)`}).click();
+  const openGoal = other.getByRole('button', {name: 'Open clip test-goal'});
+  await openGoal.click();
+  // The wrong video is named, and the clip is not opened in it.
+  await other.locator('#file').setInputFiles(replay);
+  await other.locator('#timelineStatus').filter({hasText: 'This is “Replay”, not “Studio Fixture”, so test-goal was not opened.'}).waitFor();
+  await other.locator('#tabExport').click();
+  await openGoal.click();
+  await other.locator('#file').setInputFiles(fixture);
+  await other.locator('#qMessage').filter({hasText: 'Opened test-goal as it is saved in the pack.'}).waitFor();
+  assert.equal(await other.getByLabel('Reveal line').inputValue(), 'Edited again.');
+  await other.locator('.quiz-episode legend').filter({hasText: '0:01.00–0:03.00'}).waitFor();
+  await other.close();
 
   // Publishing without a cloud address explains how to set it up and leaves the pack alone.
   await page.locator('#tabExport').click();
@@ -526,7 +579,7 @@ try {
   assert.ok(await publish.isEnabled());
   if (!process.env.QUIZ_CLOUD_URL) {
     await publish.click();
-    await page.locator('#uMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    await page.locator('#uState[data-state="failed"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
     assert.ok(await publish.isEnabled());
   }
 
@@ -542,7 +595,7 @@ try {
   assert.equal(await fresh.locator('#qPreviewPack').getAttribute('href'), `/quiz/?pack=${packId}`);
   if (!process.env.QUIZ_CLOUD_URL) {
     await publishFresh.click();
-    await fresh.locator('#uMessage[data-error="true"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
+    await fresh.locator('#uState[data-state="failed"]').filter({hasText: 'QUIZ_CLOUD_URL'}).waitFor();
   }
   await fresh.close();
 
