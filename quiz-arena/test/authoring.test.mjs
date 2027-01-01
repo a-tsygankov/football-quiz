@@ -18,6 +18,8 @@ function filled() {
   return d;
 }
 
+const told = d => draftProblems(d).map(p => p.text).join(' ');
+
 test('every event type has required questions and offers their facts', () => {
   for (const [type, templates] of Object.entries(TEMPLATES)) {
     assert.ok(templates.some(t => !t.optional), type);
@@ -64,7 +66,7 @@ test('a question can be added for any fact, once', () => {
   assert.equal(more.facts.filter(f => f.kind === 'venue').length, 1);
   assert.equal(d.questions.length, 5, 'the draft before is untouched');
   assert.equal(addQuestion(more, 'venue'), more);
-  assert.ok(draftProblems(more).some(p => p.includes('Where was it played?')), 'it still needs its fact and options');
+  assert.ok(draftProblems(more).some(p => p.text.includes('Where was it played?')), 'it still needs its fact and options');
   assert.equal(addQuestion(emptyDraft('save'), 'goalkeeper').questions[0].prompt, 'Who is the goalkeeper?');
 });
 
@@ -97,15 +99,25 @@ test('winner and score suggestions come from the match', () => {
 test('player questions wait for the designer', () => {
   const d = generateQuestions(filled());
   assert.deepEqual(d.questions[0].wrong, []);
-  assert.match(draftProblems(d).join(' '), /"Who scored\?" needs 3 wrong options/);
+  assert.match(told(d), /"Who scored\?" needs 3 more wrong options\. Type them under Answers/);
 });
 
 test('problems name what to fix', () => {
   const d = emptyDraft('save');
-  const problems = draftProblems(d).join(' ');
-  assert.match(problems, /short id/);
-  assert.match(problems, /reveal line/);
-  assert.match(problems, /at least one question/);
+  assert.match(told(d), /The clip has no id\. .*type one with lowercase letters/);
+  assert.match(told(d), /reveal line.*Type it under "Clip details and facts"/);
+  assert.match(told(d), /no questions yet.*press "New question"/);
+  // Each one leads to its field: the easiest question to require, the first empty or repeated option.
+  const optional = generateQuestions(filled());
+  optional.questions.forEach((q, i) => { q.optional = true; q.difficulty = i === 1 ? 1 : 3; });
+  const all = draftProblems(optional).find(p => p.at === 'optional');
+  assert.equal(all.question, 1);
+  assert.match(all.text, /untick "Optional", next to Difficulty/);
+  const gaps = generateQuestions(filled());
+  gaps.questions[0].prompt = ' ';
+  gaps.questions[0].wrong = ['A', '', 'B'].map(label => ({label, source: 'designer'}));
+  assert.deepEqual(draftProblems(gaps).filter(p => p.question === 0).map(p => [p.at, p.option]), [['prompt', undefined], ['wrong', 1]]);
+  assert.match(told(gaps), /Question 1 \(Scorer\) needs 1 more wrong option\. Type it/);
   const unverified = filled();
   unverified.facts[0].verified = false;
   // Confirming is optional: the pack says which facts nobody confirmed.
@@ -114,7 +126,8 @@ test('problems name what to fix', () => {
   assert.equal(fromEpisode(toEpisode(unverified)).facts.find(f => f.kind === 'scorer').verified, false);
   const dup = generateQuestions(filled());
   dup.questions[0].wrong = ['Dennis Bergkamp', 'A', 'B'].map(label => ({label, source: 'designer'}));
-  assert.match(draftProblems(dup).join(' '), /same text/);
+  assert.match(told(dup), /has the answer "Dennis Bergkamp" twice\. Change or clear one/);
+  assert.equal(draftProblems(dup)[0].option, 0);
 });
 
 test('a complete draft becomes a valid pack episode and back', () => {
@@ -160,7 +173,7 @@ test('a removed question stays out when building from facts, until it is added a
 test('problems of a question go with it, and its fact is saved as it is', () => {
   const d = generateQuestions(filled());
   d.facts.find(f => f.kind === 'competition').verified = false;
-  const about = x => draftProblems(x).filter(p => /competition/i.test(p));
+  const about = x => draftProblems(x).filter(p => /competition/i.test(p.text));
   assert.equal(about(d).length, 1);
   const less = removeQuestion(d, 'competition');
   assert.deepEqual(about(less), []);

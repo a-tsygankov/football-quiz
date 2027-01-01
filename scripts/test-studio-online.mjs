@@ -175,6 +175,22 @@ try {
   const listed = (await (await page.request.get('/quiz/packs.json')).json()).packs;
   assert.ok(listed.some(p => p.id === packId && p.episodes === 1 && p.questions === 3), JSON.stringify(listed));
 
+  // The sign-in ends before an upload: the page asks for it again and keeps the video, the clip and the edit.
+  await page.locator('#tabQuiz').click();
+  await page.getByLabel('Reveal line').fill('Edited while signed out.');
+  await page.context().clearCookies();
+  await page.locator('#tabExport').click();
+  await page.locator('#uUpload').click();
+  await page.locator('#uSignIn').click();
+  await page.getByText('Your sign-in has ended. Sign in again, then upload again in Export').waitFor();
+  await page.locator('#qToken').fill(token);
+  await page.locator('#qSignIn button[type="submit"]').click();
+  await page.locator('#qState').filter({hasText: 'Ready to upload'}).waitFor();
+  assert.equal(await page.getByLabel('Reveal line').inputValue(), 'Edited while signed out.');
+  await page.locator('#tabExport').click();
+  await page.locator('#uUpload').click();
+  await page.locator('#uMessage').filter({hasText: '1 clip online, 1 new or changed'}).waitFor({timeout: 120000});
+
   // On a phone: a YouTube link, downloaded by the author's computer.
   const computer = async (path, init = {}) => {
     const r = await fetch(`${baseURL}/api/studio/imports${path}`, {method: 'POST', ...init, headers: {authorization: `Bearer ${token}`, ...init.headers}});

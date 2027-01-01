@@ -76,14 +76,14 @@ test('stored ZIP entries carry their CRC and bytes', async () => {
 test('edit plans apply the service rules', () => {
   const plan = editPlan({ segments: [{ start: 0, end: 2 }, { start: 3, end: 5, transition: { kind: 'dissolve', duration: 0.4 } }] }, 25, 500);
   assert.deepEqual(plan, { ranges: [[0, 50], [75, 125]], joins: [['dissolve', 10]] });
-  assert.throws(() => editPlan({ segments: [{ start: 2, end: 3 }, { start: 1, end: 4 }] }, 25, 500), /chronological/);
+  assert.throws(() => editPlan({ segments: [{ start: 2, end: 3 }, { start: 1, end: 4 }] }, 25, 500), /overlap/);
   assert.throws(() => editPlan({ start: 0, end: 61 }, 25, 2000), /60 seconds/);
-  assert.throws(() => editPlan({ segments: [{ start: 0, end: 1 }, { start: 2, end: 3, transition: { kind: 'dissolve', duration: 0.04 } }] }, 25, 500), /two frames/);
-  assert.throws(() => editPlan({ start: 0, end: 30 }, 25, 500), /Invalid source range/);
+  assert.throws(() => editPlan({ segments: [{ start: 0, end: 1 }, { start: 2, end: 3, transition: { kind: 'dissolve', duration: 0.04 } }] }, 25, 500), /transition is too short/);
+  assert.throws(() => editPlan({ start: 0, end: 30 }, 25, 500), /outside the video/);
   assert.deepEqual(outputDimensions(1920, 1080, 720), [1280, 720]);
   assert.deepEqual(outputDimensions(1918, 1080, 480), [852, 480]);
   assert.deepEqual(outputDimensions(320, 240, 'original'), [320, 240]);
-  assert.throws(() => outputDimensions(320, 240, 480), /exceeds/);
+  assert.throws(() => outputDimensions(320, 240, 480), /larger than the cropped picture/);
 });
 
 test('blur weights follow OpenCV kernel sizes', () => {

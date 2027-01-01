@@ -126,7 +126,7 @@ const timeline = (() => {
       feedback('This range overlaps a kept clip. Adjust the start or end.', true);
       return;
     }
-    if (segments.length >= 20) return feedback('You can keep up to 20 clips.', true);
+    if (segments.length >= 20) return feedback('You can keep up to 20 clips. Delete one first.', true);
     remember();
     const seg = item(...r);
     segments.push(seg);
@@ -526,10 +526,10 @@ const timeline = (() => {
       setActive(same);
       return null;
     }
-    if (start < 0 || frame(end) > frameCount || frame(end) <= frame(start)) return 'Its times are outside this video.';
+    if (start < 0 || frame(end) > frameCount || frame(end) <= frame(start)) return 'Its times are outside this video. Open the video it was cut from.';
     const other = segments.findIndex(s => frame(start) < frame(s.end) && frame(end) > frame(s.start));
     if (other >= 0) return 'It overlaps ' + episodeName(other) + '. Trim or delete that clip first.';
-    if (segments.length >= 20) return 'You can keep up to 20 clips.';
+    if (segments.length >= 20) return 'You can keep up to 20 clips. Delete one first.';
     remember();
     const seg = item(start, end, undefined, id);
     segments.push(seg);

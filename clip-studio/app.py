@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import night
 
-SERVICE_VERSION = '0.27.1'
-EDITOR_VERSION = '0.31.0'
-QUIZ_VERSION = '0.30.0'
+SERVICE_VERSION = '0.28.0'
+EDITOR_VERSION = '0.33.0'
+QUIZ_VERSION = '0.32.0'
 # Longer sources are refused from YouTube and cut when opened as a file (MAX_SECONDS in browser/media.js).
 MAX_SOURCE_SECONDS = 900
 RESOLUTIONS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
@@ -57,7 +57,7 @@ def run(args,timeout=300):
     try:
         return subprocess.run(args,check=True,capture_output=True,text=True,errors='replace',timeout=timeout)
     except subprocess.CalledProcessError as e:
-        raise ValueError((e.stderr or e.stdout or 'Video processing failed').strip()[-450:]) from e
+        raise ValueError((e.stderr or e.stdout or 'The video could not be processed. Import it again, or convert it to MP4 first.').strip()[-450:]) from e
     except subprocess.TimeoutExpired as e:
         raise ValueError(f'Video processing took longer than {timeout//60} minutes. Try a shorter clip.') from e
 
@@ -110,7 +110,7 @@ def download_video(url,dest,job,raw=False,phone=None):
 def source(key):
     key=str(uuid.UUID(key))
     p=root/(key+'.mp4')
-    if not p.is_file(): raise ValueError('Source not found')
+    if not p.is_file(): raise ValueError('This video is no longer open. Import it again, then retry.')
     return p
 
 def neutralize(frame):
@@ -371,30 +371,30 @@ def encoder():
             run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=320x240:rate=25','-frames:v','2','-c:v',codec,*opts,'-f','null','-'])
             return codec,opts
         except ValueError: pass
-    raise ValueError('No usable H.264 encoder')
+    raise ValueError('FFmpeg has no usable H.264 encoder. Install a full FFmpeg build, or open MP4 or MOV files in Chrome, Edge or Safari, which render without FFmpeg.')
 
 def edit_plan(d, fps, count):
     segments=d.get('segments')
     if segments is None: segments=[{'start':d['start'],'end':d['end']}]
-    if not isinstance(segments,list) or not 1<=len(segments)<=20: raise ValueError('Select 1–20 segments')
+    if not isinstance(segments,list) or not 1<=len(segments)<=20: raise ValueError('One file can hold 1 to 20 clips. Select fewer clips in Export, or export them as separate files.')
     ranges=[]; joins=[]
     for i,seg in enumerate(segments):
         start,end=map(float,(seg['start'],seg['end']))
-        if not all(math.isfinite(v) for v in (start,end)) or not 0<=start<end<=count/fps+.001: raise ValueError('Invalid source range')
+        if not all(math.isfinite(v) for v in (start,end)) or not 0<=start<end<=count/fps+.001: raise ValueError('The clip starts or ends outside the video. Set its start and end again in Cut clips.')
         lo,hi=round(start*fps),min(count,round(end*fps))
-        if hi<=lo: raise ValueError('Segment is shorter than one frame')
-        if ranges and lo<ranges[-1][1]: raise ValueError('Segments must be chronological and non-overlapping')
+        if hi<=lo: raise ValueError('The clip is shorter than one frame. Move its start and end further apart in Cut clips.')
+        if ranges and lo<ranges[-1][1]: raise ValueError('Two clips overlap. Trim one of them in Cut clips so that it ends before the next one starts.')
         ranges.append((lo,hi))
         if i:
             t=seg.get('transition',{}); kind=t.get('kind','cut')
             sec=float(t.get('duration',0))
-            if kind not in ('cut','dissolve','dip-black','wipe-left') or not math.isfinite(sec) or not 0<=sec<=2: raise ValueError('Invalid transition')
+            if kind not in ('cut','dissolve','dip-black','wipe-left') or not math.isfinite(sec) or not 0<=sec<=2: raise ValueError('A transition must be between 0 and 2 seconds. Change its length in Export.')
             n=0 if kind=='cut' else round(sec*fps)
-            if kind!='cut' and n<2: raise ValueError('Transition must span at least two frames')
+            if kind!='cut' and n<2: raise ValueError('A transition is too short. Make it longer in Export, or choose a plain cut.')
             joins.append((kind,n))
     for i,(lo,hi) in enumerate(ranges):
-        if (joins[i-1][1] if i else 0)+(joins[i][1] if i<len(joins) else 0)>=hi-lo: raise ValueError('Transitions consume the entire segment')
-    if sum(hi-lo for lo,hi in ranges)>60*fps: raise ValueError('Select up to 60 seconds of retained footage')
+        if (joins[i-1][1] if i else 0)+(joins[i][1] if i<len(joins) else 0)>=hi-lo: raise ValueError('The transitions are longer than the clip between them. Shorten them in Export, or make the clip longer in Cut clips.')
+    if sum(hi-lo for lo,hi in ranges)>60*fps: raise ValueError('One file can be up to 60 seconds long. Trim the clip in Cut clips, or export the clips as separate files.')
     return ranges,joins
 
 def blend(a,b,kind,t):
@@ -413,20 +413,20 @@ def output_dimensions(width, height, resolution):
         raise ValueError('Invalid export resolution')
     short_edge = min(width, height)
     if resolution > short_edge:
-        raise ValueError('Export resolution exceeds the cropped source dimensions')
+        raise ValueError('The export resolution is larger than the cropped picture. Choose a lower export resolution, or crop less.')
     # Round each proportional dimension to the nearest even pixel, with ties rounding up.
     return tuple(2 * ((size * resolution + short_edge) // (2 * short_edge)) for size in (width, height))
 
 def mask_plan(masks, fps, count):
     """Converts masks in percent of the source frame and source seconds to cropped pixel boxes and frame ranges."""
     if masks is None: return ()
-    if not isinstance(masks,list) or len(masks)>200: raise ValueError('Use up to 200 masks')
+    if not isinstance(masks,list) or len(masks)>200: raise ValueError('A clip can have up to 200 masks. Remove some under Masks.')
     plan=[]
     for m in masks:
         try: values=[float(m[k]) for k in ('x','y','w','h','start','end')]
-        except (KeyError,TypeError,ValueError): raise ValueError('Invalid mask') from None
+        except (KeyError,TypeError,ValueError): raise ValueError('A mask has times or a size that cannot be used. Under Masks, set To later than From, or remove the mask and draw it again.') from None
         mx,my,mw,mh,start,end=values
-        if not all(math.isfinite(v) for v in values) or not (0<=mx<=100 and 0<=my<=100 and 0<mw<=100 and 0<mh<=100 and 0<=start<end): raise ValueError('Invalid mask')
+        if not all(math.isfinite(v) for v in values) or not (0<=mx<=100 and 0<=my<=100 and 0<mw<=100 and 0<mh<=100 and 0<=start<end): raise ValueError('A mask has times or a size that cannot be used. Under Masks, set To later than From, or remove the mask and draw it again.')
         # Source pixels, then clipped to the crop.
         plan.append((mx,my,mw,mh,max(0,round(start*fps)),min(count,round(end*fps))))
     return tuple(plan)
@@ -470,7 +470,7 @@ def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,jo
         def read(c):
             index=int(c.get(cv2.CAP_PROP_POS_FRAMES))
             ok,frame=c.read()
-            if not ok: raise ValueError('Unexpected end of source')
+            if not ok: raise ValueError('The video ends earlier than it says. Move the end of the clip a little earlier in Cut clips, or import the video again.')
             if filt=='night': frame=looks[c].prepare(frame,index)
             frame=frame[y:y+ch,x:x+cw]
             if filt=='night': frame=looks[c].render(frame)
@@ -503,9 +503,9 @@ def encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,opts,jo
                 proc.stdin.close()
                 if proc.wait(timeout=300)!=0:
                     stderr.seek(0)
-                    raise EncoderError(stderr.read().decode(errors='replace')[-450:] or 'Encoder failed')
+                    raise EncoderError(stderr.read().decode(errors='replace')[-450:] or 'The video could not be encoded. Try again, or choose a lower export resolution.')
             except (BrokenPipeError,subprocess.TimeoutExpired) as e:
-                raise EncoderError('Encoder stopped or timed out') from e
+                raise EncoderError('The video encoder stopped. Try again, or choose a lower export resolution.') from e
     finally:
         cap.release()
         if other is not None: other.release()
@@ -536,7 +536,7 @@ def render(d, job, masks=None):
         finally: cap.release()
         x=int(w*left/100); y=int(h*top/100)
         cw=(int(w*(100-left-right)/100)//2)*2; ch=(int(h*(100-top-bottom)/100)//2)*2
-        if cw<16 or ch<16: raise ValueError('Crop too small')
+        if cw<16 or ch<16: raise ValueError('The crop leaves almost no picture. Lower the crop percentages in the filter settings.')
         geometry=(x,y,cw,ch)
         dimensions=output_dimensions(cw,ch,d.get('resolution','original'))
         boxes=mask_boxes(mask_plan(masks,fps,count),geometry,w,h)
@@ -555,7 +555,7 @@ def render(d, job, masks=None):
                 report(job,'GPU encoder failed; retrying on CPU')
                 codec='libx264'
                 encode_frames(p,out,ranges,joins,geometry,dimensions,filt,hide,codec,CPU_OPTS,job,fps,w,h,boxes)
-            if not out.is_file() or not out.stat().st_size: raise ValueError('Empty output')
+            if not out.is_file() or not out.stat().st_size: raise ValueError('The rendered clip came out empty. Try again; if it stays empty, import the video again.')
         except Exception:
             out.unlink(missing_ok=True)
             raise
@@ -604,6 +604,13 @@ def pack_problems(pack):
             if len({o['id'] for o in q['options']})!=len(q['options']): problems.append(f"{ep['id']}/{q['id']}: duplicate option id")
         if all(q.get('optional') for q in ep['questions']): problems.append(f"{ep['id']}: needs a required question")
     return problems
+
+def told_problems(pack, problems):
+    """For the designer: names each clip instead of its place in the pack, and says where to fix it."""
+    def name(m):
+        try: return f'clip "{pack["episodes"][int(m[1])]["id"]}"'
+        except (KeyError,IndexError,TypeError): return m[0]
+    return '; '.join(re.sub(r'^episodes/(\d+)',name,p) for p in problems[:5])+'. Open the clip in Quiz questions, correct it there, then save or upload again.'
 
 def read_json(path, default):
     try: return json.loads(path.read_text(encoding='utf-8'))
@@ -674,8 +681,8 @@ def studio_save():
     else: d=request.get_json()
     meta=d.get('pack') or {}; episode=d.get('episode'); r=d.get('render') or {}
     pack_id=str(meta.get('id') or '')
-    if not PACK_ID.match(pack_id): raise ValueError('Pack id must be a lowercase slug')
-    if not isinstance(episode,dict) or not PACK_ID.match(str(episode.get('id') or '')): raise ValueError('Episode id must be a lowercase slug')
+    if not PACK_ID.match(pack_id): raise ValueError('The pack title needs at least one letter or digit from A to Z. Change it beside Pack.')
+    if not isinstance(episode,dict) or not PACK_ID.match(str(episode.get('id') or '')): raise ValueError('The clip id can only have lowercase letters, digits and hyphens. Change it under Clip details and facts.')
     ep_id=episode['id']
     folder=local_packs_dir()/pack_id
     with pack_lock:
@@ -687,9 +694,9 @@ def studio_save():
     index=next((i for i,e in enumerate(pack['episodes']) if e.get('id')==ep_id),len(episodes))
     candidate={**pack,'episodes':episodes[:index]+[episode]+episodes[index:]}
     problems=pack_problems(candidate)
-    if problems: return jsonify(error='The episode is not valid yet: '+'; '.join(problems[:5]),problems=problems),400
+    if problems: return jsonify(error='The clip is not valid yet: '+told_problems(candidate,problems),problems=problems),400
     start,end=float(r['start']),float(r['end'])
-    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
+    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('The clip ends before it starts. Set its start and end again in Cut clips.')
     pad=float(d.get('originalPadding',2))
     if not math.isfinite(pad) or not 0<=pad<=10: raise ValueError('Invalid padding')
     # The answer video: a chosen range of the source or of another imported video, else the clip
@@ -699,9 +706,9 @@ def studio_save():
         try:
             answer_file,answer_source=str(answer.get('file') or '')[:200],answer.get('source')
             answer={'start':float(answer['start']),'end':float(answer['end'])}
-        except (AttributeError,KeyError,TypeError,ValueError): raise ValueError('Invalid answer range') from None
-        if not all(math.isfinite(v) for v in answer.values()) or not 0<=answer['start']<answer['end']: raise ValueError('Invalid answer range')
-        if answer['end']-answer['start']>60.001: raise ValueError('The answer video can be up to 60 seconds long')
+        except (AttributeError,KeyError,TypeError,ValueError): raise ValueError('The answer video ends before it starts. Set its start and end again in the Answer video box.') from None
+        if not all(math.isfinite(v) for v in answer.values()) or not 0<=answer['start']<answer['end']: raise ValueError('The answer video ends before it starts. Set its start and end again in the Answer video box.')
+        if answer['end']-answer['start']>60.001: raise ValueError('The answer video can be up to 60 seconds long. Bring its start and end closer together in the Answer video box.')
     else: answer_file=''
     first,last=(answer['start'],answer['end']) if answer else (max(0.0,start-pad),end+pad)
     if d.get('check') is True and uploads is None: return jsonify(ok=True)
@@ -809,7 +816,7 @@ def studio_ai_suggest():
     """Frames from the episode plus the title go to Claude; suggestions come back for review."""
     d=request.get_json() or {}
     start,end=float(d['start']),float(d['end'])
-    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('Invalid episode range')
+    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end): raise ValueError('The clip ends before it starts. Set its start and end again in Cut clips.')
     shots=browser_frames(d['frames']) if d.get('frames') is not None else ai_helper.frames(source(d['id']),start,end)
     if not shots: raise ValueError('Could not read frames from this episode')
     try: result,model=ai_helper.suggest({**d,'start':start,'end':end},shots)
@@ -840,8 +847,9 @@ def studio_publish(pack_id):
     folder=local_packs_dir()/pack_id
     if not (folder/'pack.json').is_file(): return jsonify(error='Pack not found'),404
     job=job_id(request.args.get('job'))
-    with pack_lock: problems=pack_problems(read_json(folder/'pack.json',{}))
-    if problems: return jsonify(error='The pack is not valid yet: '+'; '.join(problems[:5]),problems=problems),400
+    with pack_lock: pack=read_json(folder/'pack.json',{})
+    problems=pack_problems(pack)
+    if problems: return jsonify(error='The pack is not valid yet: '+told_problems(pack,problems),problems=problems),400
     # Each clip's save as it is sent, so the editor can tell a later save from the one online.
     saved={i:e['savedAt'] for i,e in read_json(folder/'studio.json',{}).get('episodes',{}).items() if e.get('savedAt')}
     try: result=cloud_publish.publish(folder,lambda phase,percent=None: report(job,phase,percent),local_packs_dir())

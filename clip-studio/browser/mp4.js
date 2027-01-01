@@ -71,7 +71,7 @@ function codecOf(view, entry) {
     const depth = high ? (twelve ? 12 : 10) : 8;
     return { codec: `av01.${profile}.${String(level).padStart(2, '0')}${tier ? 'H' : 'M'}.${String(depth).padStart(2, '0')}`, description: d };
   }
-  throw Error('Unsupported video codec "' + entry.type + '"');
+  throw Error('The video uses the codec "' + entry.type + '", which the editor cannot read. Convert it to an MP4 with H.264 video, then open that file.');
 }
 
 function sampleTable(view, stbl) {
@@ -165,7 +165,7 @@ export async function demux(blob) {
     if (!hdlr || fourcc(view, hdlr.body + 8) !== 'vide') continue;
     track = trak; break;
   }
-  if (!track) throw Error('The file has no video track');
+  if (!track) throw Error('The file has no video in it. Choose another file.');
   const tkhd = child(view, track, 'tkhd');
   const trackId = view.getUint32(tkhd.body + (view.getUint8(tkhd.body) ? 20 : 12));
   const mdhd = path(view, track, 'mdia', 'mdhd');
@@ -192,7 +192,7 @@ export async function demux(blob) {
     }
   }
   samples = samples.filter((s) => s.size > 0 && s.offset + s.size <= blob.size);
-  if (!samples.length) throw Error('The video track has no frames');
+  if (!samples.length) throw Error('The file has no pictures that can be read; it may be incomplete. Download or copy it again, then open it.');
   if (!samples[0].key) samples[0].key = true;
   const first = Math.min(...samples.map((s) => s.cts));
   const deltas = samples.map((s) => s.duration).filter((d) => d > 0).sort((a, b) => a - b);

@@ -198,7 +198,7 @@ try {
   assert.equal(await page.locator('[data-q="4"][data-key="prompt"]').inputValue(), 'Where was it played?');
   assert.equal(await page.locator('[data-correct]').inputValue(), 'Test Stadium');
   assert.equal(await page.locator('#qGo option:checked').textContent(), 'Question 5 of 5 · Venue');
-  await page.locator('#qProblems').filter({hasText: '"Where was it played?" needs 3 wrong options.'}).waitFor();
+  await page.locator('#qProblems').filter({hasText: '"Where was it played?" needs 3 more wrong options. Type them under Answers'}).waitFor();
   // On a phone everything is one column and nothing is wider than the screen.
   const desktop = page.viewportSize();
   await page.setViewportSize({width: 390, height: 844});
@@ -258,7 +258,7 @@ try {
   // A wrong end is explained and blocks saving; the typed value stays.
   await page.locator('#answerEnd').fill('3');
   await page.locator('#answerProblem').filter({hasText: 'ends before it starts'}).waitFor();
-  await page.locator('#qState').filter({hasText: 'Not ready to upload: 1 thing missing'}).waitFor();
+  await page.locator('#qState').filter({hasText: 'Not ready to upload: 1 thing to fix'}).waitFor();
   await page.locator('#answerEnd').fill('');
   await page.locator('#answerProblem').filter({hasText: 'Set the start and end'}).waitFor();
   await page.locator('#answerEnd').fill('5.52');
@@ -431,11 +431,16 @@ try {
   await state.filter({hasText: 'Ready to upload'}).waitFor();
   // Missing something: the button is off, the list says what, and the shortcut sends nothing.
   await uploading.getByLabel('Reveal line').fill('');
-  await state.filter({hasText: 'Not ready to upload: 1 thing missing'}).waitFor();
+  await state.filter({hasText: 'Not ready to upload: 1 thing to fix'}).waitFor();
   await uploading.locator('#qProblemsHead').filter({hasText: 'Before you can upload this clip:'}).waitFor();
+  // It says how to fix it, and its button opens the section and goes to the field.
+  await uploading.locator('[data-section="facts"] > summary').click();
+  assert.ok(await uploading.getByLabel('Reveal line').isHidden());
+  await uploading.locator('#qProblems li').filter({hasText: 'Type it under "Clip details and facts"'}).getByRole('button', {name: 'Show me'}).click();
+  assert.equal(await uploading.evaluate(() => document.activeElement.id), 'qReveal');
   if (process.env.SHOTS) await uploading.screenshot({path: `${process.env.SHOTS}/upload-missing.png`});
   await uploading.getByLabel('Reveal line').press('Control+Enter');
-  await cloud.filter({hasText: 'Not ready to upload: the selected clip needs more in Quiz questions'}).waitFor();
+  await cloud.filter({hasText: 'Not ready to upload: the selected clip needs more in Quiz questions. Press Fix beside it'}).waitFor();
   assert.ok(await uploading.locator('#uSave').isDisabled());
   assert.equal(saves, 0);
   await uploading.locator('#tabQuiz').click();
@@ -481,13 +486,13 @@ try {
   await uploading.locator('#end').fill('5');
   await uploading.locator('#addClip').click();
   await uploading.locator('#tabExport').click();
-  await clip.nth(1).filter({hasText: 'Quiz app: not ready.'}).waitFor();
-  await clip.nth(1).getByRole('button').click();
+  await clip.nth(1).filter({hasText: 'Quiz app: not ready. The clip has no questions yet.'}).waitFor();
+  await clip.nth(1).getByRole('button', {name: 'Fix Clip 02'}).click();
   await uploading.locator('#quizSummary').filter({hasText: 'Clip 02'}).waitFor();
   // Two clips cannot share an id: one would replace the other.
   await uploading.getByLabel('Clip id').fill('test-goal');
   await uploading.getByLabel('Reveal line').fill('Another goal.');
-  await uploading.locator('#qProblems').filter({hasText: 'Change the clip id: Clip 01 uses "test-goal" too.'}).waitFor();
+  await uploading.locator('#qProblems').filter({hasText: 'Change the clip id: Clip 01 uses "test-goal" too. Under "Clip details and facts", type another one, such as "test-goal-2".'}).waitFor();
   await uploading.getByLabel('Clip id').fill('second-goal');
   await uploading.locator('#clipPick').selectOption({index: 0});
   // An edit makes it ready again.
@@ -508,6 +513,11 @@ try {
   }
   await uploading.locator('#qNewKind').selectOption('year');
   await uploading.locator('#qNew').click();
+  // Every question optional: the line names the checkbox and leads to it, from Export too.
+  await uploading.locator('#qProblems li').filter({hasText: 'untick "Optional", next to Difficulty'}).waitFor();
+  await uploading.locator('#tabExport').click();
+  await clip.nth(1).getByRole('button', {name: 'Fix Clip 02'}).click();
+  assert.equal(await uploading.evaluate(() => document.activeElement.dataset.key), 'optional');
   await uploading.locator('[data-q="0"][data-key="optional"]').uncheck();
   for (const [j, value] of ['1990', '1994', '2002'].entries()) await uploading.locator(`[data-q="0"][data-wrong="${j}"]`).fill(value);
   await state.filter({hasText: 'Ready to upload in Export'}).waitFor();

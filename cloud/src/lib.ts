@@ -70,3 +70,13 @@ export async function signedUrl(env: Env, key: string, base: URL) {
   target.searchParams.set('sig', await hmac(env, `${key}|${exp}`));
   return target.pathname + target.search;
 }
+
+/** Validation problems for the designer: names each clip instead of its place in the pack, and says where to fix it. */
+export function packProblems(pack: unknown, problems: string[]) {
+  const episodes = (pack as { episodes?: { id?: unknown }[] } | null)?.episodes;
+  const named = problems.slice(0, 5).map(p => p.replace(/^episodes\[(\d+)\]/, (at, n) => {
+    const id = Array.isArray(episodes) ? episodes[Number(n)]?.id : undefined;
+    return typeof id === 'string' && id ? `clip "${id}"` : at;
+  }));
+  return `${named.join('; ')}. Open the clip in Quiz questions, correct it there, then save or upload again.`;
+}

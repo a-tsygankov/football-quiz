@@ -37,7 +37,7 @@ function slug(value) {
 export async function openSource(blob, title = 'clip') {
   const track = await demux(blob);
   const config = { codec: track.codec, codedWidth: track.width, codedHeight: track.height, ...(track.description ? { description: track.description } : {}) };
-  if (!(await decoderSupported(config))) throw Error(`This browser cannot decode ${track.codec} video.`);
+  if (!(await decoderSupported(config))) throw Error(`This browser cannot decode ${track.codec} video. Convert it to an MP4 with H.264 video, then open that file.`);
   const fps = track.fps;
   // Not Math.max(...): a long video has more samples than a call can take arguments.
   const lastPts = track.samples.reduce((last, s) => Math.max(last, s.cts), 0) - track.start;
@@ -55,7 +55,7 @@ export async function openSource(blob, title = 'clip') {
 
 export function source(id) {
   const s = sources.get(id);
-  if (!s) throw Error('Source not found');
+  if (!s) throw Error('This video is no longer open. Import it again, then retry.');
   return s;
 }
 
@@ -111,27 +111,27 @@ export async function episodeFrames(id, start, end, count = 4, maxWidth = 768) {
 
 export function editPlan(d, fps, count) {
   let segments = d.segments ?? [{ start: d.start, end: d.end }];
-  if (!Array.isArray(segments) || segments.length < 1 || segments.length > 20) throw Error('Select 1–20 segments');
+  if (!Array.isArray(segments) || segments.length < 1 || segments.length > 20) throw Error('One file can hold 1 to 20 clips. Select fewer clips in Export, or export them as separate files.');
   const ranges = [], joins = [];
   segments.forEach((seg, i) => {
     const start = Number(seg.start), end = Number(seg.end);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || !(start >= 0 && start < end && end <= count / fps + 0.001)) throw Error('Invalid source range');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !(start >= 0 && start < end && end <= count / fps + 0.001)) throw Error('The clip starts or ends outside the video. Set its start and end again in Cut clips.');
     const lo = Math.round(start * fps), hi = Math.min(count, Math.round(end * fps));
-    if (hi <= lo) throw Error('Segment is shorter than one frame');
-    if (ranges.length && lo < ranges[ranges.length - 1][1]) throw Error('Segments must be chronological and non-overlapping');
+    if (hi <= lo) throw Error('The clip is shorter than one frame. Move its start and end further apart in Cut clips.');
+    if (ranges.length && lo < ranges[ranges.length - 1][1]) throw Error('Two clips overlap. Trim one of them in Cut clips so that it ends before the next one starts.');
     ranges.push([lo, hi]);
     if (i) {
       const t = seg.transition || {}, kind = t.kind || 'cut', sec = Number(t.duration || 0);
-      if (!['cut', 'dissolve', 'dip-black', 'wipe-left'].includes(kind) || !Number.isFinite(sec) || sec < 0 || sec > 2) throw Error('Invalid transition');
+      if (!['cut', 'dissolve', 'dip-black', 'wipe-left'].includes(kind) || !Number.isFinite(sec) || sec < 0 || sec > 2) throw Error('A transition must be between 0 and 2 seconds. Change its length in Export.');
       const n = kind === 'cut' ? 0 : Math.round(sec * fps);
-      if (kind !== 'cut' && n < 2) throw Error('Transition must span at least two frames');
+      if (kind !== 'cut' && n < 2) throw Error('A transition is too short. Make it longer in Export, or choose a plain cut.');
       joins.push([kind, n]);
     }
   });
   ranges.forEach(([lo, hi], i) => {
-    if ((i ? joins[i - 1][1] : 0) + (i < joins.length ? joins[i][1] : 0) >= hi - lo) throw Error('Transitions consume the entire segment');
+    if ((i ? joins[i - 1][1] : 0) + (i < joins.length ? joins[i][1] : 0) >= hi - lo) throw Error('The transitions are longer than the clip between them. Shorten them in Export, or make the clip longer in Cut clips.');
   });
-  if (ranges.reduce((s, [lo, hi]) => s + hi - lo, 0) > 60 * fps) throw Error('Select up to 60 seconds of retained footage');
+  if (ranges.reduce((s, [lo, hi]) => s + hi - lo, 0) > 60 * fps) throw Error('One file can be up to 60 seconds long. Trim the clip in Cut clips, or export the clips as separate files.');
   return { ranges, joins };
 }
 
@@ -139,7 +139,7 @@ export function outputDimensions(width, height, resolution) {
   if (resolution === 'original') return [width, height];
   if (!Number.isInteger(resolution) || !RESOLUTIONS.includes(resolution)) throw Error('Invalid export resolution');
   const short = Math.min(width, height);
-  if (resolution > short) throw Error('Export resolution exceeds the cropped source dimensions');
+  if (resolution > short) throw Error('The export resolution is larger than the cropped picture. Choose a lower export resolution, or crop less.');
   return [width, height].map((size) => 2 * Math.floor((size * resolution + short) / (2 * short)));
 }
 
@@ -157,7 +157,7 @@ async function encoderConfig(width, height, fps) {
       const config = { codec, width, height, bitrate, framerate: fps, avc: { format: 'avc' }, latencyMode: 'quality', hardwareAcceleration: accel };
       try { if ((await VideoEncoder.isConfigSupported(config)).supported) return config; } catch { /* try the next */ }
     }
-  throw Error('This browser cannot encode H.264 video at ' + width + ' × ' + height + '.');
+  throw Error('This browser cannot encode H.264 video at ' + width + ' × ' + height + '. Choose a lower export resolution, or use a current Chrome, Edge or Safari.');
 }
 
 class Mp4Writer {
@@ -189,7 +189,7 @@ class Mp4Writer {
     await this.encoder.flush();
     if (this.error) throw this.error;
     this.encoder.close();
-    if (!this.avcC) throw Error('The H.264 encoder returned no decoder configuration.');
+    if (!this.avcC) throw Error('The browser could not encode this clip. Reload the page and try again, or choose a lower export resolution.');
     return muxMp4({ width: this.config.width, height: this.config.height, fps: this.fps, avcC: this.avcC, samples: this.samples });
   }
   abort() { try { if (this.encoder.state !== 'closed') this.encoder.close(); } catch { /* closed */ } }
@@ -238,7 +238,7 @@ export async function render(d, progress = () => {}, masks = null) {
   const [left, top, right, bottom] = crop;
   const x = Math.floor((w * left) / 100), y = Math.floor((h * top) / 100);
   const cw = Math.floor(Math.floor((w * (100 - left - right)) / 100) / 2) * 2, ch = Math.floor(Math.floor((h * (100 - top - bottom)) / 100) / 2) * 2;
-  if (cw < 16 || ch < 16) throw Error('Crop too small');
+  if (cw < 16 || ch < 16) throw Error('The crop leaves almost no picture. Lower the crop percentages in the filter settings.');
   const geometry = [x, y, cw, ch];
   const [ow, oh] = outputDimensions(cw, ch, d.resolution ?? 'original');
   const boxes = maskBoxes(masks, fps, count, geometry, w, h);
@@ -296,7 +296,7 @@ export async function render(d, progress = () => {}, masks = null) {
           if (plain > 0) { plain--; await emit(tex); continue; }
           if (!other) { b.look.seek(); other = s.reader.read(ranges[i + 1][0], ranges[i + 1][0] + n)[Symbol.asyncIterator](); }
           const next = await other.next();
-          if (next.done) throw Error('Unexpected end of source');
+          if (next.done) throw Error('The video ends earlier than it says. Move the end of the clip a little earlier in Cut clips, or import the video again.');
           const j = next.value.index - ranges[i + 1][0];
           const otherTex = await process(b, next.value.frame, next.value.index);
           await emit(gl.blend(tex, otherTex, mixed, kind, j / (n - 1)));
@@ -305,7 +305,7 @@ export async function render(d, progress = () => {}, masks = null) {
     }
     progress('Finalizing MP4');
     const blob = await writer.finish();
-    if (!blob.size) throw Error('Empty output');
+    if (!blob.size) throw Error('The rendered clip came out empty. Try again; if it stays empty, import the video again.');
     const result = { id: 'render-' + crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width: ow, height: oh, encoder: writer.config.codec };
     renders.set(key, result);
     progress('Export ready', 100);

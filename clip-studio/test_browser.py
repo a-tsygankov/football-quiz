@@ -66,6 +66,7 @@ class BrowserEngineRoutesTest(unittest.TestCase):
             r = self.client.post('/quiz/studio/episodes', json=body(check=True, episode=bad))
             self.assertEqual(r.status_code, 400)
             self.assertIn('not valid yet', r.get_json()['error'])
+            self.assertIn('Open the clip in Quiz questions', r.get_json()['error'])
 
     def test_saves_clips_rendered_in_the_browser(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, {'QUIZ_PACKS_DIR': tmp}):

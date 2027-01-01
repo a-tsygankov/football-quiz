@@ -86,12 +86,12 @@ export function gaussianWeights(sigma, tapsPerSigma = 3) {
  */
 export function maskBoxes(masks, fps, count, [x, y, cw, ch], w, h) {
   if (masks == null) return [];
-  if (!Array.isArray(masks) || masks.length > 200) throw Error('Use up to 200 masks');
+  if (!Array.isArray(masks) || masks.length > 200) throw Error('A clip can have up to 200 masks. Remove some under Masks.');
   const boxes = [];
   for (const m of masks) {
     const v = ['x', 'y', 'w', 'h', 'start', 'end'].map((k) => Number(m?.[k]));
     const [mx, my, mw, mh, start, end] = v;
-    if (!v.every(Number.isFinite) || !(mx >= 0 && mx <= 100 && my >= 0 && my <= 100 && mw > 0 && mw <= 100 && mh > 0 && mh <= 100 && start >= 0 && start < end)) throw Error('Invalid mask');
+    if (!v.every(Number.isFinite) || !(mx >= 0 && mx <= 100 && my >= 0 && my <= 100 && mw > 0 && mw <= 100 && mh > 0 && mh <= 100 && start >= 0 && start < end)) throw Error('A mask has times or a size that cannot be used. Under Masks, set To later than From, or remove the mask and draw it again.');
     const lo = Math.max(0, Math.round(start * fps)), hi = Math.min(count, Math.round(end * fps));
     const x0 = Math.max(0, Math.round((w * mx) / 100) - x), y0 = Math.max(0, Math.round((h * my) / 100) - y);
     const x1 = Math.min(cw, Math.round((w * (mx + mw)) / 100) - x), y1 = Math.min(ch, Math.round((h * (my + mh)) / 100) - y);
@@ -104,7 +104,7 @@ export class Renderer {
   constructor(width, height) {
     this.canvas = new OffscreenCanvas(width, height);
     const gl = this.canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false, alpha: false });
-    if (!gl) throw Error('This browser has no WebGL2.');
+    if (!gl) throw Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or use a current Chrome, Edge or Safari.');
     this.gl = gl;
     this.float = !!gl.getExtension('EXT_color_buffer_float');
     gl.getExtension('OES_texture_float_linear');

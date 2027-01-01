@@ -1328,6 +1328,17 @@ main.drawing #answerPane {
   padding-left: 18px;
   color: var(--warn);
 }
+#qProblems button {
+  margin-left: 4px;
+  min-height: 30px;
+  padding: 2px 10px;
+}
+/* The field a problem led to, until it is left. */
+.pointed {
+  outline: 2px solid var(--warn);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
 #qLeaks {
   color: var(--muted);
 }
@@ -1792,5 +1803,11 @@ main.drawing #answerPane {
   main[data-stage="cut"] .stage {
     height: 60dvh;
     flex: auto;
+  }
+}
+/* iPhones zoom the page into a smaller field that gets the focus, which cuts off the messages beside it. */
+@media (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+    font-size: 16px;
   }
 }
