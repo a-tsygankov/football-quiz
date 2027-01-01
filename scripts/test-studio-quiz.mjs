@@ -508,7 +508,7 @@ try {
   }
   await uploading.locator('#qNewKind').selectOption('year');
   await uploading.locator('#qNew').click();
-  await uploading.locator('[data-q="0"][data-key="optional"]').uncheck();
+  assert.equal(await uploading.locator('[data-q="0"][data-key="optional"]').isChecked(), false, 'the year starts required');
   for (const [j, value] of ['1990', '1994', '2002'].entries()) await uploading.locator(`[data-q="0"][data-wrong="${j}"]`).fill(value);
   await state.filter({hasText: 'Ready to upload in Export'}).waitFor();
   await uploading.locator('#clipPick').selectOption({index: 0});

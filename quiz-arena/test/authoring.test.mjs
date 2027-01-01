@@ -68,6 +68,25 @@ test('a question can be added for any fact, once', () => {
   assert.equal(addQuestion(emptyDraft('save'), 'goalkeeper').questions[0].prompt, 'Who is the goalkeeper?');
 });
 
+test('the easiest questions start required, and the designer can change that', () => {
+  const required = d => d.questions.filter(q => !q.optional).map(q => q.kind);
+  const d = generateQuestions(filled());
+  assert.deepEqual(required(d), ['scorer', 'teams', 'year', 'winner']);
+  // By hand, a question starts as its template says.
+  let hand = emptyDraft('goal', 'by-hand');
+  for (const kind of ['year', 'competition', 'winner', 'venue']) hand = addQuestion(hand, kind);
+  assert.deepEqual(required(hand), ['year', 'winner']);
+  // With only bonus questions, the easiest new one is required.
+  const bonus = emptyDraft('goal', 'bonus');
+  for (const f of bonus.facts) if (['assister', 'final-score', 'competition'].includes(f.kind)) f.value = 'x';
+  assert.deepEqual(required(generateQuestions(bonus)), ['competition']);
+  assert.deepEqual(required(addQuestion(emptyDraft('goal'), 'venue')), ['venue']);
+  // What the designer chose stays, also when building again.
+  for (const q of d.questions) q.optional = true;
+  assert.deepEqual(required(generateQuestions(d)), []);
+  assert.deepEqual(required(addQuestion(d, 'venue')), ['venue']);
+});
+
 test('generating again keeps the designer edits', () => {
   const d = generateQuestions(filled());
   d.questions[0].prompt = 'Who finished it?';

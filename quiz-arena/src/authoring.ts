@@ -21,7 +21,7 @@ export const TEMPLATES: Record<EventType, Template[]> = {
     { kind: 'scorer', prompt: 'Who scored?', difficulty: 3 },
     { kind: 'teams', prompt: 'Which teams played?', difficulty: 2 },
     { kind: 'year', prompt: 'Which year?', difficulty: 2 },
-    { kind: 'winner', prompt: 'Who won the match?', difficulty: 1, optional: true },
+    { kind: 'winner', prompt: 'Who won the match?', difficulty: 1 },
     { kind: 'assister', prompt: 'Who made the assist?', difficulty: 4, optional: true },
     { kind: 'final-score', prompt: 'What was the final score?', difficulty: 3, optional: true },
     { kind: 'competition', prompt: 'Which competition?', difficulty: 2, optional: true },
@@ -79,13 +79,24 @@ export function newQuestionKinds(draft: EpisodeDraft): FactKind[] {
   return [...new Set(kinds)].filter(k => !draft.questions.some(q => q.kind === k));
 }
 
-/** Adds one question at the end, and its fact when the draft has none yet. */
+/** A clip needs a required question: when none is, the easiest of these new ones becomes it. */
+function requireEasiest(questions: QuestionDraft[], added: QuestionDraft[]): void {
+  if (!added.length || questions.some(q => !q.optional)) return;
+  added.reduce((a, b) => (b.difficulty < a.difficulty ? b : a)).optional = false;
+}
+
+/**
+ * Adds one question at the end, and its fact when the draft has none yet. It is required when the
+ * event's template says so, or when no other question is.
+ */
 export function addQuestion(draft: EpisodeDraft, kind: FactKind): EpisodeDraft {
   if (draft.questions.some(q => q.kind === kind)) return draft;
-  const t = TEMPLATES[draft.eventType].find(x => x.kind === kind) ?? EXTRA_QUESTIONS[kind];
+  const template = TEMPLATES[draft.eventType].find(x => x.kind === kind);
+  const t = template ?? EXTRA_QUESTIONS[kind];
   const facts = draft.facts.some(f => f.kind === kind) ? draft.facts : [...draft.facts, { kind, value: '', source: '', verified: false }];
   const next = { ...draft, facts };
-  const question: QuestionDraft = { kind, prompt: t?.prompt ?? `${FACT_LABELS[kind]}?`, difficulty: t?.difficulty ?? 3, optional: true, wrong: [] };
+  const question: QuestionDraft = { kind, prompt: t?.prompt ?? `${FACT_LABELS[kind]}?`, difficulty: t?.difficulty ?? 3, optional: !template || !!template.optional, wrong: [] };
+  requireEasiest([...draft.questions, question], [question]);
   return { ...next, questions: [...draft.questions, fillSuggestions(next, question)], removed: draft.removed?.filter(k => k !== kind) };
 }
 
@@ -275,14 +286,16 @@ const factValue = (draft: EpisodeDraft, kind: FactKind) => draft.facts.find(f =>
  * Adds a question for every template whose fact is filled in and that has no question yet,
  * except the ones the designer removed.
  * Existing questions keep the designer's edits. Missing wrong options are suggested where
- * a rule can do it without an entity database.
+ * a rule can do it without an entity database. At least one question ends up required if any were added.
  */
 export function generateQuestions(draft: EpisodeDraft): EpisodeDraft {
-  const questions = [...draft.questions];
+  const questions = [...draft.questions], added: QuestionDraft[] = [];
   for (const t of TEMPLATES[draft.eventType]) {
     if (!factValue(draft, t.kind) || isRemoved(draft, t.kind) || questions.some(q => q.kind === t.kind)) continue;
-    questions.push({ kind: t.kind, prompt: t.prompt, difficulty: t.difficulty, optional: !!t.optional, wrong: [] });
+    added.push({ kind: t.kind, prompt: t.prompt, difficulty: t.difficulty, optional: !!t.optional, wrong: [] });
   }
+  questions.push(...added);
+  requireEasiest(questions, added);
   const order = TEMPLATES[draft.eventType].map(t => t.kind);
   questions.sort((a, b) => rank(order, a.kind) - rank(order, b.kind));
   return { ...draft, questions: questions.map(q => fillSuggestions(draft, q)) };
