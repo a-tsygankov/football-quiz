@@ -41,7 +41,7 @@ export class FrameReader {
 
   /** Yields {index, frame} for timeline frames lo..hi-1. The caller closes every frame. */
   async *read(lo, hi) {
-    if (!(lo >= 0 && hi <= this.frames && lo < hi)) throw Error('Invalid source range');
+    if (!(lo >= 0 && hi <= this.frames && lo < hi)) throw Error('The clip starts or ends outside the video. Set its start and end again in Cut clips.');
     const samples = this.track.samples;
     const firstPres = this.map[lo], lastPres = this.map[hi - 1];
     let dStart = Infinity, dEnd = -1;
@@ -66,7 +66,7 @@ export class FrameReader {
     try {
       while (n < hi) {
         dirty = false;
-        if (error) throw Error('The browser could not decode this video: ' + (error.message || error));
+        if (error) throw Error('The browser could not decode this video (' + (error.message || error) + '). Try again; if it keeps failing, convert the video to an MP4 with H.264 video and open that.');
         if (queue.length) {
           const frame = queue.shift();
           const p = this.presOfTimestamp.get(frame.timestamp) ?? -1;
@@ -91,7 +91,7 @@ export class FrameReader {
           flushing = true;
           decoder.flush().then(() => { flushed = true; notify(); }, (e) => { error = error || e; notify(); });
         } else if (flushed) {
-          throw Error('Unexpected end of source');
+          throw Error('The video ends earlier than it says. Move the end of the clip a little earlier in Cut clips, or import the video again.');
         } else await wait();
       }
     } finally {
@@ -111,7 +111,7 @@ export class FrameReader {
   /** One timeline frame. */
   async frame(n) {
     for await (const { frame } of this.read(n, n + 1)) return frame;
-    throw Error('Unable to read frame');
+    throw Error('A picture of this video could not be read. Import the video again.');
   }
 }
 

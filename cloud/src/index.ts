@@ -12,14 +12,14 @@ import qrcode from 'qrcode-generator';
 import { rulesFrom, RoomError } from '../../quiz-arena/src/room.js';
 import { UI_VERSION, BUILD } from './generated/ui-version.js';
 import { nightlyReview, pulledQuestions, withoutPulled } from './review.js';
-import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadEpisodes, seeded, signedUrl, hmac } from './lib.js';
+import { SCHEMA_VERSION, type Env, HttpError, json, now, randomId, sha256, loadEpisodes, packProblems, seeded, signedUrl, hmac } from './lib.js';
 import { importWorkRoute, purgeImports } from './imports.js';
 import { approveLogin } from './logins.js';
 import { studioRoute } from './studio.js';
 export { Room } from './room.js';
 export type { Env } from './lib.js';
 
-const API_VERSION = '0.17.0';
+const API_VERSION = '0.18.0';
 const MAX_CLIP = 80 * 1024 * 1024;
 
 export default {
@@ -378,9 +378,9 @@ const CONTENT_TYPES: Record<string, string> = { mp4: 'video/mp4', webm: 'video/w
 
 async function putClip(request: Request, env: Env, key: string, hash: string, ext: string) {
   const size = Number(request.headers.get('content-length') ?? '0');
-  if (size > MAX_CLIP) throw new HttpError(413, 'Clips over 80 MB are not accepted.');
+  if (size > MAX_CLIP) throw new HttpError(413, 'This clip is over 80 MB, the limit. Choose a lower export resolution in Export or trim the clip, then upload again.');
   const data = await request.arrayBuffer();
-  if (data.byteLength > MAX_CLIP) throw new HttpError(413, 'Clips over 80 MB are not accepted.');
+  if (data.byteLength > MAX_CLIP) throw new HttpError(413, 'This clip is over 80 MB, the limit. Choose a lower export resolution in Export or trim the clip, then upload again.');
   if ((await sha256(data)) !== hash) throw new HttpError(400, 'The clip does not match its name. Upload it again.');
   await env.CLIPS.put(key, data, { httpMetadata: { contentType: CONTENT_TYPES[ext]! } });
   return { key, size: data.byteLength };
@@ -393,7 +393,7 @@ async function putClip(request: Request, env: Env, key: string, hash: string, ex
  */
 async function publish(env: Env, packId: string, data: unknown) {
   const problems = validatePack(data);
-  if (problems.length) throw new HttpError(400, `The pack is not valid: ${problems.slice(0, 5).join('; ')}`);
+  if (problems.length) throw new HttpError(400, `The pack is not valid: ${packProblems(data, problems)}`);
   const pack = data as Pack;
   if (pack.id !== packId) throw new HttpError(400, 'The pack id does not match the address.');
   for (const ep of pack.episodes) {

@@ -3,8 +3,8 @@
 // (clip-studio/index.html) as a module; talks to the editor through window.clipStudio.
 
 import {
-  FACT_LABELS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
-  addQuestion, applyAiFacts, applyAiIntro, givesAway, factNeed, revealFollows, revealFromFacts, syncReveal, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, isOnline, waitingClips, type UploadRecord, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
+  FACT_LABELS, NO_QUESTIONS, TEMPLATES, draftProblems, emptyDraft, factKindsFor, fillSuggestions, fromEpisode,
+  addQuestion, applyAiFacts, applyAiIntro, givesAway, factNeed, revealFollows, revealFromFacts, syncReveal, isUntouched, makeCorrect, answerPadding, answerProblem, answerRange, generateQuestions, leakWarnings, newQuestionKinds, removeQuestion, restoreQuestion, skippedKinds, slug, suggest, toEpisode, isOnline, waitingClips, type Problem, type ProblemPlace, type UploadRecord, type AiFact, type EpisodeDraft, type OptionDraft, type QuestionDraft, type AnswerPart,
 } from '../authoring.js';
 import {
   Catalog, ENTITY_KINDS, PLAYER_KINDS, estimateDifficulty, splitTeams, suggestEntities,
@@ -212,7 +212,7 @@ function issueOf(clip: Range, chosen: AnswerPart | null | undefined): string | n
   const { duration } = bridge.state(), part = answerRange(clip, chosen, duration);
   if (!chosen?.file) return answerProblem(part, duration);
   const name = chosen.file, file = bridge.answerFile(name);
-  return file ? answerProblem(part, file.duration) : `Choose the answer video "${name}" again: this page cannot reopen a file by itself.`;
+  return file ? answerProblem(part, file.duration) : `Choose the answer video "${name}" again: this page cannot reopen a file by itself. Press "Choose file" in the Answer video box, or switch to "Same clip".`;
 }
 function update(change: (e: Entry) => void, rerender = false) {
   const s = bridge.state();
@@ -277,12 +277,12 @@ async function askForCode() {
   try {
     const r = await fetch('/quiz/studio/session/code', { method: 'POST' });
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error || 'No code could be made.');
+    if (!r.ok) throw new Error(d.error || 'No code could be made. Try again, or sign in with the studio token.');
     setCodeLogin({ code: d.code, secret: d.secret, until: Date.now() + d.expiresIn * 1000 });
     session = { configured: true, signedIn: false };
     codeTimer = window.setTimeout(checkCode, 3000);
   } catch (e) {
-    session = { configured: true, signedIn: false, error: e instanceof TypeError ? 'The quiz server could not be reached.' : (e as Error).message };
+    session = { configured: true, signedIn: false, error: e instanceof TypeError ? 'The quiz server could not be reached. Check the connection and try again.' : (e as Error).message };
   }
   render();
 }
@@ -354,10 +354,10 @@ async function loadCatalog() {
   } catch { catalog = null; rules = null; }
   try {
     aiAvailable = await (await fetch('/quiz/studio/ai', { cache: 'no-store' })).json();
-  } catch { aiAvailable = { available: false, reason: `${SERVER} could not be reached.` }; }
+  } catch { aiAvailable = { available: false, reason: `${SERVER} could not be reached. ${CLOUD ? 'Check the connection' : 'Check that Clip Studio is running'}, then reload the page.` }; }
   try {
     cloud = await (await fetch('/quiz/studio/cloud', { cache: 'no-store' })).json();
-  } catch { cloud = { configured: false, error: `${SERVER} could not be reached.` }; }
+  } catch { cloud = { configured: false, error: `${SERVER} could not be reached. ${CLOUD ? 'Check the connection' : 'Check that Clip Studio is running'}, then reload the page.` }; }
 }
 
 async function loadPacks() {
@@ -418,15 +418,58 @@ function slots(): Slot[] {
   return clips.map((clip, i) => { const e = entries[i]; if (e) syncReveal(e.draft); return { clip, e }; });
 }
 /** What still keeps the clip from being saved or uploaded, apart from the pack's title. */
-function contentProblems(e: Entry, clip: Active, all: Slot[]): string[] {
+function contentProblems(e: Entry, clip: Active, all: Slot[]): Problem[] {
   const answer = issueOf(clip, e.answer);
   // Two clips with one id would replace each other in the pack.
   const twin = all.find(o => o.clip.id !== clip.id && o.e && !isBlank(o.e) && o.e.draft.id === e.draft.id);
-  return [...draftProblems(e.draft), ...(answer ? [answer] : []), ...(twin ? [`Change the clip id: ${twin.clip.name} uses "${e.draft.id}" too.`] : [])];
+  const length = clip.end - clip.start;
+  return [
+    ...draftProblems(e.draft),
+    ...(length > MAX_CLIP_SECONDS + 0.01 ? [{ at: 'trim' as const, text: `The clip is ${length.toFixed(1)} s long, and a quiz clip can be up to ${MAX_CLIP_SECONDS} s. Trim it in Cut clips.` }] : []),
+    ...(answer ? [{ at: 'answer' as const, text: answer }] : []),
+    ...e.masks.flatMap((m, mask) => (m.start >= 0 && m.start < m.end ? [] : [{ at: 'mask' as const, mask, text: `Mask ${mask + 1} ends before it starts. Under Masks, set To later than From, or remove the mask.` }])),
+    ...(twin ? [{ at: 'id' as const, text: `Change the clip id: ${twin.clip.name} uses "${e.draft.id}" too. Under "Clip details and facts", type another one, such as "${freeId(e.draft.id, all)}".` }] : []),
+  ];
 }
-const NO_TITLE = 'Give the new pack a title.';
-function clipProblems(e: Entry, clip = bridge.state().active!): string[] {
-  return [...(packMeta().title ? [] : [NO_TITLE]), ...contentProblems(e, clip, slots())];
+const MAX_CLIP_SECONDS = 60;
+function freeId(id: string, all: Slot[]) {
+  const used = new Set([...all.map(o => o.e?.draft.id), ...(loaded?.pack.episodes ?? []).map(x => x.id)]);
+  let n = 2;
+  while (used.has(`${id.slice(0, 60)}-${n}`)) n++;
+  return `${id.slice(0, 60)}-${n}`;
+}
+/** Why the pack cannot be saved under its title, or null. */
+function titleProblem(): string | null {
+  return packMeta().title ? null
+    : packId === NEW ? 'The new pack has no title. Type one at the top, beside Pack, or choose a saved pack there.'
+    : 'The pack has no title. Press the pencil beside Pack in Quiz questions and type one.';
+}
+function clipProblems(e: Entry, clip = bridge.state().active!): Problem[] {
+  const title = titleProblem();
+  return [...(title ? [{ at: 'pack-title' as const, text: title }] : []), ...contentProblems(e, clip, slots())];
+}
+
+/** Goes to the field that a problem is about. */
+function showProblem(p: Problem) {
+  if (p.at === 'trim') $('tabCut').click(); else if (panel.hidden) $('tabQuiz').click();
+  const open = { id: 'facts', reveal: 'facts', mask: 'masks' }[p.at as string];
+  if (open) sections.set(open, true);
+  if (p.at === 'pack-title' && packId !== NEW) renaming = true;
+  if (p.question !== undefined) current = p.question;
+  render();
+  const find: Record<ProblemPlace, string> = {
+    trim: '#end', id: '#qId', reveal: '#qReveal', 'new-question': '#qNew', optional: '[data-key="optional"]', prompt: '#qPrompt', correct: '[data-correct]',
+    wrong: `[data-wrong="${p.option}"]`, mask: `[data-mask="${p.mask}"][data-key="end"]`,
+    answer: $('answerFileRow').hidden ? '#answerEnd' : '#answerPick', 'pack-title': packId === NEW ? '#qPackTitle' : '#qRename',
+  };
+  const field = document.querySelector<HTMLElement>(find[p.at]);
+  if (!field) return;
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'center' });
+  // A checkbox shows little by itself, and a script's focus has no ring after a tap.
+  const mark = field.closest<HTMLElement>('label.check') ?? field;
+  mark.classList.add('pointed');
+  field.addEventListener('blur', () => mark.classList.remove('pointed'), { once: true });
 }
 /** Everything that a save renders or stores, so an unchanged clip is not rendered twice. */
 function contentOf(e: Entry, clip: Active): string {
@@ -438,18 +481,19 @@ function isSaved(e: Entry, clip: Active): boolean {
   const at = loaded?.studio.episodes[e.draft.id]?.savedAt;
   return !!at && e.saved?.at === at && e.saved.content === contentOf(e, clip);
 }
-function clipState(e: Entry, clip = bridge.state().active!, problems = clipProblems(e, clip)): 'missing' | 'ready' | 'online' {
+function clipState(e: Entry, clip = bridge.state().active!, problems: unknown[] = clipProblems(e, clip)): 'missing' | 'ready' | 'online' {
   return problems.length ? 'missing' : isSaved(e, clip) && isOnline(loaded?.studio, e.draft.id) ? 'online' : 'ready';
 }
 function stateText(e: Entry): string {
   if (working) return working;
   if (failed) return failed;
   const state = clipState(e), n = clipProblems(e).length;
-  if (state === 'missing') return `Not ready to upload: ${n} thing${n === 1 ? '' : 's'} missing`;
+  if (state === 'missing') return `Not ready to upload: ${n} thing${n === 1 ? '' : 's'} to fix`;
   if (state === 'online') return 'Uploaded: players get this version';
-  if (!cloud.configured) return 'Ready, but uploading is not set up';
+  if (!cloud.configured) return notSetUp();
   return `Ready to upload in Export${replaces(e)}`;
 }
+const notSetUp = () => `Ready, but uploading is not set up. ${cloud.error ?? 'Reload the page to check again.'}`;
 function replaces(e: Entry) {
   return loaded?.pack.episodes.some(x => x.id === e.draft.id) ? `: replaces ${e.draft.id} in this pack` : '';
 }
@@ -694,6 +738,12 @@ function renderMessages() {
 // ---------- Upload, in the Export tab ----------
 
 const exportTab = $('finish');
+// Fix beside a clip: the list has opened its questions by now; this goes on to the first thing to fix.
+$('exportParts').addEventListener('click', ev => {
+  if (!(ev.target as HTMLElement).closest('.export-cloud button')) return;
+  const e = entry(), first = e && contentProblems(e, bridge.state().active!, slots())[0];
+  if (first) showProblem(first);
+});
 /** The upload card: which pack, the buttons for all selected clips, and what an upload would do now. */
 function renderCloud() {
   const card = $('cloudUpload');
@@ -738,11 +788,13 @@ function renderUpload() {
   let selected = 0, online = 0;
   const ready: Slot[] = [];
   all.forEach((slot, i) => {
-    const { clip, e } = slot, problems = e ? contentProblems(e, clip, all) : ['It has no questions yet.'];
+    const { clip, e } = slot, problems = e ? contentProblems(e, clip, all).map(p => p.text) : [NO_QUESTIONS];
     const state = e ? clipState(e, clip, problems) : 'missing', row = rows[i];
     if (clip.selected) { selected++; if (state === 'ready') ready.push(slot); if (state === 'online') online++; }
     if (!row) return;
     row.hidden = !session.signedIn;
+    const go = row.querySelector('button')!, name = problems.length ? 'Fix' : 'Open questions';
+    if (go.textContent !== name) { go.textContent = name; go.setAttribute('aria-label', problems.length ? `Fix ${clip.name}` : `Open the questions of ${clip.name}`); }
     const running = live?.clips.find(c => c.clip === clip.id), last = runs[0]?.clips.find(c => c.clip === clip.id);
     if (running && running.state !== 'left-out') {
       row.dataset.state = running.state === 'failed' ? 'failed' : 'working';
@@ -755,27 +807,27 @@ function renderUpload() {
       return;
     }
     row.dataset.state = state;
-    const more = problems.length - 3;
+    const more = problems.length - 1;
     row.firstElementChild!.textContent = state === 'online' ? `Quiz app: uploaded, players get this version (version ${loaded!.studio.published!.episodes![e!.draft.id]}${loaded!.studio.published!.at ? `, ${when(loaded!.studio.published!.at)}` : ''})`
       : state === 'ready' ? `Quiz app: ${isSaved(e!, clip) ? 'saved, ready to upload' : `ready to upload${replaces(e!)}`}`
-      : `Quiz app: not ready. ${problems.slice(0, 3).join(' ')}${more > 0 ? ` And ${more} more.` : ''}`;
+      : `Quiz app: not ready. ${problems[0]}${more > 0 ? ` And ${more} more.` : ''}`;
   });
   const status = document.getElementById('uState');
   if (!status) return;
-  const title = !!packMeta().title, missing = selected - ready.length - online;
+  const title = titleProblem(), missing = selected - ready.length - online;
   const clips = (n: number) => `${n} clip${n === 1 ? '' : 's'}`;
   const others = ready.length ? waitingClips(loaded?.studio, ready.map(x => x.e!.draft.id)) : [];
-  status.dataset.state = working ? 'working' : failed ? 'failed' : !ready.length && online && !missing ? 'online' : ready.length && title && cloud.configured ? 'ready' : 'missing';
+  status.dataset.state = working ? 'working' : failed ? 'failed' : !ready.length && online && !missing ? 'online' : ready.length && !title && cloud.configured ? 'ready' : 'missing';
   status.textContent = working || failed
     || (!s.source || !all.length ? 'No clips on the timeline. A pack that is already saved can be uploaded.'
-      : !selected ? 'Select the clips to upload in the list.'
-      : !ready.length ? (missing ? `Not ready to upload: ${missing === 1 ? 'the selected clip needs' : 'the selected clips need'} more in Quiz questions${online ? `. ${clips(online)} already uploaded` : ''}` : 'Uploaded: players get this version')
-      : !title ? NO_TITLE
-      : !cloud.configured ? 'Ready, but uploading is not set up'
-      : `Uploads ${clips(ready.length)}${missing ? `. ${missing} selected ${missing === 1 ? 'is' : 'are'} not ready and will be left out` : ''}`
+      : !selected ? 'No clip is selected. Select the clips to upload in the list: tick the box beside each.'
+      : !ready.length ? (missing ? `Not ready to upload: ${missing === 1 ? 'the selected clip needs' : 'the selected clips need'} more in Quiz questions. Press Fix beside ${missing === 1 ? 'it' : 'each'} to go to what is missing${online ? `. ${clips(online)} already uploaded` : ''}` : 'Uploaded: players get this version')
+      : title ? title
+      : !cloud.configured ? notSetUp()
+      : `Uploads ${clips(ready.length)}${missing ? `. ${missing} selected ${missing === 1 ? 'is' : 'are'} not ready and will be left out; press Fix beside ${missing === 1 ? 'it' : 'each'} to include ${missing === 1 ? 'it' : 'them'}` : ''}`
         + (others.length ? `. Also uploads ${others.length === 1 ? `the saved clip ${others[0]}` : `${others.length} other saved clips of this pack`}` : ''));
-  $<HTMLButtonElement>('uUpload').disabled = s.busy || !ready.length || !title;
-  $<HTMLButtonElement>('uSave').disabled = s.busy || !title || ready.every(({ clip, e }) => isSaved(e!, clip));
+  $<HTMLButtonElement>('uUpload').disabled = s.busy || !ready.length || !!title;
+  $<HTMLButtonElement>('uSave').disabled = s.busy || !!title || ready.every(({ clip, e }) => isSaved(e!, clip));
   $<HTMLButtonElement>('uPublish').disabled = s.busy || packId === NEW || !packs.some(p => p.id === packId && p.episodes > 0);
   $<HTMLSelectElement>('uPack').disabled = s.busy;
 }
@@ -814,7 +866,7 @@ function runOf(kind: Run['kind'], list: Ready[]): Run {
     if (!clip.selected) return [];
     const row = { id: e?.draft.id ?? clip.name, clip: clip.id, name: clip.name, title: sourceTitle, start: clip.start, end: clip.end };
     if (e && list.some(x => x.clip.id === clip.id)) return [{ ...row, state: isSaved(e, clip) ? 'saved' : 'waiting' }];
-    const reasons = e ? contentProblems(e, clip, all) : ['It has no questions yet.'];
+    const reasons = e ? contentProblems(e, clip, all).map(p => p.text) : [NO_QUESTIONS];
     return reasons.length ? [{ ...row, state: 'left-out', reason: reasons.slice(0, 2).join(' ') }] : []; // already uploaded as it is
   }));
 }
@@ -935,7 +987,7 @@ function needLine(d: EpisodeDraft) {
   const confirm = needs.filter(n => n === 'confirm').length, fill = needs.filter(n => n === 'value').length;
   const facts = (n: number) => `${n} fact${n === 1 ? '' : 's'}`;
   return [
-    fill && `Before you can upload this clip: fill in ${facts(fill)} that a question asks for.`,
+    fill && `Before you can upload this clip: fill in ${facts(fill)} that a question asks for, marked Fill in below.`,
     confirm ? `${facts(confirm)} not verified. You can upload anyway; the clip keeps a note of it.` : d.facts.some(f => f.value.trim()) && 'All filled facts are verified.',
   ].filter(Boolean).join(' ');
 }
@@ -947,7 +999,14 @@ function renderProblems() {
   if (!list || !e) { renderMessages(); return; }
   const problems = clipProblems(e);
   $('qProblemsHead').textContent = problems.length ? 'Before you can upload this clip:' : '';
-  list.innerHTML = problems.map(p => `<li>${esc(p)}</li>`).join('');
+  const shown = problems.map((p, i) => `<li><span id="qProblem${i}">${esc(p.text)}</span> <button data-problem="${i}" aria-describedby="qProblem${i}">Show me</button></li>`).join('');
+  // Only a changed list is announced again, and its buttons keep the focus.
+  if (list.dataset.shown !== shown) { list.dataset.shown = shown; list.innerHTML = shown; }
+  list.onclick = ev => {
+    const at = (ev.target as HTMLElement).closest<HTMLElement>('[data-problem]')?.dataset.problem, now = entry();
+    const p = at !== undefined && now ? clipProblems(now)[Number(at)] : undefined;
+    if (p) showProblem(p);
+  };
   const leaks = document.getElementById('qLeaks');
   if (leaks) leaks.innerHTML = leakWarnings(e.draft).map(w => `<li>Possible giveaway: ${esc(w)}</li>`).join('');
   const s = bridge.state();
@@ -1313,6 +1372,12 @@ async function work(run: Run, job: () => Promise<void>) {
     failed = text;
     message = { text, error: true, job: true };
     track(r => failRun(r, cause instanceof Error ? cause.message : text));
+    // The sign-in ended meanwhile: ask for it again here, so that nothing on the page is lost to a reload.
+    if (CLOUD && ((cause ?? err) as { status?: number }).status === 401) {
+      session = { configured: true, signedIn: false, error: 'Your sign-in has ended. Sign in again, then upload again in Export; your clips and questions are still here.' };
+      failed = '';
+      message = null;
+    }
   }
   live = null;
   working = '';
@@ -1346,7 +1411,7 @@ async function saveClips(list: Ready[]) {
   if (done.length > 1) message = { text: `Saved ${done.length} clips to ${packMeta().title}: ${done.join(', ')}.`, error: false, job: true };
 }
 async function saveSelected() {
-  if (bridge.state().busy || !packMeta().title) return;
+  if (bridge.state().busy || titleProblem()) return;
   const list = readyClips();
   if (list.length) await work(runOf('save', list), () => saveClips(list));
 }
@@ -1354,7 +1419,7 @@ async function saveSelected() {
 async function uploadSelected() {
   if (bridge.state().busy) return;
   const list = readyClips();
-  if (!list.length || !packMeta().title) { $('cloudUpload').scrollIntoView({ block: 'nearest' }); return; }
+  if (!list.length || titleProblem()) { $('cloudUpload').scrollIntoView({ block: 'nearest' }); return; }
   // Without a cloud address nothing would leave this computer, so say that before a long render.
   if (!cloud.configured) { await publishPack(); return; }
   await work(runOf('upload', list), async () => {
@@ -1396,7 +1461,7 @@ async function saveEpisode(e: Entry, s: EditorState, clip: Active, status = 'Sav
 async function publishPack() {
   const s = bridge.state();
   if (s.busy || packId === NEW && cloud.configured) return;
-  if (!cloud.configured) { message = { text: cloud.error ?? 'Uploading is not set up.', error: true, job: true }; failed = message.text; renderProblems(); return; }
+  if (!cloud.configured) { message = { text: cloud.error ?? 'Uploading is not set up. Reload the page to check again.', error: true, job: true }; failed = message.text; renderProblems(); return; }
   await work(newRun('upload', packClips().map(c => ({ ...c, state: 'saved' }))), sendPack);
 }
 async function sendPack() {
@@ -1437,7 +1502,7 @@ function contextFor(d: EpisodeDraft, q: QuestionDraft, exclude: string[]) {
 async function lookup(name: string, type: 'player' | 'team', expand: boolean) {
   const r = await fetch('/quiz/studio/catalog/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, type, expand }) });
   const d = await r.json() as { error?: string };
-  if (!r.ok) throw new Error(d.error || 'Lookup failed');
+  if (!r.ok) throw new Error(d.error || 'The lookup failed. Try again, or type the options yourself.');
   await loadCatalog();
 }
 
@@ -1448,10 +1513,10 @@ async function suggestOptions(i: number, expand: boolean) {
   if (!e || !q) return;
   if (!usesEngine(e.draft, q.kind)) { update(x => { x.draft.questions[i] = fillSuggestions(x.draft, x.draft.questions[i]!); }, true); return; }
   if (!catalog || !rules) await loadCatalog();
-  if (!catalog || !rules) { notes.set(q.kind, { problem: `The catalog is not available. ${CLOUD ? 'Check the connection.' : 'Is the local service running?'}` }); render(); return; }
+  if (!catalog || !rules) { notes.set(q.kind, { problem: `The catalog is not available. ${CLOUD ? 'Check the connection' : 'Check that Clip Studio is running'} and press the button again, or type the options yourself.` }); render(); return; }
   notes.set(q.kind, {});
   const correct = factOf(e.draft, q.kind);
-  if (!correct) { notes.set(q.kind, { problem: `Fill in ${FACT_LABELS[q.kind]} first.` }); render(); return; }
+  if (!correct) { notes.set(q.kind, { problem: `Suggestions need the correct answer (${FACT_LABELS[q.kind]}). Type it in the first line under Answers, then press the button again.` }); render(); return; }
   const names = q.kind === 'teams' ? splitTeams(correct) : [correct];
   const type = PLAYER_KINDS.includes(q.kind) ? 'player' : 'team';
   const missing = names.filter(n => !catalog!.find(n, type));

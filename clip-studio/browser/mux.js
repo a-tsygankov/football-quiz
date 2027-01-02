@@ -61,7 +61,7 @@ export function muxMp4({ width, height, fps, avcC, samples }) {
   const ftyp = box('ftyp', enc.encode('isom'), u32(0x200), enc.encode('isomiso2avc1mp41'));
   const size = moov(0).length;
   const dataSize = samples.reduce((s, x) => s + x.data.length, 0);
-  if (ftyp.length + size + 8 + dataSize > 0xffffffff) throw Error('The export is too large for one MP4');
+  if (ftyp.length + size + 8 + dataSize > 0xffffffff) throw Error('The export is too large for one MP4. Choose a lower export resolution, or export the clips as separate files.');
   const header = cat([u32(dataSize + 8), enc.encode('mdat')]);
   return new Blob([ftyp, moov(ftyp.length + size + 8), header, ...samples.map((s) => s.data)], { type: 'video/mp4' });
 }

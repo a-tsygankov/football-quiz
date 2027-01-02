@@ -69,7 +69,7 @@ export function finishUpload(run: Run, result: PublishResult, saved: ClipOrigin[
     if (c.state !== 'sending') continue;
     const e = online.get(c.id);
     if (e) Object.assign(c, { state: 'online', version: e.version, changed: e.changed });
-    else Object.assign(c, { state: 'failed', reason: 'The quiz app did not list this clip after the upload.' });
+    else Object.assign(c, { state: 'failed', reason: 'The quiz app did not list this clip after the upload. Upload again; if it stays missing, save the clip once more first.' });
   }
   for (const e of result.episodes) {
     if (e.changed && !run.clips.some(c => c.id === e.id && c.state === 'online')) run.clips.push({ ...saved.find(c => c.id === e.id), id: e.id, state: 'online', version: e.version, changed: true, along: true });
@@ -97,7 +97,7 @@ export function runOutcome(run: Run, live: boolean): { outcome: Outcome; text: s
   const count = (...states: RunClipState[]) => run.clips.filter(c => states.includes(c.state)).length;
   const title = run.pack.title, upload = run.kind === 'upload', left = count('left-out');
   if (run.state === 'running') {
-    if (!live) return { outcome: 'unfinished', text: `${upload ? 'Upload' : 'Save'} to ${title} did not finish: the page was closed, or another tab is still at it` };
+    if (!live) return { outcome: 'unfinished', text: `${upload ? 'Upload' : 'Save'} to ${title} did not finish: the page was closed, or another tab is still at it. Upload again if no other tab is open` };
     const saved = count('saved', 'sending'), all = run.clips.length - left;
     return { outcome: 'running', text: count('sending') ? `Uploading ${clips(all)} to ${title}…` : `Saving to ${title}: ${saved} of ${clips(all)} done` };
   }

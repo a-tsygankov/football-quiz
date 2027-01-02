@@ -217,7 +217,7 @@ test('episodes are saved into an online draft, then published and played', async
   assert.deepEqual(await (await send('/quiz/studio/episodes?job=x', {pack: meta, episode: onlineEpisode('first-goal'), render, check: true})).json(), {ok: true});
   const bad = await send('/quiz/studio/episodes', {pack: meta, episode: {...onlineEpisode('first-goal'), questions: []}, render, check: true});
   assert.equal(bad.status, 400);
-  assert.match((await bad.json()).error, /not valid yet/);
+  assert.match((await bad.json()).error, /not valid yet: clip "first-goal"\.questions.*Open the clip in Quiz questions/);
   assert.equal((await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('first-goal'), render, clips: {redacted: clips.redacted, original: `clips/${'1'.repeat(64)}.mp4`}})).status, 400);
   const masks = [{x: 1, y: 80, w: 30, h: 10, start: 1, end: 4, questionId: 'scorer'}];
   const saved = await send('/quiz/studio/episodes', {pack: meta, episode: onlineEpisode('first-goal'), render, clips, masks, sourceTitle: 'Best Goals', answer: {start: 40, end: 52.5}});

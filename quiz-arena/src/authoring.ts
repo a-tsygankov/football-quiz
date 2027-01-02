@@ -142,10 +142,10 @@ export function answerRange(clip: SourceRange, chosen: AnswerPart | null | undef
 
 /** Why this range cannot be the answer video, or null. An emptied field is not a number. */
 export function answerProblem({ start, end }: SourceRange, duration: number): string | null {
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Set the start and end of the answer video.';
-  if (start < 0 || end > duration + 0.001) return 'The answer video runs outside the video it is cut from.';
-  if (end <= start) return 'The answer video ends before it starts.';
-  if (end - start > MAX_ANSWER_SECONDS + 0.001) return `The answer video is longer than ${MAX_ANSWER_SECONDS} seconds. Choose a shorter part.`;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'The answer video has no start or end. Set the start and end in the Answer video box.';
+  if (start < 0 || end > duration + 0.001) return `The answer video runs outside the video it is cut from. Keep its start and end between 0 and ${(Math.floor(duration * 100) / 100).toFixed(2)} s.`;
+  if (end <= start) return 'The answer video ends before it starts. Set a later end, or an earlier start.';
+  if (end - start > MAX_ANSWER_SECONDS + 0.001) return `The answer video is longer than ${MAX_ANSWER_SECONDS} seconds. Bring its start and end closer together.`;
   return null;
 }
 
@@ -398,22 +398,42 @@ export function syncReveal(draft: EpisodeDraft): boolean {
   return true;
 }
 
-/** Problems a designer must fix before saving, in plain words. */
-export function draftProblems(draft: EpisodeDraft): string[] {
-  const problems: string[] = [];
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id)) problems.push('Give the clip a short id (lowercase letters, digits and hyphens).');
-  if (!draft.reveal.trim()) problems.push('Write the reveal line players see after locking.');
-  if (!draft.questions.length) problems.push('Add at least one question.');
-  if (draft.questions.length && draft.questions.every(q => q.optional)) problems.push('Make at least one question required.');
-  for (const q of draft.questions) {
-    const name = `"${q.prompt || FACT_LABELS[q.kind]}"`;
-    const correct = factValue(draft, q.kind);
-    if (!correct) problems.push(`${name} needs its fact (${FACT_LABELS[q.kind]}) filled in.`);
-    const labels = q.wrong.map(o => o.label.trim()).filter(Boolean);
-    if (labels.length !== OPTIONS_PER_QUESTION - 1) problems.push(`${name} needs ${OPTIONS_PER_QUESTION - 1} wrong options.`);
-    const all = [correct, ...labels].map(s => s.toLowerCase());
-    if (new Set(all).size !== all.length) problems.push(`${name} has two options with the same text.`);
+/** Where a problem is fixed, so the editor can go there. question: the index of its question; option: of its wrong option. */
+export type ProblemPlace = 'id' | 'reveal' | 'new-question' | 'optional' | 'prompt' | 'correct' | 'wrong' | 'answer' | 'mask' | 'trim' | 'pack-title';
+export interface Problem {
+  /** What is wrong and what to do about it, with the names the form uses. */
+  text: string;
+  at: ProblemPlace; question?: number; option?: number; mask?: number;
+}
+export const NO_QUESTIONS = 'The clip has no questions yet. Under Quiz questions, fill in the facts and press "Build questions from facts", or press "New question".';
+
+/** What a designer must fix before saving, each with how and where to fix it. */
+export function draftProblems(draft: EpisodeDraft): Problem[] {
+  const problems: Problem[] = [];
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(draft.id)) problems.push({ at: 'id', text: `${draft.id ? `The clip id "${draft.id}" cannot be used` : 'The clip has no id'}. Under "Clip details and facts", type one with lowercase letters, digits and hyphens, such as "final-goal-1".` });
+  if (!draft.questions.length) problems.push({ at: 'new-question', text: NO_QUESTIONS });
+  else if (draft.questions.every(q => q.optional)) {
+    const easiest = draft.questions.reduce((a, b, i) => (b.difficulty < draft.questions[a]!.difficulty ? i : a), 0);
+    problems.push({ at: 'optional', question: easiest, text: 'Every question is optional, and players need at least one they must answer. Open a question and untick "Optional", next to Difficulty.' });
   }
+  draft.questions.forEach((q, question) => {
+    const prompt = q.prompt.trim(), name = prompt ? `"${prompt}"` : `Question ${question + 1} (${FACT_LABELS[q.kind]})`;
+    if (!prompt) problems.push({ at: 'prompt', question, text: `${name} has no text. Type it in the Question field.` });
+    const correct = factValue(draft, q.kind);
+    if (!correct) problems.push({ at: 'correct', question, text: `${name} has no correct answer. Type it in the first line under Answers, or remove the question.` });
+    const options = q.wrong.map((o, option) => ({ option, label: o.label.trim() })).filter(o => o.label);
+    const missing = OPTIONS_PER_QUESTION - 1 - options.length;
+    if (missing > 0) {
+      const empty = q.wrong.findIndex(o => !o.label.trim());
+      problems.push({ at: 'wrong', question, option: empty < 0 ? q.wrong.length : empty, text: `${name} needs ${missing} more wrong option${missing === 1 ? '' : 's'}. Type ${missing === 1 ? 'it' : 'them'} under Answers, or press "Suggest missing options".` });
+    } else if (missing < 0) problems.push({ at: 'wrong', question, option: options.at(-1)!.option, text: `${name} has ${-missing} wrong option${missing === -1 ? '' : 's'} too many. Clear ${missing === -1 ? 'one' : 'them'} under Answers.` });
+    const seen = new Set(correct ? [correct.toLowerCase()] : []);
+    for (const { option, label } of options) {
+      if (seen.has(label.toLowerCase())) { problems.push({ at: 'wrong', question, option, text: `${name} has the answer "${label}" twice. Change or clear one of the two under Answers.` }); break; }
+      seen.add(label.toLowerCase());
+    }
+  });
+  if (!draft.reveal.trim()) problems.push({ at: 'reveal', text: 'The reveal line, which players see after locking, is empty. Type it under "Clip details and facts", or fill in the facts and it can be built from them.' });
   return problems;
 }
 

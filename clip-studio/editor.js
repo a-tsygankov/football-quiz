@@ -274,9 +274,9 @@ function validateUrl() {
   notice(
     "urlHint",
     !valid
-      ? "Enter a valid HTTPS YouTube video URL."
+      ? "Enter a valid HTTPS YouTube video URL, such as https://www.youtube.com/watch?v=…"
       : !allowed
-        ? "Valid link. Confirm permission to import."
+        ? "Valid link. Tick the permission box to import it."
         : "Valid YouTube link · ready to import.",
     !!$("url").value && !valid,
   );
@@ -385,7 +385,7 @@ async function call(path, body, json) {
         };
         xhr.upload.onload = () =>
           progress(importing ? "Preparing local video" : "Saving");
-        xhr.onerror = () => reject(Error(CLOUD ? "Cannot reach the quiz server." : "Cannot reach local server."));
+        xhr.onerror = () => reject(Error(CLOUD ? "Cannot reach the quiz server. Check the connection and try again." : "Cannot reach local server. Check that Clip Studio is running, then try again."));
         xhr.onload = () =>
           resolve({
             ok: xhr.status >= 200 && xhr.status < 300,
@@ -405,17 +405,17 @@ async function call(path, body, json) {
       d = await r.json();
     } catch {
       throw Error(
-        "Server returned an unexpected response (HTTP " + r.status + ").",
+        "The server gave an answer that could not be read (HTTP " + r.status + "). Try again in a minute.",
       );
     }
-    if (!r.ok) throw Error(d.error || "Request failed");
+    if (!r.ok) throw Object.assign(Error(d.error || "The request failed (HTTP " + r.status + "). Try again in a minute."), { status: r.status });
     return d;
   } catch (e) {
     if (e instanceof TypeError)
       throw Error(
         CLOUD
           ? "Cannot reach the quiz server. Check the connection and try again."
-          : "Cannot reach local server. Check that Clip Studio is running.",
+          : "Cannot reach local server. Check that Clip Studio is running, then try again.",
       );
     throw e;
   } finally {
@@ -442,7 +442,7 @@ async function importFile(file) {
   if (file.size > 250 * 1024 * 1024)
     throw Error(
       (reason ? reason + " " : "") +
-        "The local service converts files up to 250 MB only.",
+        "The local service converts files up to 250 MB only. Trim or compress the file, or save it as an H.264 MP4, which opens in the browser at any size up to 4 GB.",
     );
   const form = new FormData();
   form.append("file", file);
@@ -463,7 +463,7 @@ async function importAnswer(file) {
       throw Error(e.message + " Choose an MP4 or MOV file for the answer.");
     }
   }
-  if (file.size > 250 * 1024 * 1024) throw Error("The local service converts files up to 250 MB only.");
+  if (file.size > 250 * 1024 * 1024) throw Error("The local service converts files up to 250 MB only. Choose a smaller file, or trim this one first.");
   const form = new FormData();
   form.append("file", file);
   return call("import", form, false);
@@ -509,7 +509,7 @@ async function importUrl(url) {
   rememberUrl(d.title, url);
   progress("Opening the download in this browser");
   const response = await fetch("media/" + d.id);
-  if (!response.ok) throw Error("The downloaded video could not be read.");
+  if (!response.ok) throw Error("The downloaded video could not be read. Import the link again.");
   return engine.openSource(await response.blob(), d.title);
 }
 // ---------- YouTube links online ----------
@@ -547,7 +547,7 @@ async function linkCall(path, options = {}) {
   }
   if (r.ok) return r;
   const d = await r.json().catch(() => ({}));
-  throw Object.assign(Error(d.error || "The quiz server answered HTTP " + r.status + "."), { status: r.status });
+  throw Object.assign(Error(d.error || "The quiz server answered HTTP " + r.status + ". Try again in a minute."), { status: r.status });
 }
 function askSignIn() {
   notice("importStatus", "Sign in under Quiz questions, then import the link.", true);
@@ -789,12 +789,12 @@ async function uploadClip(blob, label) {
   const hash = await sha256Hex(blob),
     path = "/quiz/studio/clips/" + hash + ".mp4";
   const head = await fetch(path, { method: "HEAD", cache: "no-store" });
-  if (head.status === 401) throw Error("Sign in to the studio again, then save.");
+  if (head.status === 401) throw Object.assign(Error("Your sign-in has ended. Sign in under Quiz questions, then upload again."), { status: 401 });
   if (head.ok) return "clips/" + hash + ".mp4";
   progress("Uploading " + label);
   const r = await fetch(path, { method: "PUT", body: blob, headers: { "Content-Type": "video/mp4" } });
   if (!r.ok) {
-    let message = "The " + label + " could not be uploaded (HTTP " + r.status + ").";
+    let message = "The " + label + " could not be uploaded (HTTP " + r.status + "). Check the connection, then upload again.";
     try {
       message = (await r.json()).error || message;
     } catch {}
@@ -959,7 +959,7 @@ function range() {
   ) {
     notice(
       "timelineStatus",
-      "Choose a valid start and end within the source.",
+      "Choose a start and an end inside the video, with the end after the start. The video is " + duration.toFixed(2) + " s long.",
       true,
     );
     return null;

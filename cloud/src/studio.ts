@@ -14,7 +14,7 @@ import RULES from '../../quiz-arena/rules/distractors.json';
 import { aiStatus, suggest, suggestOptions } from './ai.js';
 import { EDITOR_VERSION } from './generated/ui-version.js';
 import { importRoute } from './imports.js';
-import { type Env, HttpError, json, now, sha256, loadEpisodes, signedUrl } from './lib.js';
+import { type Env, HttpError, json, now, sha256, loadEpisodes, packProblems, signedUrl } from './lib.js';
 import { finishLogin, startLogin } from './logins.js';
 import { Wikidata, foldName, type Entity } from './wikidata.js';
 
@@ -137,7 +137,7 @@ async function authorize(request: Request, env: Env, url: URL, deps: StudioDeps)
     if (!deps.timingSafeEqual(await sha256(bearer), await sha256(env.STUDIO_TOKEN))) throw new HttpError(401, 'The studio token is not valid.');
     return;
   }
-  if (!(await signedIn(request, env))) throw new HttpError(401, 'Sign in to the studio first.');
+  if (!(await signedIn(request, env))) throw new HttpError(401, 'You are not signed in to the studio. Sign in under Quiz questions, then try again.');
   checkOrigin(request, url);
 }
 
@@ -261,12 +261,12 @@ const num = (v: unknown, what: string) => {
 async function saveEpisode(env: Env, d: Record<string, any>, url: URL) { // eslint-disable-line @typescript-eslint/no-explicit-any
   const meta = d.pack ?? {};
   const packId = String(meta.id ?? '');
-  if (!PACK_ID.test(packId)) throw new HttpError(400, 'Pack id must be a lowercase slug');
+  if (!PACK_ID.test(packId)) throw new HttpError(400, 'The pack title needs at least one letter or digit from A to Z. Change it beside Pack.');
   const episodeIn = d.episode;
-  if (!episodeIn || typeof episodeIn !== 'object' || !PACK_ID.test(String(episodeIn.id ?? ''))) throw new HttpError(400, 'Episode id must be a lowercase slug');
+  if (!episodeIn || typeof episodeIn !== 'object' || !PACK_ID.test(String(episodeIn.id ?? ''))) throw new HttpError(400, 'The clip id can only have lowercase letters, digits and hyphens. Change it under Clip details and facts.');
   const r = d.render ?? {};
   const start = num(r.start, 'episode range'), end = num(r.end, 'episode range');
-  if (!(start >= 0 && start < end)) throw new HttpError(400, 'Invalid episode range');
+  if (!(start >= 0 && start < end)) throw new HttpError(400, 'The clip ends before it starts. Set its start and end again in Cut clips.');
   const pad = num(d.originalPadding ?? 2, 'padding');
   if (!(pad >= 0 && pad <= 10)) throw new HttpError(400, 'Invalid padding');
   let answer: { start: number; end: number; file?: string } | undefined;
@@ -274,7 +274,7 @@ async function saveEpisode(env: Env, d: Record<string, any>, url: URL) { // esli
     // file: the answer was cut from another video file, not from the source.
     const file = String(d.answer.file ?? '').slice(0, 200);
     answer = { start: num(d.answer.start, 'answer range'), end: num(d.answer.end, 'answer range'), ...(file ? { file } : {}) };
-    if (!(answer.start >= 0 && answer.start < answer.end && answer.end - answer.start <= 60.001)) throw new HttpError(400, 'Invalid answer range');
+    if (!(answer.start >= 0 && answer.start < answer.end && answer.end - answer.start <= 60.001)) throw new HttpError(400, 'The answer video must end after it starts and be up to 60 seconds long. Set its start and end again in the Answer video box.');
   }
   const clips = (d.clips ?? {}) as Record<string, unknown>;
   const placeholder = `clips/${'0'.repeat(64)}.mp4`;
@@ -289,11 +289,11 @@ async function saveEpisode(env: Env, d: Record<string, any>, url: URL) { // esli
   const others = (current?.episodes ?? []).filter(e => e.id !== episode.id);
   const candidate: Pack = { format: PACK_FORMAT, formatVersion: PACK_FORMAT_VERSION, id: packId, title, episodes: [...others, episode] };
   const problems = validatePack(candidate);
-  if (problems.length) throw new HttpError(400, `The episode is not valid yet: ${problems.slice(0, 5).join('; ')}`);
+  if (problems.length) throw new HttpError(400, `The clip is not valid yet: ${packProblems(candidate, problems)}`);
   if (d.check === true) return { ok: true };
   for (const [which, key] of Object.entries(media)) {
-    if (!CLIP_KEY.test(String(key))) throw new HttpError(400, `Upload the ${which} clip first.`);
-    if (!(await env.CLIPS.head(String(key)))) throw new HttpError(400, `The ${which} clip has not been uploaded.`);
+    if (!CLIP_KEY.test(String(key))) throw new HttpError(400, `The ${which} clip did not reach the quiz server. Upload again.`);
+    if (!(await env.CLIPS.head(String(key)))) throw new HttpError(400, `The ${which} clip did not reach the quiz server. Upload again.`);
   }
   await ensureDraft(env, packId, title, meta.description ? String(meta.description).slice(0, 300) : undefined);
   const masks = Array.isArray(d.masks) ? d.masks.slice(0, 200) : [];
@@ -318,10 +318,10 @@ async function saveEpisode(env: Env, d: Record<string, any>, url: URL) { // esli
 async function publishDraft(env: Env, id: string, url: URL, deps: StudioDeps) {
   const draft = await draftPack(env, id);
   if (!draft) {
-    if (await publishedPack(env, id)) throw new HttpError(400, 'This pack has no online changes to publish. Save an episode first.');
+    if (await publishedPack(env, id)) throw new HttpError(400, 'This pack has no online changes to upload. Change a clip and save it into this pack first.');
     throw new HttpError(404, 'Pack not found');
   }
-  if (!draft.pack.episodes.length) throw new HttpError(400, 'Save an episode into this pack first.');
+  if (!draft.pack.episodes.length) throw new HttpError(400, 'This pack has no clips. Save a clip into it first.');
   const result = await deps.publish(env, id, draft.pack);
   const published = { at: result.publishedAt, episodes: Object.fromEntries(result.episodes.map(e => [e.id, e.version])),
     // Each clip's save as it was sent, so the editor can tell a later save from the one online.
