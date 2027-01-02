@@ -513,6 +513,8 @@ try {
   }
   await uploading.locator('#qNewKind').selectOption('year');
   await uploading.locator('#qNew').click();
+  assert.equal(await uploading.locator('[data-q="0"][data-key="optional"]').isChecked(), false, 'the year starts required');
+  await uploading.locator('[data-q="0"][data-key="optional"]').check();
   // Every question optional: the line names the checkbox and leads to it, from Export too.
   await uploading.locator('#qProblems li').filter({hasText: 'untick "Optional", next to Difficulty'}).waitFor();
   await uploading.locator('#tabExport').click();
